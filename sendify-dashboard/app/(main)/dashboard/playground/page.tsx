@@ -33,9 +33,9 @@ export default function PlaygroundPage() {
   const [sentCount, setSentCount] = useState(0)
 
   const selectedProjectName = projects?.find((p) => p._id === projectId)?.name
-  const previewRecipient = testUserId || "playground-test"
-  const preview = useQuery(api.notification.getPlaygroundNotifications, projectId
-    ? { projectId: projectId as Id<"projects">, developerUserId: previewRecipient }
+  const recipientId = testUserId.trim()
+  const preview = useQuery(api.notification.getPlaygroundNotifications, projectId && recipientId
+    ? { projectId: projectId as Id<"projects">, developerUserId: recipientId }
     : "skip"
   )
 
@@ -44,6 +44,8 @@ export default function PlaygroundPage() {
       toast.error("Select a project first", toastStyles.error)
       return
     }
+
+    if (!recipientId) return
 
     const result = sendNotificationSchema.safeParse({ content, buttonText, buttonUrl })
     if (!result.success) {
@@ -57,7 +59,7 @@ export default function PlaygroundPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userIds: [previewRecipient],
+          userIds: [recipientId],
           content: result.data.content,
           buttonText: result.data.buttonText || undefined,
           buttonUrl: result.data.buttonUrl || undefined,
@@ -196,22 +198,27 @@ export default function PlaygroundPage() {
 
                 {/* Test user ID */}
                 <div>
-                  <label className="text-sm text-[#9A9A9A] block mb-1.5">Test user ID</label>
+                  <label htmlFor="playground-recipient" className="text-sm text-[#9A9A9A] block mb-1.5">
+                    Test user ID
+                  </label>
                   <Input
+                    id="playground-recipient"
+                    aria-describedby="playground-recipient-help"
+                    maxLength={256}
                     value={testUserId}
                     onChange={(e) => setTestUserId(e.target.value)}
                     placeholder="developer-user-id"
                     className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11"
                   />
-                  <p className="text-xs text-[#9A9A9A]/60 mt-1">
-                    The live preview uses this recipient ID.
+                  <p id="playground-recipient-help" className="text-xs text-[#9A9A9A]/60 mt-1">
+                    {recipientId ? "The live preview uses this recipient ID." : "Enter a test user ID to send and preview notifications."}
                   </p>
                 </div>
               </div>
 
               <Button
                 onClick={handleSend}
-                disabled={isSending || !projectId || !content.trim()}
+                disabled={isSending || !projectId || !recipientId || !content.trim()}
                 className="mt-6 w-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full h-11 hover:shadow-[#FF4D00]/25 disabled:opacity-50"
               >
                 {isSending ? (
@@ -238,11 +245,11 @@ export default function PlaygroundPage() {
               </h2>
 
               <div className="flex-1 flex flex-col items-center pt-8 overflow-visible">
-                {projectId ? (
+                {projectId && recipientId ? (
                   <details className="w-full max-w-sm rounded-xl border border-white/10 p-4">
                     <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
                       <Bell size={16} aria-hidden="true" />
-                      Notifications for {previewRecipient}
+                      Notifications for {recipientId}
                     </summary>
                     {preview === undefined ? (
                       <p className="mt-4 text-sm text-[#9A9A9A]">Loading notifications…</p>
@@ -255,7 +262,9 @@ export default function PlaygroundPage() {
                     )}
                   </details>
                 ) : (
-                  <p className="text-sm text-[#9A9A9A]">Select a project to preview notifications.</p>
+                  <p className="text-sm text-[#9A9A9A]">
+                    {projectId ? "Enter a test user ID to preview notifications." : "Select a project to preview notifications."}
+                  </p>
                 )}
                 {sentCount > 0 && (
                   <p className="text-xs text-[#9A9A9A]/60 mt-2 text-center">
