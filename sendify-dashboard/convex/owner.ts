@@ -51,32 +51,3 @@ export const createOwner = mutation({
     })
   },
 })
-
-export const addPurchasedNotifications = mutation({
-  args: {
-    ownerId: v.id("owners"),
-    notifications: v.number(),
-    paymentId: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const owner = await ctx.db.get(args.ownerId)
-    if (!owner) throw new Error("Owner not found")
-
-    // Idempotency: if this payment was already processed, skip
-    if (args.paymentId && owner.razorpayPaymentId === args.paymentId) {
-      console.info(`[PURCHASE] Duplicate webhook skipped for payment ${args.paymentId}`)
-      return { skipped: true }
-    }
-
-    const currentPurchased = owner.totalPurchasedNotifications ?? 0
-
-    await ctx.db.patch(args.ownerId, {
-      totalPurchasedNotifications: currentPurchased + args.notifications,
-      ...(args.paymentId ? { razorpayPaymentId: args.paymentId } : {}),
-    })
-
-    console.info(`[PURCHASE] Added ${args.notifications} notifications to owner ${args.ownerId}`)
-
-    return { skipped: false, totalPurchased: currentPurchased + args.notifications }
-  },
-})
