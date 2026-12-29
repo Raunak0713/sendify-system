@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, useEffect, useMemo, useRef } from "react"
+import { useState, useCallback, useEffect, useRef } from "react"
 import { useQuery } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
 import { Bell, Sparkles, Loader2, Info } from "lucide-react"
@@ -26,7 +26,6 @@ export default function BillingPage() {
   // --- Pack or custom selection ---
   const [selectedPack, setSelectedPack] = useState<(typeof NOTIFICATION_PACKS)[number] | null>(null)
   const [customMode, setCustomMode] = useState(false)
-  const [customAmount, setCustomAmount] = useState(500) // in ₹
   const [amountInput, setAmountInput] = useState("500")
 
   // --- Payment state ---
@@ -42,18 +41,16 @@ export default function BillingPage() {
     document.body.appendChild(script)
   }, [])
 
-  // Custom amount notifications
-  const customNotifications = useMemo(() => {
-    const clamped = Math.min(MAX_AMOUNT, Math.max(MIN_AMOUNT, customAmount))
-    return calculateNotifications(clamped)
-  }, [customAmount])
-
-  const validCustomAmount = /^[0-9]+$/.test(amountInput)
-    && Number(amountInput) >= MIN_AMOUNT && Number(amountInput) <= MAX_AMOUNT
-
-  const customRate = customAmount > 0
-    ? (customAmount / customNotifications).toFixed(2)
-    : "0.00"
+  const numericAmount = Number(amountInput)
+  const customAmount = /^[0-9]+$/.test(amountInput) && numericAmount >= MIN_AMOUNT && numericAmount <= MAX_AMOUNT
+    ? numericAmount
+    : null
+  const customNotifications = customAmount === null ? null : calculateNotifications(customAmount)
+  const purchaseAmount = selectedPack ? selectedPack.amountPaise / 100 : customAmount
+  const purchaseNotifications = selectedPack?.notifications ?? customNotifications
+  const purchaseRate = purchaseAmount !== null && purchaseNotifications !== null
+    ? (purchaseAmount / purchaseNotifications).toFixed(2)
+    : null
 
   const handlePackSelect = (pack: (typeof NOTIFICATION_PACKS)[number]) => {
     setSelectedPack(pack)
@@ -67,30 +64,12 @@ export default function BillingPage() {
     setPurchaseOpen(true)
   }
 
-  const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = Number(e.target.value)
-    // Logarithmic mapping: slider 0-1000 → amount 100-100000
-    const t = val / 1000
-    const amount = Math.round(100 * Math.pow(1000, t))
-    setCustomAmount(amount)
-    setAmountInput(amount.toString())
-  }
-
-  const handleAmountInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value
-    setAmountInput(raw)
-    const num = Number(raw)
-    if (/^[0-9]+$/.test(raw) && num >= MIN_AMOUNT && num <= MAX_AMOUNT) {
-      setCustomAmount(num)
-    }
-  }
-
-  // Convert amount to slider position (inverse of log mapping)
-  const sliderValue = Math.round(Math.log(customAmount / 100) / Math.log(1000) * 1000)
+  // Convert the current amount to a position on the logarithmic slider.
+  const sliderValue = Math.round(Math.log((customAmount ?? MIN_AMOUNT) / MIN_AMOUNT) / Math.log(MAX_AMOUNT / MIN_AMOUNT) * 1000)
 
   const handlePurchase = useCallback(async () => {
     const quote = customMode
-      ? (validCustomAmount ? { amountPaise: customAmount * 100 } : null)
+      ? (customAmount === null ? null : { amountPaise: customAmount * 100 })
       : (selectedPack ? { packId: selectedPack.id } : null)
     if (!quote) return
 
@@ -168,7 +147,7 @@ export default function BillingPage() {
       toast.error(error instanceof Error ? error.message : "Something went wrong", toastStyles.error)
       setLoading(false)
     }
-  }, [customMode, customAmount, selectedPack, validCustomAmount])
+  }, [customMode, customAmount, selectedPack])
 
   // --- Loading ---
   if (owner === undefined) {
@@ -268,8 +247,12 @@ export default function BillingPage() {
                 type="range"
                 min={0}
                 max={1000}
+                aria-label="Adjust custom amount"
                 value={sliderValue}
-                onChange={handleSliderChange}
+                onChange={(event) => {
+                  const position = Number(event.target.value) / 1000
+                  setAmountInput(String(Math.round(MIN_AMOUNT * Math.pow(MAX_AMOUNT / MIN_AMOUNT, position))))
+                }}
                 className="w-full h-1.5 appearance-none bg-white/[0.08] rounded-full outline-none
                   [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5
                   [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-gradient-to-r [&::-webkit-slider-thumb]:from-[#FF4D00] [&::-webkit-slider-thumb]:to-[#FFC700]
@@ -285,29 +268,37 @@ export default function BillingPage() {
                 <span className="text-sm text-[#9A9A9A]">₹</span>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  aria-label="Custom amount in rupees"
+                  aria-invalid={customAmount === null}
+                  aria-describedby="custom-amount-range"
                   value={amountInput}
-                  onChange={handleAmountInput}
+                  onChange={(event) => setAmountInput(event.target.value)}
                   className="w-28 bg-transparent border-b border-white/[0.1] px-1 py-1 text-lg font-semibold text-white outline-none focus:border-[#FF4D00]/50 transition-colors"
                   placeholder="500"
                 />
-                <span className="text-xs text-[#9A9A9A]/60">min ₹100 · max ₹1,00,000</span>
+                <span id="custom-amount-range" className={customAmount === null ? "text-xs text-red-400" : "text-xs text-[#9A9A9A]/60"}>
+                  Enter a whole amount from ₹100 to ₹1,00,000.
+                </span>
               </div>
             </div>
 
             {/* Live calculation */}
-            <div className="shrink-0 w-full sm:w-48 bg-white/[0.03] rounded-xl p-4 text-center">
-              <p className="text-2xl font-bold text-white">{customNotifications.toLocaleString("en-IN")}</p>
-              <p className="text-xs text-[#9A9A9A]/70 mt-0.5">notifications</p>
-              <p className="text-[11px] text-[#9A9A9A]/50 mt-2">₹{customRate}/notification</p>
-            </div>
+            {customAmount !== null && customNotifications !== null && (
+              <div className="shrink-0 w-full sm:w-48 bg-white/[0.03] rounded-xl p-4 text-center">
+                <p className="text-2xl font-bold text-white">{customNotifications.toLocaleString("en-IN")}</p>
+                <p className="text-xs text-[#9A9A9A]/70 mt-0.5">notifications</p>
+                <p className="text-[11px] text-[#9A9A9A]/50 mt-2">₹{(customAmount / customNotifications).toFixed(2)}/notification</p>
+              </div>
+            )}
           </div>
 
           <button
             onClick={handleCustomSelect}
-            disabled={loading || !validCustomAmount}
+            disabled={loading || customAmount === null}
             className="mt-5 w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-sm transition-all disabled:opacity-50"
           >
-            Buy ₹{customAmount.toLocaleString("en-IN")} worth of notifications
+            {customAmount === null ? "Buy custom notifications" : `Buy ₹${customAmount.toLocaleString("en-IN")} worth of notifications`}
           </button>
         </div>
       </div>
@@ -330,34 +321,32 @@ export default function BillingPage() {
           </DialogHeader>
 
           <div className="mt-4 space-y-4">
-            <div className="bg-white/[0.03] rounded-xl p-4">
-              <div className="flex justify-between items-center py-1.5">
-                <span className="text-sm text-[#9A9A9A]">Amount</span>
-                <span className="text-sm font-semibold text-white">
-                  ₹{(customMode ? customAmount : (selectedPack?.amountPaise ?? 0) / 100).toLocaleString("en-IN")}
-                </span>
+            {purchaseAmount !== null && purchaseNotifications !== null && (
+              <div className="bg-white/[0.03] rounded-xl p-4">
+                <div className="flex justify-between items-center py-1.5">
+                  <span className="text-sm text-[#9A9A9A]">Amount</span>
+                  <span className="text-sm font-semibold text-white">
+                    ₹{purchaseAmount.toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center py-1.5">
+                  <span className="text-sm text-[#9A9A9A]">Notifications</span>
+                  <span className="text-sm font-semibold text-white">
+                    {purchaseNotifications.toLocaleString("en-IN")}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center py-1.5">
+                  <span className="text-sm text-[#9A9A9A]">Rate</span>
+                  <span className="text-sm text-[#9A9A9A]">
+                    ₹{purchaseRate}/notification
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-between items-center py-1.5">
-                <span className="text-sm text-[#9A9A9A]">Notifications</span>
-                <span className="text-sm font-semibold text-white">
-                  {(customMode ? customNotifications : selectedPack?.notifications ?? 0).toLocaleString("en-IN")}
-                </span>
-              </div>
-              <div className="flex justify-between items-center py-1.5">
-                <span className="text-sm text-[#9A9A9A]">Rate</span>
-                <span className="text-sm text-[#9A9A9A]">
-                  ₹{(customMode
-                    ? customAmount / customNotifications
-                    : (selectedPack?.amountPaise ?? 0) / 100 / (selectedPack?.notifications ?? 1)
-                  ).toFixed(2)}
-                  /notification
-                </span>
-              </div>
-            </div>
+            )}
 
             <button
               onClick={handlePurchase}
-              disabled={loading || (customMode ? !validCustomAmount : !selectedPack)}
+              disabled={loading || purchaseAmount === null}
               className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm hover:shadow-lg hover:shadow-[#FF4D00]/25 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {loading ? (

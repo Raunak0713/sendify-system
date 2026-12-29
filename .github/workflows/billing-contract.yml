@@ -28,4 +28,4 @@ jobs:
           cache-dependency-path: sendify-dashboard/package-lock.json
       - run: npm ci --legacy-peer-deps
       - name: Verify checkout, provider callbacks, and the credit ledger
-        run: npm test -- tests/billing-order-quote.test.ts tests/billing-payment-authority.test.ts tests/billing-ledger.test.ts
+        run: npm test -- tests/billing-checkout.test.tsx tests/billing-order-quote.test.ts tests/billing-payment-authority.test.ts tests/billing-ledger.test.ts
