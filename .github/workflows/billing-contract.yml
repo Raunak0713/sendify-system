@@ -1,0 +1,31 @@
+name: Dashboard billing contract
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  billing-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+    defaults:
+      run:
+        working-directory: sendify-dashboard
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sendify-dashboard/package-lock.json
+      - run: npm ci --legacy-peer-deps
+      - name: Verify checkout, provider callbacks, and the credit ledger
+        run: npm test -- tests/billing-order-quote.test.ts tests/billing-payment-authority.test.ts tests/billing-ledger.test.ts

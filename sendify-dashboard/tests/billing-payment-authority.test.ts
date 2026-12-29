@@ -185,8 +185,14 @@ it("keeps authorizations pending, posts a capture once, and reconciles a process
   vi.mocked(fetchAction).mockRejectedValueOnce(new Error("Fixture transport unavailable"))
   expect((await capture()).status).toBe(503)
   await expect(purchased()).resolves.toBe(0)
-  expect((await capture()).status).toBe(200)
-  expect((await capture()).status).toBe(200)
+  const [checkoutResponse, webhookResponse, repeatedWebhookResponse] = await Promise.all([
+    verifyPayment(verifyRequest()),
+    capture(),
+    capture(),
+  ])
+  expect(checkoutResponse.status).toBe(200)
+  expect(webhookResponse.status).toBe(200)
+  expect(repeatedWebhookResponse.status).toBe(200)
   await expect(purchased()).resolves.toBe(credits)
 
   const refund = { entity: "refund", payment_id: paymentId, status: "processed", amount, currency }
