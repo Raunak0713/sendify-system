@@ -1,44 +1,75 @@
 "use client"
 
-import { useState, useCallback, useEffect, useRef } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useQuery } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
-import { Bell, Sparkles, Loader2, Info } from "lucide-react"
+import { Bell, Sparkles, Info } from "lucide-react"
 import { Skeleton } from "../../../../components/ui/skeleton"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../../components/ui/dialog"
-import { toast } from "sonner"
-import { toastStyles } from "../../../../lib/toast"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../../components/ui/dialog"
 import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
+
+type PaymentCallback = {
+  razorpay_order_id: string
+  razorpay_payment_id: string
+  razorpay_signature: string
+}
+
+type RazorpayOptions = {
+  key: string
+  amount: number
+  currency: string
+  name: string
+  description: string
+  order_id: string
+  prefill: { contact: string; email: string }
+  theme: { color: string }
+  modal: { ondismiss: () => void }
+  handler: (payment: PaymentCallback) => Promise<void>
+}
 
 declare global {
   interface Window {
-    Razorpay: any
+    Razorpay?: new (options: RazorpayOptions) => {
+      on(event: "payment.failed", listener: () => void): void
+      open(): void
+    }
   }
 }
 
+type CheckoutStatus =
+  | { phase: "idle" }
+  | { phase: "launching" | "open" | "verifying" | "credited" | "cancelled" | "failed"; message: string; orderId?: string }
+  | { phase: "pending" | "unconfirmed"; message: string; orderId: string; payment: PaymentCallback }
+
 const MIN_AMOUNT = 100
 const MAX_AMOUNT = 100_000
+const CHECKOUT_REQUEST_TIMEOUT_MS = 15_000
+
+function checkoutRequest(path: string, body: unknown) {
+  return fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(CHECKOUT_REQUEST_TIMEOUT_MS),
+  })
+}
 
 export default function BillingPage() {
   const owner = useQuery(api.owner.checkExisting, {})
   const [purchaseOpen, setPurchaseOpen] = useState(false)
-
-  // --- Pack or custom selection ---
   const [selectedPack, setSelectedPack] = useState<(typeof NOTIFICATION_PACKS)[number] | null>(null)
-  const [customMode, setCustomMode] = useState(false)
   const [amountInput, setAmountInput] = useState("500")
-
-  // --- Payment state ---
-  const [loading, setLoading] = useState(false)
+  const [checkout, setCheckout] = useState<CheckoutStatus>({ phase: "idle" })
   const checkoutIntent = useRef<{ selection: string; id: string } | null>(null)
+  const latestLaunch = useRef(0)
 
-  // Load Razorpay
   useEffect(() => {
-    if (typeof window === "undefined" || window.Razorpay) return
+    if (window.Razorpay) return
     const script = document.createElement("script")
     script.src = "https://checkout.razorpay.com/v1/checkout.js"
     script.async = true
     document.body.appendChild(script)
+    return () => script.remove()
   }, [])
 
   const numericAmount = Number(amountInput)
@@ -52,102 +83,115 @@ export default function BillingPage() {
     ? (purchaseAmount / purchaseNotifications).toFixed(2)
     : null
 
-  const handlePackSelect = (pack: (typeof NOTIFICATION_PACKS)[number]) => {
-    setSelectedPack(pack)
-    setCustomMode(false)
-    setPurchaseOpen(true)
-  }
-
-  const handleCustomSelect = () => {
-    setSelectedPack(null)
-    setCustomMode(true)
-    setPurchaseOpen(true)
-  }
+  const unresolvedPayment = checkout.phase === "pending" || checkout.phase === "unconfirmed" ? checkout : null
+  const checkoutBusy = checkout.phase === "launching" || checkout.phase === "open" || checkout.phase === "verifying"
+  const canStartCheckout = !checkoutBusy && !unresolvedPayment
 
   // Convert the current amount to a position on the logarithmic slider.
   const sliderValue = Math.round(Math.log((customAmount ?? MIN_AMOUNT) / MIN_AMOUNT) / Math.log(MAX_AMOUNT / MIN_AMOUNT) * 1000)
 
-  const handlePurchase = useCallback(async () => {
-    const quote = customMode
-      ? (customAmount === null ? null : { amountPaise: customAmount * 100 })
-      : (selectedPack ? { packId: selectedPack.id } : null)
-    if (!quote) return
+  async function verifyPayment(payment: PaymentCallback, orderId: string) {
+    setCheckout({ phase: "verifying", message: "Verifying payment…", orderId })
+    try {
+      const response = await checkoutRequest("/api/v1/verify-payment", payment)
+      const result = await response.json()
+
+      if (response.status === 202 && result.status === "pending") {
+        setCheckout({ phase: "pending", message: "Payment is awaiting capture.", orderId, payment })
+        return
+      }
+      if (response.ok && result.success === true && result.status === "credited" && typeof result.notificationsAdded === "number") {
+        checkoutIntent.current = null
+        setCheckout({
+          phase: "credited",
+          message: `${result.notificationsAdded.toLocaleString("en-IN")} notifications added.`,
+          orderId,
+        })
+        return
+      }
+      if (response.ok && result.success === true && result.status === "already_processed") {
+        checkoutIntent.current = null
+        setCheckout({ phase: "credited", message: "Payment already processed.", orderId })
+        return
+      }
+      if (response.status === 409 && (result.status === "failed" || result.status === "refunded")) {
+        checkoutIntent.current = null
+        setCheckout({ phase: "failed", message: result.status === "failed" ? "Payment failed." : "Payment was refunded.", orderId })
+        return
+      }
+      throw new Error("Unexpected verification result")
+    } catch {
+      setCheckout({
+        phase: "unconfirmed",
+        message: "Payment status could not be confirmed. Check this payment again or contact support with the order reference.",
+        orderId,
+        payment,
+      })
+    }
+  }
+
+  async function handlePurchase() {
+    const quote = selectedPack
+      ? { packId: selectedPack.id }
+      : customAmount === null ? null : { amountPaise: customAmount * 100 }
+    if (!canStartCheckout || !quote) return
 
     const selection = JSON.stringify(quote)
     if (checkoutIntent.current?.selection !== selection) {
       checkoutIntent.current = { selection, id: crypto.randomUUID() }
     }
 
-    setLoading(true)
+    const launch = ++latestLaunch.current
+    let orderId: string | undefined
+    setPurchaseOpen(false)
+    setCheckout({ phase: "launching", message: "Opening Razorpay…" })
     try {
-      // 1. Create order
-      const orderRes = await fetch("/api/v1/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quote, idempotencyKey: checkoutIntent.current.id }),
-      })
-      const orderData = await orderRes.json()
-      if (!orderData.success) throw new Error(orderData.error || "Failed to create order")
+      const Razorpay = window.Razorpay
+      if (!Razorpay) throw new Error("Razorpay did not load. Refresh the page and try again.")
 
-      // 2. Open Razorpay Checkout
-      if (!window.Razorpay) throw new Error("Razorpay SDK not loaded. Please refresh.")
+      const orderRes = await checkoutRequest("/api/v1/create-order", { quote, idempotencyKey: checkoutIntent.current.id })
+      const order = await orderRes.json()
+      if (!orderRes.ok || !order.success) throw new Error(order.error || "Failed to create order.")
+      const providerOrderId: string = order.orderId
+      orderId = providerOrderId
 
-      const options = {
-        key: orderData.keyId,
-        amount: orderData.amount,
-        currency: orderData.currency,
+      let returned = false
+      let paymentFailed = false
+      const rzp = new Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
         name: "Sendify",
-        description: `${orderData.notifications.toLocaleString("en-IN")} notifications`,
-        order_id: orderData.orderId,
+        description: `${order.notifications.toLocaleString("en-IN")} notifications`,
+        order_id: providerOrderId,
         prefill: { contact: "", email: "" },
         theme: { color: "#FF4D00" },
-        modal: { ondismiss: () => setLoading(false) },
-        handler: async function (response: {
-          razorpay_order_id: string
-          razorpay_payment_id: string
-          razorpay_signature: string
-        }) {
-          try {
-            const verifyRes = await fetch("/api/v1/verify-payment", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(response),
-            })
-            const verification = await verifyRes.json()
-            if (verification.success || verification.status === "pending") {
-              if (verification.status === "pending") {
-                toast.info(verification.message || "Payment is pending capture.")
-              } else if (verification.status === "credited") {
-                toast.success(`${verification.notificationsAdded.toLocaleString("en-IN")} notifications added.`, toastStyles.success)
-              } else {
-                toast.success("Payment already processed.", toastStyles.success)
-              }
-              checkoutIntent.current = null
-              setPurchaseOpen(false)
-              setSelectedPack(null)
-              setCustomMode(false)
-            } else {
-              toast.error(verification.error || "Payment status is unavailable. Contact support if you were charged.", toastStyles.error)
-            }
-          } catch {
-            toast.error("Payment status is unavailable. Contact support if you were charged.", toastStyles.error)
-          } finally {
-            setLoading(false)
-          }
+        modal: { ondismiss: () => {
+          if (returned || launch !== latestLaunch.current) return
+          setCheckout(paymentFailed
+            ? { phase: "failed", message: "Payment failed.", orderId: providerOrderId }
+            : { phase: "cancelled", message: "Checkout cancelled.", orderId: providerOrderId })
+        } },
+        handler: async (payment) => {
+          if (returned || launch !== latestLaunch.current) return
+          returned = true
+          await verifyPayment(payment, providerOrderId)
         },
-      }
-
-      const rzp = new window.Razorpay(options)
-      rzp.on("payment.failed", () => {
-        toast.error("Payment failed. Please try again.", toastStyles.error)
-        setLoading(false)
       })
+      // Razorpay can offer another payment method before dismissing its checkout.
+      rzp.on("payment.failed", () => { paymentFailed = true })
+      setCheckout({ phase: "open", message: "Checkout is open in Razorpay.", orderId: providerOrderId })
       rzp.open()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong", toastStyles.error)
-      setLoading(false)
+      setCheckout({
+        phase: "failed",
+        message: error instanceof Error && error.name !== "TimeoutError" && error.name !== "SyntaxError"
+          ? error.message
+          : "Checkout could not be opened. Please try again.",
+        orderId,
+      })
     }
-  }, [customMode, customAmount, selectedPack])
+  }
 
   // --- Loading ---
   if (owner === undefined) {
@@ -179,6 +223,26 @@ export default function BillingPage() {
         <h1 className="text-3xl font-bold tracking-tight text-white">Billing</h1>
         <p className="text-[#9A9A9A] mt-1.5 text-sm">Purchase notifications — packs starting at ₹99</p>
       </div>
+
+      {checkout.phase !== "idle" && (
+        <div className="rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/60 p-4 text-sm text-white">
+          <div role="status">
+            <p>{checkout.message}</p>
+            {"orderId" in checkout && checkout.orderId && (
+              <p className="mt-1 break-all text-[#9A9A9A]">Order reference {checkout.orderId}</p>
+            )}
+          </div>
+          {unresolvedPayment && (
+            <button
+              type="button"
+              onClick={() => verifyPayment(unresolvedPayment.payment, unresolvedPayment.orderId)}
+              className="mt-3 rounded-lg bg-white/[0.08] px-3 py-2 font-medium hover:bg-white/[0.14]"
+            >
+              Check payment status
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ─── Usage bar ───────────────────────────────── */}
       <div className="bg-[#1A1A1D]/60 backdrop-blur-sm rounded-2xl border border-white/[0.06] p-6 animate-fade-in-up delay-75">
@@ -214,8 +278,9 @@ export default function BillingPage() {
           {NOTIFICATION_PACKS.map((pack) => (
             <button
               key={pack.notifications}
-              onClick={() => handlePackSelect(pack)}
-              className="group relative text-left rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-5 hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70 transition-all duration-300"
+              onClick={() => { setSelectedPack(pack); setPurchaseOpen(true) }}
+              disabled={!canStartCheckout}
+              className="group relative disabled:opacity-50 text-left rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-5 hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70 transition-all duration-300"
             >
               {pack.popular && (
                 <span className="absolute -top-2.5 right-3 text-[10px] font-semibold text-black bg-gradient-to-r from-[#FF4D00] to-[#FFC700] px-2 py-0.5 rounded-full">
@@ -294,8 +359,8 @@ export default function BillingPage() {
           </div>
 
           <button
-            onClick={handleCustomSelect}
-            disabled={loading || customAmount === null}
+            onClick={() => { setSelectedPack(null); setPurchaseOpen(true) }}
+            disabled={!canStartCheckout || customAmount === null}
             className="mt-5 w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-sm transition-all disabled:opacity-50"
           >
             {customAmount === null ? "Buy custom notifications" : `Buy ₹${customAmount.toLocaleString("en-IN")} worth of notifications`}
@@ -304,12 +369,7 @@ export default function BillingPage() {
       </div>
 
       {/* ─── Purchase Dialog ────────────────────────── */}
-      <Dialog open={purchaseOpen} onOpenChange={(open) => {
-        if (!loading) {
-          setPurchaseOpen(open)
-          if (!open) { setSelectedPack(null); setCustomMode(false) }
-        }
-      }}>
+      <Dialog open={purchaseOpen} onOpenChange={setPurchaseOpen}>
         <DialogContent className="bg-[#1A1A1D] border border-white/[0.08] rounded-2xl shadow-2xl max-w-sm">
           <DialogHeader>
             <div className="flex items-center gap-3 mb-1">
@@ -346,19 +406,15 @@ export default function BillingPage() {
 
             <button
               onClick={handlePurchase}
-              disabled={loading || purchaseAmount === null}
+              disabled={!canStartCheckout || purchaseAmount === null}
               className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm hover:shadow-lg hover:shadow-[#FF4D00]/25 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
             >
-              {loading ? (
-                <><Loader2 className="w-4 h-4 animate-spin" /> Opening Razorpay...</>
-              ) : (
-                "Pay Now"
-              )}
+              Pay Now
             </button>
 
-            <p className="text-[11px] text-[#9A9A9A]/40 text-center">
+            <DialogDescription className="text-[11px] text-[#9A9A9A]/40 text-center">
               Secure payment via Razorpay · UPI, Cards, Net Banking
-            </p>
+            </DialogDescription>
           </div>
         </DialogContent>
       </Dialog>
