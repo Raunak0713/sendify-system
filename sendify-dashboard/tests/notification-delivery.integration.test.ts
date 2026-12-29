@@ -1,0 +1,242 @@
+// @vitest-environment node
+/// <reference types="vite/client" />
+
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { fetchAction } from "convex/nextjs"
+import { convexTest } from "convex-test"
+import { NextRequest } from "next/server"
+import { afterEach, expect, it, vi } from "vitest"
+import { POST as readHistory } from "../app/api/v1/get-notifications/route"
+import { POST as send } from "../app/api/v1/send-notifications/route"
+import { api, internal } from "../convex/_generated/api"
+import schema from "../convex/schema"
+
+vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn() }))
+
+const modules = import.meta.glob("../convex/**/*.ts")
+const serviceKey = "fixture-delivery-send-key"
+const publisherToken = "fixture-delivery-publisher-token"
+const recipient = "durable-delivery-recipient"
+const recipientToken = Buffer.alloc(32, 22).toString("base64url")
+const relayUrl = "https://relay.delivery.example.test"
+const originalContent = "Durable notification"
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.resetAllMocks()
+})
+
+async function setup() {
+  vi.useFakeTimers({ now: new Date("2026-01-01T12:00:00Z") })
+  vi.stubEnv("SOCKET_SERVER_URL", relayUrl)
+  vi.stubEnv("SOCKET_PUBLISHER_TOKEN", publisherToken)
+
+  const backend = convexTest(schema, modules)
+  const owner = backend.withIdentity({ subject: "delivery-fixture-owner" })
+  const ownerId = await owner.mutation(api.owner.createOwner, {
+    name: "Delivery fixture", email: "delivery@example.test", profileImg: "",
+  })
+  const { projectId } = await owner.mutation(api.project.createProject, { name: "Durable fixture" })
+  await backend.run(async ({ db }) => {
+    await db.patch(projectId, { APIKEY: serviceKey })
+    // The next debit crosses a credit boundary, making both quota changes observable.
+    await db.patch(ownerId, { notificationSent: 99 })
+  })
+  await owner.mutation(api.recipientSession.createRecipientSession, {
+    projectId,
+    developerUserId: recipient,
+    tokenDigest: createHash("sha256").update(recipientToken).digest("hex"),
+  })
+
+  vi.mocked(fetchAction).mockImplementation((...parameters) => {
+    const [reference, args = {}] = parameters
+    return backend.action(reference, args)
+  })
+
+  const relay = vi.fn<typeof fetch>()
+  vi.stubGlobal("fetch", relay)
+
+  function request(key: string, content = originalContent) {
+    return send(new NextRequest("https://delivery.example.test/api/v1/send-notifications", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": key,
+        "X-API-Key": serviceKey,
+        "X-Project-ID": projectId,
+      },
+      body: JSON.stringify({ projectId, userIds: [recipient], content }),
+    }))
+  }
+
+  async function historyIds() {
+    const response = await readHistory(new Request("https://delivery.example.test/api/v1/get-notifications", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${recipientToken}` },
+    }))
+    expect(response.status).toBe(200)
+    const result = await response.json()
+    return result.notifications.map((row: { _id: string }) => row._id)
+  }
+
+  function bringRelayOnline() {
+    relay.mockImplementation(async () => new Response(null, { status: 204 }))
+  }
+
+  function outboxState() {
+    return backend.run(async ({ db }) => ({
+      notifications: await db.query("notifications").collect(),
+      links: await db.query("notificationMembers").collect(),
+      dispatches: await db.query("notificationOutbox").collect(),
+      quota: await db.get(ownerId),
+    }))
+  }
+
+  return { backend, relay, projectId, request, historyIds, bringRelayOnline, outboxState }
+}
+
+it("commits acceptance before live dispatch and publishes the same stored ID", async () => {
+  const { backend, relay, projectId, request, historyIds, bringRelayOnline, outboxState } = await setup()
+  bringRelayOnline()
+
+  const response = await request("online-fixture")
+  expect(response.status).toBe(200)
+  const accepted = await response.json()
+  expect(accepted).toMatchObject({ success: true, projectId, delivery: "queued" })
+  expect(relay).not.toHaveBeenCalled()
+  expect(await historyIds()).toEqual([accepted.notificationId])
+
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  expect(relay).toHaveBeenCalledTimes(1)
+  const call = relay.mock.calls[0]
+  assert(call)
+  const [url, init] = call
+  expect(String(url)).toBe(`${relayUrl}/send-notification`)
+  expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${publisherToken}`)
+  expect(JSON.parse(init?.body as string)).toMatchObject({
+    notificationId: accepted.notificationId, projectId, content: originalContent, userIds: [recipient],
+  })
+  const state = await outboxState()
+  expect(state.notifications).toEqual([expect.objectContaining({ _id: accepted.notificationId, projectId })])
+  expect(state.links).toEqual([expect.objectContaining({ notificationId: accepted.notificationId, projectId })])
+  expect(state.dispatches).toEqual([
+    expect.objectContaining({ notificationId: accepted.notificationId, attempts: 1, publishedAt: expect.any(Number) }),
+  ])
+  expect(state.dispatches[0]?.nextAttemptAt).toBeUndefined()
+  expect(state.quota).toMatchObject({ notificationSent: 100, remainingCredits: 4 })
+})
+
+it("keeps a lost acceptance durable through a relay outage and resumes without another debit", async () => {
+  const { backend, relay, projectId, request, historyIds, bringRelayOnline, outboxState } = await setup()
+  let timedOutSignal: AbortSignal | null | undefined
+  const relayStarted = new Promise<void>((started) => {
+    relay.mockImplementationOnce(async (_url, init) => {
+      const signal = init?.signal
+      timedOutSignal = signal
+      started()
+      if (!signal) throw new Error("Relay request needs a deadline")
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+      })
+    })
+  })
+
+  const lost = await request("lost-response-fixture")
+  expect(lost.status).toBe(200)
+  await lost.body?.cancel()
+  expect(relay).not.toHaveBeenCalled()
+  const [storedId] = await historyIds()
+  expect(storedId).toEqual(expect.any(String))
+
+  await vi.advanceTimersByTimeAsync(1)
+  await relayStarted
+  expect(timedOutSignal?.aborted).toBe(false)
+  await vi.advanceTimersByTimeAsync(5_000)
+  await backend.finishInProgressScheduledFunctions()
+  expect(timedOutSignal?.aborted).toBe(true)
+  expect(relay).toHaveBeenCalledTimes(1)
+  expect(await historyIds()).toEqual([storedId])
+
+  const repeated = await Promise.all([request("lost-response-fixture"), request("lost-response-fixture")])
+  for (const response of repeated) {
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ success: true, projectId, notificationId: storedId, delivery: "queued" })
+  }
+  expect((await request("lost-response-fixture", "Different notification")).status).toBe(409)
+
+  const duringOutage = await outboxState()
+  expect(duringOutage.notifications.map(({ _id }) => _id)).toEqual([storedId])
+  expect(duringOutage.links).toHaveLength(1)
+  expect(duringOutage.dispatches).toEqual([
+    expect.objectContaining({ notificationId: storedId, attempts: 1, nextAttemptAt: expect.any(Number) }),
+  ])
+  expect(duringOutage.dispatches[0]?.publishedAt).toBeUndefined()
+  expect(duringOutage.quota).toMatchObject({ notificationSent: 100, remainingCredits: 4 })
+
+  // Convex executes the persisted retry as a fresh scheduled worker invocation.
+  bringRelayOnline()
+  const retryAt = duringOutage.dispatches[0]?.nextAttemptAt
+  if (retryAt === undefined) throw new Error("The relay timeout did not schedule a retry")
+  await vi.advanceTimersByTimeAsync(retryAt - Date.now() + 1)
+  await backend.finishInProgressScheduledFunctions()
+  expect(relay).toHaveBeenCalledTimes(2)
+  for (const [, init] of relay.mock.calls) {
+    expect(JSON.parse(init?.body as string)).toMatchObject({
+      notificationId: storedId, projectId, content: originalContent, userIds: [recipient],
+    })
+  }
+
+  const afterRecovery = await outboxState()
+  expect(afterRecovery.notifications).toEqual(duringOutage.notifications)
+  expect(afterRecovery.links).toEqual(duringOutage.links)
+  expect(afterRecovery.quota).toEqual(duringOutage.quota)
+  expect(afterRecovery.dispatches).toEqual([
+    expect.objectContaining({ notificationId: storedId, attempts: 2, publishedAt: expect.any(Number) }),
+  ])
+  expect(afterRecovery.dispatches[0]?.nextAttemptAt).toBeUndefined()
+  expect(await historyIds()).toEqual([storedId])
+})
+
+it("recovers an abandoned worker claim after the lease expires", async () => {
+  const { backend, relay, request, bringRelayOnline, outboxState, historyIds } = await setup()
+  bringRelayOnline()
+
+  const response = await request("abandoned-worker-fixture")
+  expect(response.status).toBe(200)
+  const { notificationId } = await response.json()
+  const [entry] = (await outboxState()).dispatches
+  assert(entry)
+
+  // Take the worker's first claim without running its completion, as if it stopped.
+  await expect(backend.mutation(internal.outbox.claim, { outboxId: entry._id })).resolves.toMatchObject({
+    attempt: 1, payload: { notificationId },
+  })
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  expect(relay).not.toHaveBeenCalled()
+
+  const [abandoned] = (await outboxState()).dispatches
+  const reclaimAt = abandoned?.nextAttemptAt
+  if (reclaimAt === undefined) throw new Error("The abandoned claim did not retain a recovery time")
+  expect(reclaimAt).toBeGreaterThan(Date.now())
+  vi.setSystemTime(reclaimAt)
+  await backend.mutation(internal.outbox.recoverPending, {})
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+
+  expect(relay).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(relay.mock.calls[0]?.[1]?.body as string)).toMatchObject({ notificationId })
+  expect(await historyIds()).toEqual([notificationId])
+  const recovered = await outboxState()
+  expect(recovered.notifications.map(({ _id }) => _id)).toEqual([notificationId])
+  expect(recovered.links).toHaveLength(1)
+  expect(recovered.dispatches).toEqual([
+    expect.objectContaining({ notificationId, attempts: 2, publishedAt: expect.any(Number) }),
+  ])
+  expect(recovered.dispatches[0]?.nextAttemptAt).toBeUndefined()
+  expect(recovered.quota).toMatchObject({ notificationSent: 100, remainingCredits: 4 })
+})
