@@ -1,36 +1,31 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { createHmac } from "crypto"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
-import { fetchMutation, fetchQuery } from "convex/nextjs"
+import { fetchAction, fetchQuery } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { withLogging } from "../../../../lib/api-logger"
+import {
+  fetchRazorpayPayment,
+  razorpayCheckoutCallback,
+  verifyRazorpaySignature,
+} from "../../../../lib/razorpay-payment"
 
-/**
- * Verify HMAC-SHA256 signature using the Razorpay webhook secret.
- * This is Razorpay's recommended client-side verification method.
- */
-function verifyRazorpaySignature(
-  orderId: string,
-  paymentId: string,
-  signature: string,
-  secret: string,
-): boolean {
-  const expected = createHmac("sha256", `${orderId}|${paymentId}`)
-    .digest("hex")
-  return expected === signature
+function pendingPayment() {
+  return NextResponse.json({
+    success: false,
+    status: "pending",
+    message: "Payment is awaiting capture.",
+  }, { status: 202 })
 }
 
 export async function POST(req: NextRequest) {
   try {
-    return withLogging("POST /api/v1/verify-payment", async () => {
-      // Auth
+    return await withLogging("POST /api/v1/verify-payment", async () => {
       const session = await getDashboardConvexSession()
       if (!session) {
         return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
       }
 
-      // Rate limit
       const rateCheck = checkRateLimit(`verify-payment:${session.userId}`, 10, 60_000)
       if (!rateCheck.allowed) {
         return NextResponse.json(
@@ -39,44 +34,84 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      const body = await req.json()
-      const { razorpay_order_id, razorpay_payment_id, razorpay_signature, notifications } = body
-
-      if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !notifications) {
-        return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 })
+      const callback = razorpayCheckoutCallback.safeParse(await req.json().catch(() => null))
+      if (!callback.success) {
+        return NextResponse.json({ success: false, error: "Invalid payment callback" }, { status: 400 })
       }
 
-      // Verify signature
-      const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET!
-      if (!verifyRazorpaySignature(razorpay_order_id, razorpay_payment_id, razorpay_signature, webhookSecret)) {
+      const keyId = process.env.RAZORPAY_KEY_ID
+      const keySecret = process.env.RAZORPAY_KEY_SECRET
+      const fulfillmentToken = process.env.BILLING_FULFILLMENT_TOKEN
+      if (!keyId || !keySecret || !fulfillmentToken) {
+        return NextResponse.json({ success: false, error: "Payment verification unavailable" }, { status: 503 })
+      }
+
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = callback.data
+      const order = await fetchQuery(api.billing.getOrder, { providerOrderId: razorpay_order_id }, { token: session.token })
+      if (!order) {
+        return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 })
+      }
+
+      if (!verifyRazorpaySignature(`${order.providerOrderId}|${razorpay_payment_id}`, razorpay_signature, keySecret)) {
         return NextResponse.json({ success: false, error: "Invalid payment signature" }, { status: 400 })
       }
 
-      // Look up owner
-      const owner = await fetchQuery(api.owner.checkExisting, {}, { token: session.token })
-      if (!owner) {
-        return NextResponse.json({ success: false, error: "Owner not found" }, { status: 404 })
+      const payment = await fetchRazorpayPayment(razorpay_payment_id, keyId, keySecret).catch(() => null)
+      if (!payment) {
+        return NextResponse.json({ success: false, error: "Payment status temporarily unavailable" }, { status: 502 })
       }
 
-      // Add purchased notifications
-      const result = await fetchMutation(api.owner.addPurchasedNotifications, {
-        ownerId: owner._id,
-        notifications,
-        paymentId: razorpay_payment_id,
-      })
-
-      if (result.skipped) {
-        return NextResponse.json({ success: true, message: "Already processed", notifications: owner.totalPurchasedNotifications ?? 0 })
+      if (
+        payment.id !== razorpay_payment_id ||
+        payment.order_id !== order.providerOrderId ||
+        payment.amount !== order.amount ||
+        payment.currency !== order.currency ||
+        (payment.status === "captured" && !payment.captured)
+      ) {
+        return NextResponse.json({ success: false, error: "Payment does not match the order" }, { status: 409 })
       }
 
-      return NextResponse.json({
-        success: true,
-        message: `${notifications.toLocaleString()} notifications added`,
-        notifications: result.totalPurchased,
-      })
+      if (payment.status === "created") return pendingPayment()
+
+      const result = await fetchAction(api.billing.applyProviderSignal, {
+        fulfillmentToken,
+        expectedOwnerId: order.ownerId,
+        providerOrderId: order.providerOrderId,
+        providerPaymentId: payment.id,
+        amount: payment.amount,
+        currency: payment.currency,
+        status: payment.status,
+        amountRefunded: payment.amount_refunded,
+      }).catch(() => null)
+      if (!result) {
+        return NextResponse.json({ success: false, error: "Payment verification unavailable" }, { status: 503 })
+      }
+
+      switch (result.outcome) {
+        case "credited":
+          return NextResponse.json({
+            success: true,
+            status: "credited",
+            notificationsAdded: result.creditedNotifications,
+            notifications: result.totalPurchasedNotifications,
+          })
+        case "duplicate":
+          return NextResponse.json({
+            success: true,
+            status: "already_processed",
+            notifications: result.totalPurchasedNotifications,
+          })
+        case "pending":
+          return pendingPayment()
+        case "refunded":
+          return NextResponse.json({ success: false, status: "refunded", error: "Payment was refunded" }, { status: 409 })
+        case "failed":
+          return NextResponse.json({ success: false, status: "failed", error: "Payment failed" }, { status: 409 })
+        default:
+          return NextResponse.json({ success: false, error: "Payment does not match the order" }, { status: 409 })
+      }
     })
-  } catch (error) {
-    console.error("[VERIFY-PAYMENT] Unexpected error:", error)
+  } catch {
     return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
   }
 }
