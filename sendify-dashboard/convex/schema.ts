@@ -71,6 +71,19 @@ export default defineSchema({
     buttonUrl: v.optional(v.string()),
   }).index("by_project", ["projectId"]),
 
+  notificationOutbox: defineTable({
+    projectId: v.id("projects"),
+    notificationId: v.id("notifications"),
+    userIds: v.optional(v.array(v.string())),
+    idempotencyKey: v.optional(v.string()),
+    requestDigest: v.optional(v.string()),
+    attempts: v.number(),
+    nextAttemptAt: v.optional(v.number()),
+    publishedAt: v.optional(v.number()),
+  })
+    .index("by_project_and_intent", ["projectId", "idempotencyKey"])
+    .index("by_next_attempt", ["nextAttemptAt"]),
+
   members: defineTable({
     projectId: v.id("projects"),
     developerUserId: v.string(),

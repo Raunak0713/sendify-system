@@ -22,6 +22,8 @@ export const updateProjectNameSchema = z.object({
 })
 
 // ─── API payloads (server-side) ──────────────────────
+export const sendIdempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
+
 export const sendNotificationsApiSchema = z.object({
   userIds: z.array(z.string().min(1).max(256).refine((id) => id.trim().length > 0))
     .min(1, "At least one user ID is required").max(100, "Max 100 users per call"),

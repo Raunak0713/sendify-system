@@ -171,6 +171,11 @@ export const deleteProject = mutation({
       .collect()
     await Promise.all(notifications.map((n: any) => ctx.db.delete(n._id)))
 
+    const outbox = await ctx.db.query("notificationOutbox")
+      .withIndex("by_project_and_intent", (q) => q.eq("projectId", args.id))
+      .collect()
+    await Promise.all(outbox.map((entry) => ctx.db.delete(entry._id)))
+
     // Delete the project
     await ctx.db.delete(args.id)
     return null

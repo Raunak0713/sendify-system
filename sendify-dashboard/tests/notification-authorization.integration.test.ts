@@ -26,6 +26,7 @@ const serviceKey = "fixture-alpha-service-key"
 const invalidRecipientToken = Buffer.alloc(32, 38).toString("base64url")
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.resetAllMocks()
@@ -96,6 +97,7 @@ async function setup() {
 }
 
 it("applies the same owner and scoped service decisions in REST and Convex", async () => {
+  vi.useFakeTimers()
   const { backend, alice, bob, alpha, beta, signInAs, storedState } = await setup()
   const payload = { projectId: alpha, userIds: [recipient], content: "Authorized owner's message" }
   const baseline = await storedState()
@@ -149,6 +151,8 @@ it("applies the same owner and scoped service decisions in REST and Convex", asy
   expect(after.members).toHaveLength(1)
   expect(after.links).toHaveLength(2)
   expect(after.usage).toEqual([2, 0])
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
 })
 
 it("scopes session issuance, history, and dismissal to permitted owners and recipients", async () => {

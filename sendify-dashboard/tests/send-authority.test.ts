@@ -107,8 +107,15 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
       : SourceSDK
     const sdk = new externalSDK(key, projectId, { baseUrl: host })
     const sdkDelivery = nextDelivery(recipient.socket)
-    const sent = await sdk.sendNotifications([userId], "External SDK fixture")
-    expect(sent).toMatchObject({ success: true, projectId, delivery: "published" })
+    const sendOptions = { idempotencyKey: "external-fixture-intent" }
+    const sent = await sdk.sendNotifications([userId], "External SDK fixture", undefined, undefined, sendOptions)
+    expect(sent).toMatchObject({ success: true, projectId, delivery: "queued" })
+    await expect(
+      sdk.sendNotifications([userId], "External SDK fixture", undefined, undefined, sendOptions),
+    ).resolves.toMatchObject({ notificationId: sent.notificationId })
+    await expect(
+      sdk.sendNotifications([userId], "Changed payload", undefined, undefined, sendOptions),
+    ).rejects.toThrow(/409/)
     expect(auth).not.toHaveBeenCalled()
     await expect(sdkDelivery).resolves.toEqual({
       notificationId: sent.notificationId, content: "External SDK fixture",
@@ -148,6 +155,22 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
     const unsigned = connectRecipient(relayAddress, "")
     sockets.push(unsigned.socket)
     await expect(unsigned.connected).rejects.toThrow("Unauthorized")
+
+    await t.finishInProgressScheduledFunctions()
+    await t.run(async (ctx) => {
+      const outbox = await ctx.db.query("notificationOutbox").collect()
+      expect(outbox).toHaveLength(2)
+      for (const entry of outbox) {
+        expect(entry.publishedAt).toBeTypeOf("number")
+        expect(entry).not.toHaveProperty("userIds")
+      }
+    })
+    await expect(
+      sdk.sendNotifications([userId], "External SDK fixture", undefined, undefined, sendOptions),
+    ).resolves.toMatchObject({ notificationId: sent.notificationId })
+
+    await owner.mutation(api.project.deleteProject, { id: projectId })
+    await expect(t.run((ctx) => ctx.db.query("notificationOutbox").collect())).resolves.toEqual([])
   } finally {
     for (const socket of sockets) socket.disconnect()
     await relay.io.close()

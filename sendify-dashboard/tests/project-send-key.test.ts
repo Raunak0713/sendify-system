@@ -43,7 +43,7 @@ it("projects public fields and replaces keys through an owner-only, write-only s
   const send = (apiKey: string) => t.action(api.notification.sendNotifications, {
     projectId, apiKey, userIds: ["recipient"], content: "Fixture notification",
   })
-  expect(await send(legacyKey)).toMatchObject({ projectId, delivery: "published" })
+  expect(await send(legacyKey)).toMatchObject({ projectId, delivery: "queued" })
   const migrated = await t.run((ctx) => ctx.db.get(projectId))
   expect(migrated).not.toHaveProperty("APIKEY")
   expect(migrated?.sendKeyHash).toBe(createHash("sha256").update(legacyKey).digest("hex"))
@@ -52,7 +52,7 @@ it("projects public fields and replaces keys through an owner-only, write-only s
   expect(issued.apiKey).toMatch(/^sendify_[0-9a-f]{64}$/)
   await expect(issue(0)).rejects.toThrow("CREDENTIAL_CHANGED")
   expect(await send(legacyKey)).toEqual({ error: "UNAUTHORIZED" })
-  expect(await send(issued.apiKey)).toMatchObject({ projectId, delivery: "published" })
+  expect(await send(issued.apiKey)).toMatchObject({ projectId, delivery: "queued" })
   const stored = await t.run((ctx) => ctx.db.get(projectId))
   expect(stored).not.toHaveProperty("APIKEY")
   expect(stored?.sendKeyHash).toBe(createHash("sha256").update(issued.apiKey).digest("hex"))

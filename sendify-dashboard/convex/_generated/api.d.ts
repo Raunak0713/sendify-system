@@ -18,6 +18,7 @@ import type * as crons from "../crons.js";
 import type * as member from "../member.js";
 import type * as migrations from "../migrations.js";
 import type * as notification from "../notification.js";
+import type * as outbox from "../outbox.js";
 import type * as owner from "../owner.js";
 import type * as project from "../project.js";
 import type * as recipientSession from "../recipientSession.js";
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   member: typeof member;
   migrations: typeof migrations;
   notification: typeof notification;
+  outbox: typeof outbox;
   owner: typeof owner;
   project: typeof project;
   recipientSession: typeof recipientSession;

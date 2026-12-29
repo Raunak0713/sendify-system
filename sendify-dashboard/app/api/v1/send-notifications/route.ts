@@ -3,13 +3,18 @@ import { type NextRequest, NextResponse } from "next/server"
 import { api } from "../../../../convex/_generated/api"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
-import { sendNotificationsApiSchema } from "../../../../lib/validations"
+import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../../../../lib/validations"
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
   const parsed = sendNotificationsApiSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json({ success: false, error: "Invalid send request" }, { status: 400 })
+  }
+
+  const idempotencyKey = req.headers.get("idempotency-key")
+  if (idempotencyKey !== null && !sendIdempotencyKeySchema.safeParse(idempotencyKey).success) {
+    return NextResponse.json({ success: false, error: "Invalid idempotency key" }, { status: 400 })
   }
 
   const projectHeader = req.headers.get("x-project-id")
@@ -36,7 +41,11 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await fetchAction(api.notification.sendNotifications,
-      { ...parsed.data, ...(apiKey ? { apiKey } : {}) },
+      {
+        ...parsed.data,
+        ...(apiKey ? { apiKey } : {}),
+        ...(idempotencyKey === null ? {} : { idempotencyKey }),
+      },
       token ? { token } : {},
     )
 
@@ -48,8 +57,8 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ success: false, error: "Invalid send request" }, { status: 400 })
         case "SEND_LIMIT":
           return NextResponse.json({ success: false, error: "Insufficient notification quota" }, { status: 409 })
-        case "RELAY_UNCONFIGURED":
-          return NextResponse.json({ success: false, error: "Notification relay is unavailable" }, { status: 503 })
+        case "IDEMPOTENCY_CONFLICT":
+          return NextResponse.json({ success: false, error: "Idempotency key already used for a different send" }, { status: 409 })
       }
     }
 

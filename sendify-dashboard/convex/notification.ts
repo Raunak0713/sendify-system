@@ -6,7 +6,7 @@ import { hashProjectSendKey, matchesProjectSendKey } from "./projectSendKey"
 import { getRecipientSession } from "./recipientSession"
 import { getOwnedProject } from "./ownerIdentity"
 import { getScopedRecipientNotifications, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
-import { sendNotificationsApiSchema } from "../lib/validations"
+import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../lib/validations"
 
 import { notificationFields } from "./notificationFields"
 
@@ -94,7 +94,7 @@ const sendFailure = v.object({
     v.literal("UNAUTHORIZED"),
     v.literal("INVALID_SEND"),
     v.literal("SEND_LIMIT"),
-    v.literal("RELAY_UNCONFIGURED"),
+    v.literal("IDEMPOTENCY_CONFLICT"),
   ),
 })
 
@@ -108,57 +108,32 @@ export const sendNotifications = action({
     buttonUrl: v.optional(v.string()),
     projectId: v.string(),
     apiKey: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
   },
   returns: v.union(sendFailure, v.object({
     ...acceptedSend.fields,
-    delivery: v.union(v.literal("published"), v.literal("unavailable")),
+    delivery: v.literal("queued"),
   })),
-  handler: async (ctx, { apiKey, ...request }): Promise<SendFailure | {
+  handler: async (ctx, { apiKey, idempotencyKey, ...request }): Promise<SendFailure | {
     notificationId: Id<"notifications">
     projectId: Id<"projects">
-    delivery: "published" | "unavailable"
+    delivery: "queued"
   }> => {
     const parsed = sendNotificationsApiSchema.safeParse(request)
-    if (!parsed.success || (apiKey !== undefined && (!apiKey || apiKey.length > 256))) {
+    if (!parsed.success ||
+        (apiKey !== undefined && (!apiKey || apiKey.length > 256)) ||
+        (idempotencyKey !== undefined && !sendIdempotencyKeySchema.safeParse(idempotencyKey).success)) {
       return { error: "INVALID_SEND" }
     }
 
     const subject = apiKey === undefined ? (await ctx.auth.getUserIdentity())?.subject : undefined
     if (subject === undefined && apiKey === undefined) return { error: "UNAUTHORIZED" }
 
-    const relayUrl = process.env.SOCKET_SERVER_URL
-    const publisherToken = process.env.SOCKET_PUBLISHER_TOKEN
-    if (!relayUrl || !publisherToken) return { error: "RELAY_UNCONFIGURED" }
-
     const { userIds, projectId, content, buttonText, buttonUrl } = parsed.data
     const accepted = await ctx.runMutation(internal.notification.createNotifications, {
-      projectId, members: userIds, content, buttonText, buttonUrl, apiKey, subject,
+      projectId, members: userIds, content, buttonText, buttonUrl, apiKey, subject, idempotencyKey,
     })
-
-    if ("error" in accepted) return accepted
-
-    let delivery: "published" | "unavailable" = "unavailable"
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 5_000)
-    try {
-      const response = await fetch(`${relayUrl.replace(/\/+$/, "")}/send-notification`, {
-        method: "POST",
-        redirect: "error",
-        signal: controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${publisherToken}`,
-        },
-        body: JSON.stringify({ ...accepted, userIds, content, buttonText, buttonUrl }),
-      })
-      if (response.ok) delivery = "published"
-    } catch {
-      // The transaction is already committed. Report acceptance independently of dispatch.
-    } finally {
-      clearTimeout(timeout)
-    }
-
-    return { ...accepted, delivery }
+    return "error" in accepted ? accepted : { ...accepted, delivery: "queued" }
   },
 })
 
@@ -171,6 +146,7 @@ export const createNotifications = internalMutation({
     projectId: v.string(),
     apiKey: v.optional(v.string()),
     subject: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
   },
   returns: v.union(sendFailure, acceptedSend),
   handler: async (ctx, args): Promise<SendFailure | typeof acceptedSend.type> => {
@@ -185,6 +161,23 @@ export const createNotifications = internalMutation({
       ? args.subject === owner.clerkId
       : await matchesProjectSendKey(project, args.apiKey)
     if (!authorized) return { error: "UNAUTHORIZED" }
+
+    let requestDigest: string | undefined
+    if (args.idempotencyKey !== undefined) {
+      const intent = JSON.stringify([project._id, args.members, args.content, args.buttonText, args.buttonUrl])
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(intent))
+      requestDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+
+      const previous = await ctx.db.query("notificationOutbox")
+        .withIndex("by_project_and_intent", (q) =>
+          q.eq("projectId", project._id).eq("idempotencyKey", args.idempotencyKey),
+        )
+        .unique()
+      if (previous) {
+        if (previous.requestDigest !== requestDigest) return { error: "IDEMPOTENCY_CONFLICT" }
+        return { projectId: project._id, notificationId: previous.notificationId }
+      }
+    }
 
     // Total allowed = free credits (100 per credit) + direct purchases
     const TotalAllowedNotifications = owner.totalCredits * 100 + (owner.totalPurchasedNotifications ?? 0)
@@ -241,6 +234,17 @@ export const createNotifications = internalMutation({
       notificationSent: totalSent,
       remainingCredits: newRemainingCredits,
     })
+
+    const outboxId = await ctx.db.insert("notificationOutbox", {
+      projectId: project._id,
+      notificationId,
+      userIds: args.members,
+      idempotencyKey: args.idempotencyKey,
+      requestDigest,
+      attempts: 0,
+      nextAttemptAt: Date.now(),
+    })
+    await ctx.scheduler.runAfter(0, internal.outbox.dispatch, { outboxId })
 
     return { projectId: project._id, notificationId }
   },

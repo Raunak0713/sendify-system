@@ -3,6 +3,11 @@ export type SendifyConfig = {
   baseUrl?: string
 }
 
+export type SendNotificationOptions = {
+  /** Reuse this project-scoped key when retrying the same send after an uncertain outcome. */
+  idempotencyKey?: string
+}
+
 class Sendify {
   private apiKey: string;
   private projectId: string;
@@ -21,6 +26,7 @@ class Sendify {
     content: string,
     buttonText?: string,
     buttonUrl?: string,
+    options?: SendNotificationOptions,
   ) {
     if (!userIds.length) throw new Error("Sendify: userIds must be a non-empty array");
     if (!content) throw new Error("Sendify: content is required");
@@ -31,6 +37,7 @@ class Sendify {
         "Content-Type": "application/json",
         "x-api-key": this.apiKey,
         "x-project-id": this.projectId,
+        ...(options?.idempotencyKey === undefined ? {} : { "Idempotency-Key": options.idempotencyKey }),
       },
       body: JSON.stringify({
         userIds,
@@ -48,7 +55,7 @@ class Sendify {
     return response.json() as Promise<{
       success: boolean
       notificationId?: string
-      delivery?: "published" | "unavailable"
+      delivery?: "queued" | "published" | "unavailable"
     }>;
   }
 }

@@ -23,9 +23,12 @@ await sendify.sendNotifications(
   ["user-id-1", "user-id-2"],
   "You have a new message!",
   "View",        // optional button text (max 2 words)
-  "https://..."  // optional button URL
+  "https://...",  // optional button URL
+  { idempotencyKey: "message-512-notification" }
 )
 ```
+
+A successful send returns a `notificationId` and `delivery: "queued"` after the notification and its dispatch work are stored. If the result is uncertain, retry with the same payload (including recipient order) and idempotency key to recover the same notification ID. Use a new key for each new send. Keys accept 1–128 letters, digits, periods, underscores, colons, or hyphens.
 
 ### Client-side: Displaying notifications
 
@@ -67,7 +70,7 @@ const sendify = new Sendify("api-key", "project-id", {
 
 | Method | Params | Description |
 |---|---|---|
-| `sendNotifications(userIds, content, buttonText?, buttonUrl?)` | `string[]`, `string`, `string?`, `string?` | Sends a notification to one or more users |
+| `sendNotifications(userIds, content, buttonText?, buttonUrl?, options?)` | `string[]`, `string`, `string?`, `string?`, `SendNotificationOptions?` | Queues a notification to one or more users |
 
 ### `NotificationFeed` Props
 
