@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback, useEffect, useMemo } from "react"
+import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { useQuery } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
 import { Bell, Sparkles, Loader2, Info } from "lucide-react"
@@ -31,6 +31,7 @@ export default function BillingPage() {
 
   // --- Payment state ---
   const [loading, setLoading] = useState(false)
+  const checkoutIntent = useRef<{ selection: string; id: string } | null>(null)
 
   // Load Razorpay
   useEffect(() => {
@@ -46,6 +47,9 @@ export default function BillingPage() {
     const clamped = Math.min(MAX_AMOUNT, Math.max(MIN_AMOUNT, customAmount))
     return calculateNotifications(clamped)
   }, [customAmount])
+
+  const validCustomAmount = /^[0-9]+$/.test(amountInput)
+    && Number(amountInput) >= MIN_AMOUNT && Number(amountInput) <= MAX_AMOUNT
 
   const customRate = customAmount > 0
     ? (customAmount / customNotifications).toFixed(2)
@@ -73,10 +77,10 @@ export default function BillingPage() {
   }
 
   const handleAmountInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.replace(/[^0-9]/g, "")
+    const raw = e.target.value
     setAmountInput(raw)
     const num = Number(raw)
-    if (num >= MIN_AMOUNT && num <= MAX_AMOUNT) {
+    if (/^[0-9]+$/.test(raw) && num >= MIN_AMOUNT && num <= MAX_AMOUNT) {
       setCustomAmount(num)
     }
   }
@@ -85,10 +89,15 @@ export default function BillingPage() {
   const sliderValue = Math.round(Math.log(customAmount / 100) / Math.log(1000) * 1000)
 
   const handlePurchase = useCallback(async () => {
-    const amountPaise = customMode ? customAmount * 100 : (selectedPack?.amountPaise ?? 0)
-    const notifications = customMode ? customNotifications : (selectedPack?.notifications ?? 0)
+    const quote = customMode
+      ? (validCustomAmount ? { amountPaise: customAmount * 100 } : null)
+      : (selectedPack ? { packId: selectedPack.id } : null)
+    if (!quote) return
 
-    if (!amountPaise || !notifications) return
+    const selection = JSON.stringify(quote)
+    if (checkoutIntent.current?.selection !== selection) {
+      checkoutIntent.current = { selection, id: crypto.randomUUID() }
+    }
 
     setLoading(true)
     try {
@@ -96,7 +105,7 @@ export default function BillingPage() {
       const orderRes = await fetch("/api/v1/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amountPaise, notifications }),
+        body: JSON.stringify({ quote, idempotencyKey: checkoutIntent.current.id }),
       })
       const orderData = await orderRes.json()
       if (!orderData.success) throw new Error(orderData.error || "Failed to create order")
@@ -109,7 +118,7 @@ export default function BillingPage() {
         amount: orderData.amount,
         currency: orderData.currency,
         name: "Sendify",
-        description: `${notifications.toLocaleString("en-IN")} notifications`,
+        description: `${orderData.notifications.toLocaleString("en-IN")} notifications`,
         order_id: orderData.orderId,
         prefill: { contact: "", email: "" },
         theme: { color: "#FF4D00" },
@@ -119,26 +128,33 @@ export default function BillingPage() {
           razorpay_payment_id: string
           razorpay_signature: string
         }) {
-          const verifyRes = await fetch("/api/v1/verify-payment", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-              notifications,
-            }),
-          })
-          const verifyData = await verifyRes.json()
-          if (verifyData.success) {
-            toast.success(`Payment successful! ${notifications.toLocaleString("en-IN")} notifications added.`, toastStyles.success)
-            setPurchaseOpen(false)
-            setSelectedPack(null)
-            setCustomMode(false)
-          } else {
-            toast.error("Payment verified but addition delayed. Contact support if not reflected.", toastStyles.error)
+          try {
+            const verifyRes = await fetch("/api/v1/verify-payment", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(response),
+            })
+            const verification = await verifyRes.json()
+            if (verification.success || verification.status === "pending") {
+              if (verification.status === "pending") {
+                toast.info(verification.message || "Payment is pending capture.")
+              } else if (verification.status === "credited") {
+                toast.success(`${verification.notificationsAdded.toLocaleString("en-IN")} notifications added.`, toastStyles.success)
+              } else {
+                toast.success("Payment already processed.", toastStyles.success)
+              }
+              checkoutIntent.current = null
+              setPurchaseOpen(false)
+              setSelectedPack(null)
+              setCustomMode(false)
+            } else {
+              toast.error(verification.error || "Payment status is unavailable. Contact support if you were charged.", toastStyles.error)
+            }
+          } catch {
+            toast.error("Payment status is unavailable. Contact support if you were charged.", toastStyles.error)
+          } finally {
+            setLoading(false)
           }
-          setLoading(false)
         },
       }
 
@@ -152,7 +168,7 @@ export default function BillingPage() {
       toast.error(error instanceof Error ? error.message : "Something went wrong", toastStyles.error)
       setLoading(false)
     }
-  }, [customMode, customAmount, customNotifications, selectedPack])
+  }, [customMode, customAmount, selectedPack, validCustomAmount])
 
   // --- Loading ---
   if (owner === undefined) {
@@ -288,7 +304,7 @@ export default function BillingPage() {
 
           <button
             onClick={handleCustomSelect}
-            disabled={loading}
+            disabled={loading || !validCustomAmount}
             className="mt-5 w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-sm transition-all disabled:opacity-50"
           >
             Buy ₹{customAmount.toLocaleString("en-IN")} worth of notifications
@@ -341,7 +357,7 @@ export default function BillingPage() {
 
             <button
               onClick={handlePurchase}
-              disabled={loading}
+              disabled={loading || (customMode ? !validCustomAmount : !selectedPack)}
               className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm hover:shadow-lg hover:shadow-[#FF4D00]/25 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {loading ? (

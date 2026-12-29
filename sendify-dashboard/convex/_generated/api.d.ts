@@ -13,6 +13,7 @@ import type {
   FilterApi,
   FunctionReference,
 } from "convex/server";
+import type * as billing from "../billing.js";
 import type * as crons from "../crons.js";
 import type * as member from "../member.js";
 import type * as migrations from "../migrations.js";
@@ -30,6 +31,7 @@ import type * as recipientSession from "../recipientSession.js";
  * ```
  */
 declare const fullApi: ApiFromModules<{
+  billing: typeof billing;
   crons: typeof crons;
   member: typeof member;
   migrations: typeof migrations;

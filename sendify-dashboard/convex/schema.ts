@@ -16,6 +16,20 @@ export default defineSchema({
     razorpayPaymentId: v.optional(v.string()),
   }).index("by_clerk_id", ["clerkId"]),
 
+  billingOrders: defineTable({
+    ownerId: v.id("owners"),
+    idempotencyKey: v.string(),
+    quoteVersion: v.number(),
+    quote: v.union(v.object({ packId: v.string() }), v.object({ amountPaise: v.number() })),
+    amount: v.number(),
+    currency: v.literal("INR"),
+    notifications: v.number(),
+    receipt: v.string(),
+    providerOrderId: v.optional(v.string()),
+  })
+    .index("by_owner_and_intent", ["ownerId", "idempotencyKey"])
+    .index("by_provider_order", ["providerOrderId"]),
+
   projects: defineTable({
     ownerId: v.id("owners"),
     name: v.string(),

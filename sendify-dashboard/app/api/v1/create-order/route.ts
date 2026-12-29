@@ -1,21 +1,49 @@
+import { randomUUID } from "node:crypto"
 import { type NextRequest, NextResponse } from "next/server"
-import { getDashboardConvexSession } from "../../../../lib/convex-auth"
-import { fetchQuery } from "convex/nextjs"
+import { fetchMutation } from "convex/nextjs"
+import { z } from "zod"
 import { api } from "../../../../convex/_generated/api"
-import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
+import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { withLogging } from "../../../../lib/api-logger"
 
+const ordersEndpoint = "https://api.razorpay.com/v1/orders"
+const orderInput = z.strictObject({
+  idempotencyKey: z.uuid(),
+  quote: z.union([
+    z.strictObject({ packId: z.string().min(1).max(32) }),
+    z.strictObject({ amountPaise: z.number().int().min(1_000).max(10_000_000) }),
+  ]),
+})
+const providerOrder = z.object({
+  id: z.string().regex(/^order_[a-zA-Z0-9]+$/),
+  receipt: z.string(),
+  amount: z.number().int(),
+  currency: z.string(),
+})
+const orderCollection = z.object({ items: z.array(providerOrder) })
+
+function fetchFromProvider(url: string, init: RequestInit) {
+  return fetch(url, { ...init, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5_000) })
+}
+
+async function recoverProviderOrder(receipt: string, authorization: string) {
+  const query = new URLSearchParams({ receipt, count: "2" })
+  const response = await fetchFromProvider(`${ordersEndpoint}?${query}`, { headers: { Authorization: authorization } })
+  if (!response.ok) throw new Error("Provider order lookup failed")
+
+  const { items } = orderCollection.parse(await response.json())
+  const matches = items.filter((item) => item.receipt === receipt)
+  if (matches.length > 1) throw new Error("Provider receipt matches multiple orders")
+  return matches[0]
+}
+
 export async function POST(req: NextRequest) {
   try {
-    return withLogging("POST /api/v1/create-order", async () => {
-      // Auth
+    return await withLogging("POST /api/v1/create-order", async () => {
       const session = await getDashboardConvexSession()
-      if (!session) {
-        return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
-      }
+      if (!session) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
 
-      // Rate limit
       const rateCheck = checkRateLimit(`create-order:${session.userId}`, 10, 60_000)
       if (!rateCheck.allowed) {
         return NextResponse.json(
@@ -24,74 +52,81 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      const body = await req.json()
-      const amountPaise = body.amount as number
-      const notifications = body.notifications as number
-
-      if (!amountPaise || !notifications || amountPaise < 1000 || notifications < 100) {
-        return NextResponse.json({ success: false, error: "Invalid amount or notification count" }, { status: 400 })
+      const input = orderInput.safeParse(await req.json().catch(() => null))
+      if (!input.success) {
+        return NextResponse.json({ success: false, error: "Invalid quote or checkout request ID" }, { status: 400 })
       }
 
-      // Validate: check pack match or custom amount consistency
-      const pack = NOTIFICATION_PACKS.find((p) => p.amountPaise === amountPaise && p.notifications === notifications)
-      if (!pack) {
-        // Custom amount: verify notifications match the formula
-        const expectedNotifs = calculateNotifications(amountPaise / 100)
-        const diff = Math.abs(expectedNotifs - notifications)
-        if (diff > 5) {
-          return NextResponse.json(
-            { success: false, error: "Amount and notification count don't match" },
-            { status: 400 },
-          )
+      const keyId = process.env.RAZORPAY_KEY_ID
+      const keySecret = process.env.RAZORPAY_KEY_SECRET
+      const fulfillmentToken = process.env.BILLING_FULFILLMENT_TOKEN
+      if (!keyId || !keySecret || !fulfillmentToken) {
+        return NextResponse.json({ success: false, error: "Billing is unavailable" }, { status: 503 })
+      }
+
+      const options = { token: session.token }
+      const reserved = await fetchMutation(api.billing.reserveOrder, {
+        ...input.data,
+        fulfillmentToken,
+        receipt: `sf_${randomUUID().replaceAll("-", "")}`,
+      }, options)
+      if (reserved.status === "owner_missing") {
+        return NextResponse.json({ success: false, error: "Owner not found" }, { status: 404 })
+      }
+      if (reserved.status === "conflict") {
+        return NextResponse.json({ success: false, error: "This checkout request already has a different quote" }, { status: 409 })
+      }
+      if (reserved.status === "invalid_quote") {
+        return NextResponse.json({ success: false, error: "Invalid billing quote" }, { status: 400 })
+      }
+
+      let orderId = reserved.providerOrderId
+      if (!orderId) {
+        const authorization = "Basic " + Buffer.from(`${keyId}:${keySecret}`).toString("base64")
+        const { amount, currency, receipt } = reserved
+        try {
+          // Razorpay receipts are unique. Reconcile a prior uncertain create before posting again.
+          let order = reserved.reused ? await recoverProviderOrder(receipt, authorization) : undefined
+          if (!order) {
+            const response = await fetchFromProvider(ordersEndpoint, {
+              method: "POST",
+              headers: { Authorization: authorization, "Content-Type": "application/json" },
+              body: JSON.stringify({ amount, currency, receipt, partial_payment: false }),
+            })
+            order = response.ok
+              ? providerOrder.parse(await response.json())
+              : await recoverProviderOrder(receipt, authorization)
+          }
+          if (!order || order.amount !== amount || order.currency !== currency || order.receipt !== receipt) {
+            return NextResponse.json({ success: false, error: "Payment provider order could not be confirmed" }, { status: 502 })
+          }
+          const saved = await fetchMutation(api.billing.attachProviderOrder, {
+            fulfillmentToken,
+            id: reserved.id,
+            providerOrderId: order.id,
+            amount: order.amount,
+            currency: order.currency,
+            receipt: order.receipt,
+          }, options)
+          if (!saved) {
+            return NextResponse.json({ success: false, error: "Payment provider order could not be saved" }, { status: 502 })
+          }
+          orderId = order.id
+        } catch {
+          return NextResponse.json({ success: false, error: "Payment provider order could not be confirmed" }, { status: 502 })
         }
       }
 
-      // Look up owner
-      const owner = await fetchQuery(api.owner.checkExisting, {}, { token: session.token })
-      if (!owner) {
-        return NextResponse.json({ success: false, error: "Owner not found" }, { status: 404 })
-      }
-
-      // Create Razorpay order
-      const keyId = process.env.RAZORPAY_KEY_ID!
-      const keySecret = process.env.RAZORPAY_KEY_SECRET!
-      const receipt = `rcpt_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`
-
-      const razorpayRes = await fetch("https://api.razorpay.com/v1/orders", {
-        method: "POST",
-        headers: {
-          Authorization: "Basic " + Buffer.from(`${keyId}:${keySecret}`).toString("base64"),
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          amount: amountPaise,
-          currency: "INR",
-          receipt,
-          notes: {
-            ownerId: owner._id,
-            notifications: String(notifications),
-          },
-        }),
-      })
-
-      if (!razorpayRes.ok) {
-        const errorBody = await razorpayRes.text()
-        console.error("[CREATE-ORDER] Razorpay error:", razorpayRes.status, errorBody)
-        return NextResponse.json({ success: false, error: "Payment provider error" }, { status: 502 })
-      }
-
-      const order = await razorpayRes.json()
-
       return NextResponse.json({
         success: true,
-        orderId: order.id,
-        amount: order.amount,
-        currency: order.currency,
+        orderId,
+        amount: reserved.amount,
+        currency: reserved.currency,
+        notifications: reserved.notifications,
         keyId,
       })
     })
-  } catch (error) {
-    console.error("[CREATE-ORDER] Unexpected error:", error)
+  } catch {
     return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
   }
 }
