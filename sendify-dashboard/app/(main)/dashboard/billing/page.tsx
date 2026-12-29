@@ -1,0 +1,362 @@
+"use client"
+
+import { useState, useCallback, useEffect, useMemo } from "react"
+import { useQuery } from "convex/react"
+import { api } from "../../../../convex/_generated/api"
+import { Bell, Sparkles, Loader2, Info } from "lucide-react"
+import { Skeleton } from "../../../../components/ui/skeleton"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../../components/ui/dialog"
+import { toast } from "sonner"
+import { toastStyles } from "../../../../lib/toast"
+import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
+
+declare global {
+  interface Window {
+    Razorpay: any
+  }
+}
+
+const MIN_AMOUNT = 100
+const MAX_AMOUNT = 100_000
+
+export default function BillingPage() {
+  const owner = useQuery(api.owner.checkExisting, {})
+  const [purchaseOpen, setPurchaseOpen] = useState(false)
+
+  // --- Pack or custom selection ---
+  const [selectedPack, setSelectedPack] = useState<(typeof NOTIFICATION_PACKS)[number] | null>(null)
+  const [customMode, setCustomMode] = useState(false)
+  const [customAmount, setCustomAmount] = useState(500) // in ₹
+  const [amountInput, setAmountInput] = useState("500")
+
+  // --- Payment state ---
+  const [loading, setLoading] = useState(false)
+
+  // Load Razorpay
+  useEffect(() => {
+    if (typeof window === "undefined" || window.Razorpay) return
+    const script = document.createElement("script")
+    script.src = "https://checkout.razorpay.com/v1/checkout.js"
+    script.async = true
+    document.body.appendChild(script)
+  }, [])
+
+  // Custom amount notifications
+  const customNotifications = useMemo(() => {
+    const clamped = Math.min(MAX_AMOUNT, Math.max(MIN_AMOUNT, customAmount))
+    return calculateNotifications(clamped)
+  }, [customAmount])
+
+  const customRate = customAmount > 0
+    ? (customAmount / customNotifications).toFixed(2)
+    : "0.00"
+
+  const handlePackSelect = (pack: (typeof NOTIFICATION_PACKS)[number]) => {
+    setSelectedPack(pack)
+    setCustomMode(false)
+    setPurchaseOpen(true)
+  }
+
+  const handleCustomSelect = () => {
+    setSelectedPack(null)
+    setCustomMode(true)
+    setPurchaseOpen(true)
+  }
+
+  const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = Number(e.target.value)
+    // Logarithmic mapping: slider 0-1000 → amount 100-100000
+    const t = val / 1000
+    const amount = Math.round(100 * Math.pow(1000, t))
+    setCustomAmount(amount)
+    setAmountInput(amount.toString())
+  }
+
+  const handleAmountInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value.replace(/[^0-9]/g, "")
+    setAmountInput(raw)
+    const num = Number(raw)
+    if (num >= MIN_AMOUNT && num <= MAX_AMOUNT) {
+      setCustomAmount(num)
+    }
+  }
+
+  // Convert amount to slider position (inverse of log mapping)
+  const sliderValue = Math.round(Math.log(customAmount / 100) / Math.log(1000) * 1000)
+
+  const handlePurchase = useCallback(async () => {
+    const amountPaise = customMode ? customAmount * 100 : (selectedPack?.amountPaise ?? 0)
+    const notifications = customMode ? customNotifications : (selectedPack?.notifications ?? 0)
+
+    if (!amountPaise || !notifications) return
+
+    setLoading(true)
+    try {
+      // 1. Create order
+      const orderRes = await fetch("/api/v1/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: amountPaise, notifications }),
+      })
+      const orderData = await orderRes.json()
+      if (!orderData.success) throw new Error(orderData.error || "Failed to create order")
+
+      // 2. Open Razorpay Checkout
+      if (!window.Razorpay) throw new Error("Razorpay SDK not loaded. Please refresh.")
+
+      const options = {
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: "Sendify",
+        description: `${notifications.toLocaleString("en-IN")} notifications`,
+        order_id: orderData.orderId,
+        prefill: { contact: "", email: "" },
+        theme: { color: "#FF4D00" },
+        modal: { ondismiss: () => setLoading(false) },
+        handler: async function (response: {
+          razorpay_order_id: string
+          razorpay_payment_id: string
+          razorpay_signature: string
+        }) {
+          const verifyRes = await fetch("/api/v1/verify-payment", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+              notifications,
+            }),
+          })
+          const verifyData = await verifyRes.json()
+          if (verifyData.success) {
+            toast.success(`Payment successful! ${notifications.toLocaleString("en-IN")} notifications added.`, toastStyles.success)
+            setPurchaseOpen(false)
+            setSelectedPack(null)
+            setCustomMode(false)
+          } else {
+            toast.error("Payment verified but addition delayed. Contact support if not reflected.", toastStyles.error)
+          }
+          setLoading(false)
+        },
+      }
+
+      const rzp = new window.Razorpay(options)
+      rzp.on("payment.failed", () => {
+        toast.error("Payment failed. Please try again.", toastStyles.error)
+        setLoading(false)
+      })
+      rzp.open()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Something went wrong", toastStyles.error)
+      setLoading(false)
+    }
+  }, [customMode, customAmount, customNotifications, selectedPack])
+
+  // --- Loading ---
+  if (owner === undefined) {
+    return (
+      <div className="p-6 lg:p-8 max-w-4xl mx-auto space-y-8">
+        <Skeleton className="h-8 w-28 rounded-lg bg-white/5" />
+        <Skeleton className="h-4 w-52 rounded-lg bg-white/5" />
+        <Skeleton className="h-20 w-full rounded-2xl bg-white/5" />
+        <div className="grid grid-cols-4 gap-3">
+          {[...Array(4)].map((_, i) => (
+            <Skeleton key={i} className="h-28 rounded-2xl bg-white/5" />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  const totalAvailable = (owner?.totalCredits ?? 5) * 100 + (owner?.totalPurchasedNotifications ?? 0)
+  const sent = owner?.notificationSent ?? 0
+  const remaining = Math.max(totalAvailable - sent, 0)
+  const usagePct = totalAvailable > 0 ? Math.min((sent / totalAvailable) * 100, 100) : 0
+  const lowNotifs = remaining <= 100
+
+  return (
+    <div className="p-6 lg:p-8 max-w-4xl mx-auto space-y-10">
+
+      {/* ─── Header ──────────────────────────────────── */}
+      <div className="animate-fade-in">
+        <h1 className="text-3xl font-bold tracking-tight text-white">Billing</h1>
+        <p className="text-[#9A9A9A] mt-1.5 text-sm">Purchase notifications — packs starting at ₹99</p>
+      </div>
+
+      {/* ─── Usage bar ───────────────────────────────── */}
+      <div className="bg-[#1A1A1D]/60 backdrop-blur-sm rounded-2xl border border-white/[0.06] p-6 animate-fade-in-up delay-75">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2.5">
+            <Bell size={15} className="text-[#FFA500]" />
+            <span className="text-sm font-medium text-white/70">Usage</span>
+          </div>
+          <span className="text-xs text-[#9A9A9A]">
+            <span className="text-white font-medium">{sent.toLocaleString("en-IN")}</span>
+            {" / "}
+            {totalAvailable.toLocaleString("en-IN")} notifications
+          </span>
+        </div>
+        <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full transition-all duration-700"
+            style={{ width: `${usagePct}%` }}
+          />
+        </div>
+        {lowNotifs && (
+          <p className="text-xs text-red-400/80 mt-2 flex items-center gap-1.5">
+            <Info size={12} />
+            {remaining === 0 ? "No notifications remaining." : `${remaining.toLocaleString("en-IN")} notifications left.`}
+          </p>
+        )}
+      </div>
+
+      {/* ─── Notification packs ──────────────────────── */}
+      <div className="animate-fade-in-up delay-150">
+        <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-4">Packs</h2>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {NOTIFICATION_PACKS.map((pack) => (
+            <button
+              key={pack.notifications}
+              onClick={() => handlePackSelect(pack)}
+              className="group relative text-left rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-5 hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70 transition-all duration-300"
+            >
+              {pack.popular && (
+                <span className="absolute -top-2.5 right-3 text-[10px] font-semibold text-black bg-gradient-to-r from-[#FF4D00] to-[#FFC700] px-2 py-0.5 rounded-full">
+                  BEST VALUE
+                </span>
+              )}
+              <p className="text-2xl font-bold text-white tracking-tight">{pack.label}</p>
+              <p className="text-sm text-white/80 mt-1">{pack.notifications.toLocaleString("en-IN")}</p>
+              <p className="text-xs text-[#9A9A9A]/60 mt-1.5">
+                ₹{pack.amountPaise / 100}/1K
+              </p>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ─── Custom amount ──────────────────────────── */}
+      <div className="animate-fade-in-up delay-225">
+        <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-4">Custom Amount</h2>
+        <div className="rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-6">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
+            {/* Slider */}
+            <div className="flex-1 w-full space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-[#9A9A9A]/60">₹{MIN_AMOUNT}</span>
+                <span className="text-xs text-[#9A9A9A]/60">₹{MAX_AMOUNT.toLocaleString("en-IN")}</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1000}
+                value={sliderValue}
+                onChange={handleSliderChange}
+                className="w-full h-1.5 appearance-none bg-white/[0.08] rounded-full outline-none
+                  [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5
+                  [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-gradient-to-r [&::-webkit-slider-thumb]:from-[#FF4D00] [&::-webkit-slider-thumb]:to-[#FFC700]
+                  [&::-webkit-slider-thumb]:shadow-lg [&::-webkit-slider-thumb]:shadow-[#FF4D00]/30 [&::-webkit-slider-thumb]:cursor-grab [&::-webkit-slider-thumb]:active:cursor-grabbing
+                  [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:h-5
+                  [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-[#FF4D00]
+                  [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:cursor-grab"
+                style={{
+                  background: `linear-gradient(to right, #FF4D00 ${(sliderValue / 1000) * 100}%, rgba(255,255,255,0.08) ${(sliderValue / 1000) * 100}%)`,
+                }}
+              />
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-[#9A9A9A]">₹</span>
+                <input
+                  type="text"
+                  value={amountInput}
+                  onChange={handleAmountInput}
+                  className="w-28 bg-transparent border-b border-white/[0.1] px-1 py-1 text-lg font-semibold text-white outline-none focus:border-[#FF4D00]/50 transition-colors"
+                  placeholder="500"
+                />
+                <span className="text-xs text-[#9A9A9A]/60">min ₹100 · max ₹1,00,000</span>
+              </div>
+            </div>
+
+            {/* Live calculation */}
+            <div className="shrink-0 w-full sm:w-48 bg-white/[0.03] rounded-xl p-4 text-center">
+              <p className="text-2xl font-bold text-white">{customNotifications.toLocaleString("en-IN")}</p>
+              <p className="text-xs text-[#9A9A9A]/70 mt-0.5">notifications</p>
+              <p className="text-[11px] text-[#9A9A9A]/50 mt-2">₹{customRate}/notification</p>
+            </div>
+          </div>
+
+          <button
+            onClick={handleCustomSelect}
+            disabled={loading}
+            className="mt-5 w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-sm transition-all disabled:opacity-50"
+          >
+            Buy ₹{customAmount.toLocaleString("en-IN")} worth of notifications
+          </button>
+        </div>
+      </div>
+
+      {/* ─── Purchase Dialog ────────────────────────── */}
+      <Dialog open={purchaseOpen} onOpenChange={(open) => {
+        if (!loading) {
+          setPurchaseOpen(open)
+          if (!open) { setSelectedPack(null); setCustomMode(false) }
+        }
+      }}>
+        <DialogContent className="bg-[#1A1A1D] border border-white/[0.08] rounded-2xl shadow-2xl max-w-sm">
+          <DialogHeader>
+            <div className="flex items-center gap-3 mb-1">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF4D00] to-[#FFC700] flex items-center justify-center">
+                <Sparkles className="w-5 h-5 text-black" />
+              </div>
+              <DialogTitle className="text-xl font-bold text-white">Confirm Purchase</DialogTitle>
+            </div>
+          </DialogHeader>
+
+          <div className="mt-4 space-y-4">
+            <div className="bg-white/[0.03] rounded-xl p-4">
+              <div className="flex justify-between items-center py-1.5">
+                <span className="text-sm text-[#9A9A9A]">Amount</span>
+                <span className="text-sm font-semibold text-white">
+                  ₹{(customMode ? customAmount : (selectedPack?.amountPaise ?? 0) / 100).toLocaleString("en-IN")}
+                </span>
+              </div>
+              <div className="flex justify-between items-center py-1.5">
+                <span className="text-sm text-[#9A9A9A]">Notifications</span>
+                <span className="text-sm font-semibold text-white">
+                  {(customMode ? customNotifications : selectedPack?.notifications ?? 0).toLocaleString("en-IN")}
+                </span>
+              </div>
+              <div className="flex justify-between items-center py-1.5">
+                <span className="text-sm text-[#9A9A9A]">Rate</span>
+                <span className="text-sm text-[#9A9A9A]">
+                  ₹{(customMode
+                    ? customAmount / customNotifications
+                    : (selectedPack?.amountPaise ?? 0) / 100 / (selectedPack?.notifications ?? 1)
+                  ).toFixed(2)}
+                  /notification
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={handlePurchase}
+              disabled={loading}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm hover:shadow-lg hover:shadow-[#FF4D00]/25 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {loading ? (
+                <><Loader2 className="w-4 h-4 animate-spin" /> Opening Razorpay...</>
+              ) : (
+                "Pay Now"
+              )}
+            </button>
+
+            <p className="text-[11px] text-[#9A9A9A]/40 text-center">
+              Secure payment via Razorpay · UPI, Cards, Net Banking
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

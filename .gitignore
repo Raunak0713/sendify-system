@@ -1,0 +1,16 @@
+.DS_Store
+node_modules/
+.next/
+.vercel/
+.turbo/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+*.log
+.env*
+!.env.example
+*.pem
+*.key
+next-env.d.ts

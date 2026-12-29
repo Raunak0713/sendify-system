@@ -1,0 +1,135 @@
+"use client"
+
+import { XIcon } from "lucide-react"
+import { motion } from "framer-motion"
+import type { Theme } from "../styles"
+import { createStyles, tokens } from "../styles"
+import type { NotificationPayload } from "../types"
+
+type NotificationItemProps = {
+  notification: NotificationPayload
+  theme: Theme
+  onDelete: (id: string) => void
+}
+
+export function NotificationItem({
+  notification,
+  theme,
+  onDelete,
+}: NotificationItemProps) {
+  const styles = createStyles(theme)
+
+  return (
+    <motion.div
+      layout
+      layoutId={notification.notificationId}
+      initial={{ opacity: 0, y: 15, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={styles.notificationItemExit}
+      transition={{
+        layout: { type: "spring", stiffness: 300, damping: 25 },
+        duration: 0.4,
+        type: "spring",
+        stiffness: 300,
+        damping: 25,
+      }}
+      whileHover={{
+        scale: styles.notificationItemHover.scale,
+        boxShadow: styles.notificationItemHover.boxShadow,
+        borderColor: "rgba(255, 77, 0, 0.3)",
+      }}
+      style={{
+        background: styles.notificationItem.background,
+        borderRadius: styles.notificationItem.borderRadius,
+        padding: tokens.spacing.lg,
+        boxShadow: styles.notificationItem.boxShadow,
+        display: "flex",
+        flexDirection: "column",
+        gap: tokens.spacing.sm,
+        border: styles.notificationItem.border,
+        borderLeft: "3px solid #FF4D00",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+        }}
+      >
+        <p
+          style={{
+            color: styles.notificationText.color,
+            fontSize: tokens.fontSize.body,
+            flex: 1,
+            lineHeight: "1.4",
+            margin: 0,
+          }}
+        >
+          {notification.content}
+        </p>
+        <motion.button
+          aria-label="Delete notification"
+          style={{
+            background: "transparent",
+            border: "none",
+            cursor: "pointer",
+            fontSize: "16px",
+            color: styles.deleteButton.color,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: "30px",
+            height: "30px",
+            borderRadius: tokens.radius.pill,
+          }}
+          whileHover={{
+            background: "rgba(248, 113, 113, 0.15)",
+            scale: 1.1,
+          }}
+          whileTap={{ scale: 0.9 }}
+          onFocus={(e) => {
+            e.currentTarget.style.outline = styles.focusRing.outline
+            e.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
+          }}
+          onBlur={(e) => {
+            e.currentTarget.style.outline = ""
+            e.currentTarget.style.outlineOffset = ""
+          }}
+          transition={{ duration: 0.2 }}
+          onClick={() => onDelete(notification.notificationId)}
+        >
+          <XIcon size={18} />
+        </motion.button>
+      </div>
+      {notification.buttonText && notification.buttonUrl && (
+        <motion.a
+          href={notification.buttonUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            display: "inline-block",
+            padding: `${tokens.spacing.sm} ${tokens.spacing.lg}`,
+            background: styles.actionButton.background,
+            color: styles.actionButton.color,
+            borderRadius: tokens.radius.button,
+            textDecoration: "none",
+            fontSize: tokens.fontSize.buttonLabel,
+            fontWeight: tokens.fontWeight.buttonLabel,
+            textAlign: "center",
+            width: "fit-content",
+            border: "1px solid rgba(255, 77, 0, 0.4)",
+          }}
+          whileHover={{
+            scale: 1.03,
+            boxShadow: "0 6px 15px rgba(255, 77, 0, 0.4)",
+          }}
+          whileTap={{ scale: 0.97 }}
+          transition={{ duration: 0.2 }}
+        >
+          {notification.buttonText}
+        </motion.a>
+      )}
+    </motion.div>
+  )
+}

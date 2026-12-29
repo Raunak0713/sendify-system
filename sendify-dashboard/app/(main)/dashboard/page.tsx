@@ -1,0 +1,161 @@
+"use client"
+
+import { useQuery } from "convex/react"
+import { api } from "../../../convex/_generated/api"
+import { useAuth } from "@clerk/nextjs"
+import Link from "next/link"
+import { Folder, Bell, CreditCard, TrendingUp, ArrowRight } from "lucide-react"
+import { Skeleton } from "../../../components/ui/skeleton"
+
+export default function DashboardPage() {
+  const { isLoaded } = useAuth()
+  const projects = useQuery(api.project.getAllProjects, {})
+  const owner = useQuery(api.owner.checkExisting, {})
+
+  if (projects === undefined || owner === undefined || !isLoaded) {
+    return (
+      <div className="p-6 lg:p-8 space-y-8">
+        {/* Header skeletons */}
+        <div className="animate-fade-in">
+          <Skeleton className="h-9 w-48 rounded-lg bg-white/5" />
+          <Skeleton className="h-5 w-72 rounded-lg bg-white/5 mt-2" />
+        </div>
+        {/* Stat card skeletons */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {[...Array(4)].map((_, i) => (
+            <div key={i} className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/5">
+              <Skeleton className="w-10 h-10 rounded-xl bg-white/5 mb-4" />
+              <Skeleton className="h-4 w-24 rounded-lg bg-white/5 mb-2" />
+              <Skeleton className="h-8 w-16 rounded-lg bg-white/5 mb-3" />
+              <Skeleton className="h-1.5 w-full rounded-full bg-white/5" />
+            </div>
+          ))}
+        </div>
+        {/* Quick action skeletons */}
+        <div className="animate-fade-in-up delay-300">
+          <Skeleton className="h-6 w-36 rounded-lg bg-white/5 mb-4" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {[...Array(2)].map((_, i) => (
+              <div key={i} className="rounded-2xl bg-[#1A1A1D]/60 border border-white/5 p-5">
+                <div className="flex items-center gap-4">
+                  <Skeleton className="w-12 h-12 rounded-xl bg-white/5 shrink-0" />
+                  <div className="flex-1">
+                    <Skeleton className="h-5 w-36 rounded-lg bg-white/5 mb-1" />
+                    <Skeleton className="h-4 w-48 rounded-lg bg-white/5" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const totalAvailable = (owner?.totalCredits ?? 5) * 100 + (owner?.totalPurchasedNotifications ?? 0)
+  const sentNotifications = owner?.notificationSent ?? 0
+  const remaining = Math.max(totalAvailable - sentNotifications, 0)
+
+  const stats = [
+    {
+      label: "Total Projects",
+      value: projects?.length ?? 0,
+      max: owner?.maxProjects ?? 3,
+      icon: Folder,
+    },
+    {
+      label: "Notifications Available",
+      value: totalAvailable,
+      max: totalAvailable,
+      icon: CreditCard,
+    },
+    {
+      label: "Notifications Sent",
+      value: sentNotifications.toLocaleString(),
+      max: totalAvailable,
+      icon: Bell,
+    },
+    {
+      label: "Usage Rate",
+      value: sentNotifications,
+      max: totalAvailable,
+      icon: TrendingUp,
+    },
+  ]
+
+  return (
+    <div className="p-6 lg:p-8 space-y-8">
+      {/* Header */}
+      <div className="animate-fade-in">
+        <h1 className="text-3xl font-bold tracking-tight text-white">Dashboard</h1>
+        <p className="text-[#9A9A9A] mt-1">Overview of your Sendify usage</p>
+      </div>
+
+      {/* Stats grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        {stats.map((stat, i) => (
+          <div
+            key={stat.label}
+            className="relative bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] transition-all"
+            style={{ animation: `fade-in-up 0.5s ease-out ${i * 0.1}s forwards`, opacity: 0 }}
+          >
+            <div className="w-10 h-10 rounded-xl bg-white/[0.05] flex items-center justify-center mb-4">
+              <stat.icon className="w-5 h-5 text-[#9A9A9A]" />
+            </div>
+            <p className="text-sm text-[#9A9A9A] font-medium">{stat.label}</p>
+            <p className="text-2xl font-bold text-white mt-1">
+              {stat.label === "Usage Rate"
+                ? `${Math.min(Math.round(((stat.value as number) / Math.max(stat.max as number, 1)) * 100), 100)}%`
+                : (stat.value as number).toLocaleString("en-IN")}
+            </p>
+            {stat.label !== "Notifications Available" && (
+              <div className="mt-3 h-1.5 bg-white/5 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full transition-all duration-1000"
+                  style={{ width: `${Math.min(((stat.value as number) / Math.max(stat.max as number, 1)) * 100, 100)}%` }}
+                />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Quick actions */}
+      <div className="animate-fade-in-up delay-300">
+        <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-5">Quick Actions</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Link
+            href="/dashboard/projects"
+            className="group flex items-center justify-between rounded-2xl bg-[#1A1A1D]/60 backdrop-blur-sm border border-white/[0.06] p-5 hover:border-[#FF4D00]/20 hover:bg-[#1A1A1D]/80 transition-all hover:-translate-y-0.5"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.05] flex items-center justify-center">
+                <Folder className="w-5 h-5 text-[#9A9A9A]" />
+              </div>
+              <div>
+                <p className="font-semibold text-white">Manage Projects</p>
+                <p className="text-sm text-[#9A9A9A]">Create and manage your projects</p>
+              </div>
+            </div>
+            <ArrowRight className="w-5 h-5 text-[#9A9A9A] group-hover:text-[#FFC700] group-hover:translate-x-1 transition-all" />
+          </Link>
+          <Link
+            href="/dashboard/billing"
+            className="group flex items-center justify-between rounded-2xl bg-[#1A1A1D]/60 backdrop-blur-sm border border-white/[0.06] p-5 hover:border-[#FF4D00]/20 hover:bg-[#1A1A1D]/80 transition-all hover:-translate-y-0.5"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-white/[0.05] flex items-center justify-center">
+                <CreditCard className="w-5 h-5 text-[#9A9A9A]" />
+              </div>
+              <div>
+                <p className="font-semibold text-white">View Billing</p>
+                <p className="text-sm text-[#9A9A9A]">Check your notifications and usage</p>
+              </div>
+            </div>
+            <ArrowRight className="w-5 h-5 text-[#9A9A9A] group-hover:text-[#FFC700] group-hover:translate-x-1 transition-all" />
+          </Link>
+        </div>
+      </div>
+    </div>
+  )
+}

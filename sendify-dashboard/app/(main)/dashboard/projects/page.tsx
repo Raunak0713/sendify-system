@@ -1,0 +1,159 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { useQuery, useMutation } from "convex/react"
+import { api } from "../../../../convex/_generated/api"
+import { Button } from "../../../../components/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../../components/ui/dialog"
+import { Input } from "../../../../components/ui/input"
+import { Plus, Folder, Sparkles, Loader2, ArrowRight } from "lucide-react"
+import { Skeleton } from "../../../../components/ui/skeleton"
+import { toast } from "sonner"
+import { toastStyles } from "../../../../lib/toast"
+import { createProjectSchema } from "../../../../lib/validations"
+
+export default function ProjectsPage() {
+  const projects = useQuery(api.project.getAllProjects, {})
+  const createProject = useMutation(api.project.createProject)
+
+  const [open, setOpen] = useState(false)
+  const [projectName, setProjectName] = useState("")
+  const [isCreating, setIsCreating] = useState(false)
+
+  const handleCreate = async () => {
+    const result = createProjectSchema.safeParse({ name: projectName })
+    if (!result.success) {
+      toast.error(result.error.issues[0]?.message ?? "Invalid input", toastStyles.error)
+      return
+    }
+    setIsCreating(true)
+    try {
+      await createProject({ name: result.data.name })
+      setProjectName("")
+      setOpen(false)
+      toast.success("Project created successfully", toastStyles.success)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to create project", toastStyles.error)
+    } finally {
+      setIsCreating(false)
+    }
+  }
+
+  return (
+    <div className="p-6 lg:p-8">
+      <div className="max-w-6xl mx-auto">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10 animate-fade-in">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-white">
+              Your Projects
+            </h1>
+            <p className="text-[#9A9A9A] mt-1">Manage and organize your projects</p>
+          </div>
+          <Button
+            onClick={() => setOpen(true)}
+            className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-5 py-2.5 shadow-lg hover:shadow-[#FF4D00]/25 hover:scale-[1.02] active:scale-[0.98] transition-all h-auto"
+          >
+            <Plus size={18} className="mr-1.5" />
+            New Project
+          </Button>
+        </div>
+
+        {/* Content */}
+        {projects === undefined ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[...Array(6)].map((_, i) => (
+              <Skeleton key={i} className="h-44 rounded-2xl bg-white/5" />
+            ))}
+          </div>
+        ) : projects.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in-up delay-200">
+            {projects.map((project, i) => (
+              <Link
+                key={project._id}
+                href={`/dashboard/projects/${project._id}`}
+                className="group relative bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] hover:border-[#FF4D00]/20 transition-all hover:-translate-y-1"
+                style={{ animation: `fade-in-up 0.4s ease-out ${i * 0.08}s forwards`, opacity: 0 }}
+              >
+                <div className="flex items-start justify-between mb-4">
+                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#FF4D00]/15 to-[#FFC700]/15 flex items-center justify-center">
+                    <Folder className="w-5 h-5 text-[#FFA500]" />
+                  </div>
+                  <span className="text-xs font-medium text-[#9A9A9A] px-2.5 py-1 rounded-full bg-white/5">
+                    Project
+                  </span>
+                </div>
+                <h2 className="text-lg font-semibold text-white mb-1">
+                  {project.name}
+                </h2>
+                <p className="text-sm text-[#9A9A9A]">{project._id.slice(0, 12)}...</p>
+                <ArrowRight className="absolute bottom-5 right-5 w-4 h-4 text-[#9A9A9A] opacity-0 group-hover:opacity-100 group-hover:text-[#FFC700] group-hover:translate-x-0.5 transition-all" />
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-24 animate-fade-in-up delay-200">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#FF4D00]/10 to-[#FFC700]/10 flex items-center justify-center mb-6">
+              <Folder className="w-8 h-8 text-[#FFA500]" />
+            </div>
+            <h2 className="text-xl font-bold text-white mb-2">No projects yet</h2>
+            <p className="text-[#9A9A9A] text-sm mb-8 text-center max-w-sm">
+              Create your first project to start sending notifications
+            </p>
+            <Button
+              onClick={() => setOpen(true)}
+              className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-6 py-2.5 shadow-lg hover:shadow-[#FF4D00]/25 hover:scale-[1.02] active:scale-[0.98] transition-all h-auto"
+            >
+              <Plus size={18} className="mr-1.5" />
+              Create Your First Project
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Create dialog */}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="bg-[#1A1A1D] border border-white/10 rounded-2xl shadow-2xl max-w-md">
+          <DialogHeader>
+            <div className="flex items-center gap-3 mb-1">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF4D00]/15 to-[#FFC700]/15 flex items-center justify-center">
+                <Folder className="w-5 h-5 text-[#FFA500]" />
+              </div>
+              <DialogTitle className="text-xl font-bold text-white">Create a New Project</DialogTitle>
+            </div>
+            <p className="text-sm text-[#9A9A9A]">Give your project a name to get started</p>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-white/70 block">Project Name</label>
+            <Input
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="My awesome app"
+              className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11 focus:ring-[#FF4D00]/50 focus:border-[#FF4D00]/50"
+              onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+            />
+          </div>
+
+          <DialogFooter className="gap-2 mt-4">
+            <Button
+              onClick={() => setOpen(false)}
+              variant="ghost"
+              className="text-[#9A9A9A] hover:text-white rounded-full h-10"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleCreate}
+              disabled={isCreating || !projectName.trim()}
+              className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-6 h-10 hover:shadow-[#FF4D00]/25 disabled:opacity-50"
+            >
+              {isCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Project"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

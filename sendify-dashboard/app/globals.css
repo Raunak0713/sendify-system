@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* Brand palette */
+  --color-brand-50: #fff7ed;
+  --color-brand-100: #ffedd5;
+  --color-brand-200: #fed7aa;
+  --color-brand-300: #fdba74;
+  --color-brand-400: #fb923c;
+  --color-brand-500: #f97316;
+  --color-brand-600: #ea580c;
+  --color-brand-700: #c2410c;
+  --color-brand-800: #9a3412;
+  --color-brand-900: #7c2d12;
+
+  /* Surfaces */
+  --color-surface-900: #0d0d0f;
+  --color-surface-800: #0F0F11;
+  --color-surface-700: #1A1A1D;
+  --color-surface-600: #2A2A35;
+
+  /* Text */
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #D0D0D0;
+  --color-text-muted: #9A9A9A;
+
+  /* Accent gradients */
+  --color-accent-start: #FF4D00;
+  --color-accent-end: #FFC700;
+
+  /* Border */
+  --color-border-subtle: rgba(255, 255, 255, 0.05);
+  --color-border-default: rgba(255, 255, 255, 0.10);
+
+  /* Shadows */
+  --shadow-glow-orange: 0 4px 20px rgba(255, 77, 0, 0.15);
+  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.3);
+
+  /* Font */
+  --font-sans: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  /* Radius */
+  --radius-card: 16px;
+  --radius-panel: 12px;
+  --radius-button: 9999px;
+  --radius-input: 10px;
+}
+
+/* Scrollbar hide */
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+
+@layer base {
+  * { @apply border-white/10; }
+  body { @apply bg-[#0d0d0f] text-white antialiased; }
+
+  /* Focus ring for keyboard navigation */
+  *:focus-visible {
+    @apply outline-none ring-2 ring-[#FFC700]/60 ring-offset-2 ring-offset-[#0d0d0f];
+  }
+
+  /* Remove focus ring for mouse users */
+  *:focus:not(:focus-visible) {
+    @apply outline-none ring-0;
+  }
+}
+
+/* ─── Animations ─────────────────────────────────── */
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fade-in-down {
+  from { opacity: 0; transform: translateY(-16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes slide-in-right {
+  from { opacity: 0; transform: translateX(-20px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+@keyframes spin-slow {
+  to { transform: rotate(360deg); }
+}
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* ─── Glow border ──────────────────────────────────── */
+@property --glow-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes glow-walk {
+  to { --glow-angle: 360deg; }
+}
+
+@utility animate-glow-walk {
+  animation: glow-walk 3s linear infinite;
+}
+
+@utility animate-fade-in {
+  animation: fade-in 0.6s ease-out forwards;
+}
+@utility animate-fade-in-up {
+  animation: fade-in-up 0.6s ease-out forwards;
+}
+@utility animate-fade-in-down {
+  animation: fade-in-down 0.6s ease-out forwards;
+}
+@utility animate-slide-in-right {
+  animation: slide-in-right 0.5s ease-out forwards;
+}
+@utility animate-shimmer {
+  animation: shimmer 2s infinite;
+}
+@utility animate-pulse-glow {
+  animation: pulse-glow 3s ease-in-out infinite;
+}
+@utility animate-spin-slow {
+  animation: spin-slow 3s linear infinite;
+}
+@utility animate-scale-in {
+  animation: scale-in 0.3s ease-out forwards;
+}
+
+/* ─── Delay utilities ────────────────────────────── */
+.delay-100  { animation-delay: 100ms; }
+.delay-200  { animation-delay: 200ms; }
+.delay-300  { animation-delay: 300ms; }
+.delay-400  { animation-delay: 400ms; }
+.delay-500  { animation-delay: 500ms; }
+.delay-700  { animation-delay: 700ms; }
+.delay-1000 { animation-delay: 1000ms; }
+
+/* ─── Gradient text utility ──────────────────────── */
+.gradient-text {
+  @apply text-transparent bg-clip-text bg-gradient-to-r from-[#FF4D00] to-[#FFC700];
+}

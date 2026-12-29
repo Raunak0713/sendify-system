@@ -1,0 +1,43 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "linden",
+  "name": "Sendify",
+  "colors": {
+    "primary": "#EA580C",  
+    "light": "#FB923C",    
+    "dark": "#C2410C"      
+},
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "component",
+              "send-notification",
+              "testing",
+              "example-1",
+              "example-2",
+              "theme"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "logo": {
+    "light": "/favicon_light.svg",
+    "dark": "/favicon_dark.svg"
+  },
+  "navbar": {
+    "primary": {
+      "type": "button",
+      "label": "Dashboard",
+      "href": "https://dashboard.mintlify.com"
+    }
+  }
+}

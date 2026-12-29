@@ -1,0 +1,83 @@
+"use client"
+
+import { BellIcon } from "lucide-react"
+import { motion } from "framer-motion"
+import type { Theme } from "../styles"
+import { createStyles, tokens } from "../styles"
+
+type EmptyStateProps = {
+  theme: Theme
+}
+
+export function EmptyState({ theme }: EmptyStateProps) {
+  const styles = createStyles(theme)
+
+  return (
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "center",
+        alignItems: "center",
+        flex: 1,
+        textAlign: "center",
+        gap: tokens.spacing.md,
+        padding: tokens.spacing.xl,
+      }}
+    >
+      {/* Glow behind bell */}
+      <div style={{ position: "relative", marginBottom: tokens.spacing.lg }}>
+        <motion.div
+          style={{
+            position: "absolute",
+            inset: "-15px",
+            borderRadius: tokens.radius.pill,
+            background:
+              theme === "dark"
+                ? "radial-gradient(circle, rgba(255,77,0,0.15), transparent 70%)"
+                : "radial-gradient(circle, rgba(255,77,0,0.1), transparent 70%)",
+            pointerEvents: "none",
+          }}
+          animate={{ opacity: [0.6, 1, 0.6] }}
+          transition={{
+            repeat: Number.POSITIVE_INFINITY,
+            duration: 3,
+            ease: "easeInOut",
+          }}
+        />
+        <motion.div
+          style={{
+            position: "relative",
+            width: "70px",
+            height: "70px",
+            borderRadius: "12px",
+            background: styles.emptyIconContainer.background,
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            boxShadow: styles.emptyIconContainer.boxShadow,
+            border: styles.emptyIconContainer.border,
+          }}
+          animate={{
+            y: [0, -6, 0],
+            rotate: [0, 2, 0, -2, 0],
+          }}
+          transition={{
+            repeat: Number.POSITIVE_INFINITY,
+            duration: 4,
+            ease: "easeInOut",
+          }}
+        >
+          <BellIcon color="#FF4D00" size={35} />
+        </motion.div>
+      </div>
+
+      <p style={{ ...styles.emptyTitle, margin: 0 }}>
+        No notifications yet
+      </p>
+      <p style={{ ...styles.emptySubtitle, margin: 0 }}>
+        We&apos;ll notify you when something magical happens
+      </p>
+    </div>
+  )
+}

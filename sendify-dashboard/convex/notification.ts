@@ -1,0 +1,140 @@
+import { v } from "convex/values"
+import { mutation, query } from "./_generated/server"
+import { Id } from "./_generated/dataModel"
+
+export const getNotificationsByProject = query({
+  args: {
+    projectId: v.id("projects"),
+  },
+  handler: async (ctx, args) => {
+    const notifications = await ctx.db
+      .query("notifications")
+      .filter((q: any) => q.eq(q.field("projectId"), args.projectId))
+      .order("desc")
+      .collect()
+
+    // For each notification, count the number of recipients
+    const withCounts = await Promise.all(
+      notifications.map(async (n) => {
+        const links = await ctx.db
+          .query("notificationMembers")
+          .withIndex("by_notification", (q: any) => q.eq("notificationId", n._id))
+          .collect()
+        return { ...n, recipientCount: links.length }
+      }),
+    )
+
+    return withCounts
+  },
+})
+
+export const createNotifications = mutation({
+  args: {
+    members: v.array(v.string()),
+    content: v.string(),
+    buttonText: v.optional(v.string()),
+    buttonUrl: v.optional(v.string()),
+    projectId: v.id("projects"),
+    clerkId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const project = await ctx.db.get(args.projectId)
+    if (!project) throw new Error("No Project Found")
+
+    // Resolve caller identity — ctx.auth for client, explicit clerkId for server-side calls
+    const identity = (await ctx.auth.getUserIdentity())?.subject || args.clerkId
+    if (!identity) throw new Error("Not authenticated")
+
+    const owner = await ctx.db.get(project.ownerId)
+    if (!owner) throw new Error("No Owner Found")
+    if (owner.clerkId !== identity) throw new Error("Access denied — you do not own this project")
+
+    // Total allowed = free credits (100 per credit) + direct purchases
+    const TotalAllowedNotifications = owner.totalCredits * 100 + (owner.totalPurchasedNotifications ?? 0)
+    const sentNotifications = owner.notificationSent || 0
+    const remainingNotifications = TotalAllowedNotifications - sentNotifications
+    const notificationsToSend = args.members.length
+
+    if (notificationsToSend > remainingNotifications) {
+      throw new Error(
+        `⚠️ Buy extra credits. Remaining Notifications: ${remainingNotifications}, Notifications To Send: ${notificationsToSend}`,
+      )
+    }
+
+    const memberIds: Id<"members">[] = []
+    for (const devUserId of args.members) {
+      let member = await ctx.db
+        .query("members")
+        .filter((q) => q.eq(q.field("developerUserId"), devUserId))
+        .first()
+
+      if (!member) {
+        const newMemberId = await ctx.db.insert("members", {
+          developerUserId: devUserId,
+          projectId: args.projectId,
+        })
+        memberIds.push(newMemberId)
+      } else {
+        memberIds.push(member._id)
+      }
+    }
+
+    const notificationId = await ctx.db.insert("notifications", {
+      projectId: args.projectId,
+      content: args.content,
+      buttonText: args.buttonText,
+      buttonUrl: args.buttonUrl,
+    })
+
+    for (const memberId of memberIds) {
+      await ctx.db.insert("notificationMembers", {
+        notificationId,
+        memberId,
+      })
+    }
+
+    const totalSent = sentNotifications + notificationsToSend
+    const creditsUsed = Math.floor(totalSent / 100)
+    const newRemainingCredits = owner.totalCredits - creditsUsed
+
+    await ctx.db.patch(owner._id, {
+      notificationSent: totalSent,
+      remainingCredits: newRemainingCredits,
+    })
+
+    console.info(
+      `[NOTIFICATION] Created ${notificationsToSend} notification(s) for project ${args.projectId} (${newRemainingCredits} credits remaining)`,
+    )
+
+    return notificationId
+  },
+})
+
+export const deleteNotificationForMember = mutation({
+  args: {
+    notificationId: v.id("notifications"),
+    developerUserId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("members")
+      .filter((q) => q.eq(q.field("developerUserId"), args.developerUserId))
+      .first()
+
+    if (!user) {
+      throw new Error("User not found.")
+    }
+
+    const notificationMember = await ctx.db
+      .query("notificationMembers")
+      .filter((q) => q.and(q.eq(q.field("memberId"), user._id), q.eq(q.field("notificationId"), args.notificationId)))
+      .first()
+
+    if (!notificationMember) {
+      throw new Error("Notification not found for this user.")
+    }
+
+    // Delete the specific notification association
+    await ctx.db.delete(notificationMember._id)
+  },
+})
