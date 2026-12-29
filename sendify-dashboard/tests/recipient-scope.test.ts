@@ -54,17 +54,23 @@ async function setup() {
 
 describe("project-scoped recipients", () => {
   it("sends, reads, and dismisses independently when projects reuse an external ID", async () => {
-    const { backend, first, second, firstProject, secondProject } = await setup()
-    const firstId = await first.mutation(api.notification.createNotifications, {
+    const { backend, firstProject, secondProject } = await setup()
+    const firstSend = await backend.mutation(internal.notification.createNotifications, {
+      subject: "scope-owner-a",
       projectId: firstProject,
       members: [externalId],
       content: "First project only",
     })
-    const secondId = await second.mutation(api.notification.createNotifications, {
+    const secondSend = await backend.mutation(internal.notification.createNotifications, {
+      subject: "scope-owner-b",
       projectId: secondProject,
       members: [externalId],
       content: "Second project only",
     })
+
+    if ("error" in firstSend || "error" in secondSend) throw new Error("Fixture send failed")
+    const { notificationId: firstId } = firstSend
+    const { notificationId: secondId } = secondSend
 
     await backend.run(async (ctx) => {
       for (const [notificationId, projectId] of [

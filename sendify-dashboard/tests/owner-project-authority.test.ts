@@ -35,7 +35,7 @@ describe("verified dashboard ownership", () => {
     expect(stored?.clerkId).toBe("fixture-alice")
   })
 
-  it("keeps owner project operations and writes inside the verified owner scope", async () => {
+  it("keeps owner project operations inside the verified owner scope", async () => {
     const t = convexTest(schema, modules)
     const alice = t.withIdentity({ subject: "fixture-alice" })
     const bob = t.withIdentity({ subject: "fixture-bob" })
@@ -59,11 +59,6 @@ describe("verified dashboard ownership", () => {
     )
     await expect(bob.mutation(api.project.deleteProject, { id: projectId })).rejects.toThrow("Project not found")
 
-    const send = { projectId, members: ["fixture-recipient"], content: "Fixture notification" }
-    await expect(t.mutation(api.notification.createNotifications, send)).rejects.toThrow("Not authenticated")
-    await expect(bob.mutation(api.notification.createNotifications, send)).rejects.toThrow("Access denied")
-    const notificationId = await alice.mutation(api.notification.createNotifications, send)
-    await expect(t.run((ctx) => ctx.db.get(notificationId))).resolves.toMatchObject({ projectId })
     await expect(alice.mutation(api.project.changeProjectName, { id: projectId, name: "Renamed" })).resolves.toBeNull()
     await expect(t.run((ctx) => ctx.db.get(projectId))).resolves.toMatchObject({ name: "Renamed" })
     await expect(alice.mutation(api.project.deleteProject, { id: projectId })).resolves.toBeNull()

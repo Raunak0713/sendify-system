@@ -31,6 +31,7 @@ import { Id } from "../../../../../convex/_generated/dataModel"
 import { toastStyles } from "../../../../../lib/toast"
 import { sendNotificationSchema, updateProjectNameSchema } from "../../../../../lib/validations"
 import { NotificationHistory } from "../../../../../components/NotificationHistory"
+import { notificationApi } from "../../../../../services/notification-service"
 
 export default function ProjectPage() {
   const params = useParams()
@@ -40,7 +41,6 @@ export default function ProjectPage() {
   const updateProjectName = useMutation(api.project.changeProjectName)
   const deleteProject = useMutation(api.project.deleteProject)
   const deleteMember = useMutation(api.member.deleteMember)
-  const sendNotification = useMutation(api.notification.createNotifications)
 
   const [apiKeyVisible, setApiKeyVisible] = useState(false)
   const [projectIdVisible, setProjectIdVisible] = useState(false)
@@ -124,8 +124,8 @@ export default function ProjectPage() {
     const { content, buttonText, buttonUrl } = result.data
     setIsSending(true)
     try {
-      await sendNotification({
-        members: [developerUserId],
+      await notificationApi.send({
+        userIds: [developerUserId],
         projectId,
         content,
         buttonText: buttonText || undefined,
@@ -359,8 +359,8 @@ export default function ProjectPage() {
                               }
                               setIsSending(true)
                               try {
-                                await sendNotification({
-                                  members: members.map((m) => m.developerUserId),
+                                await notificationApi.send({
+                                  userIds: members.map((m) => m.developerUserId),
                                   projectId,
                                   content: data.content,
                                   buttonText: data.buttonText || undefined,

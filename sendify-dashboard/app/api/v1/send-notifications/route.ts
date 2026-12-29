@@ -1,98 +1,60 @@
-import { api } from "../../../../convex/_generated/api"
-import { fetchMutation, fetchQuery } from "convex/nextjs"
-import { getDashboardConvexSession } from "../../../../lib/convex-auth"
+import { fetchAction } from "convex/nextjs"
 import { type NextRequest, NextResponse } from "next/server"
+import { api } from "../../../../convex/_generated/api"
+import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { sendNotificationsApiSchema } from "../../../../lib/validations"
-import type { Id } from "../../../../convex/_generated/dataModel"
-import { withRetry } from "../../../../lib/retry"
-import { withLogging } from "../../../../lib/api-logger"
 
 export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => null)
+  const parsed = sendNotificationsApiSchema.safeParse(body)
+  if (!parsed.success) {
+    return NextResponse.json({ success: false, error: "Invalid send request" }, { status: 400 })
+  }
+
+  const projectHeader = req.headers.get("x-project-id")
+  const apiKey = req.headers.get("x-api-key")
+  if ((projectHeader !== null && projectHeader !== parsed.data.projectId) ||
+      (apiKey !== null && (!apiKey || apiKey.length > 256 || !projectHeader))) {
+    return NextResponse.json({ success: false, error: "Invalid send credentials" }, { status: 400 })
+  }
+
   try {
-    return withLogging("POST /api/v1/send-notifications", async () => {
-      const body = await req.json()
-      const parsed = sendNotificationsApiSchema.safeParse(body)
-      if (!parsed.success) {
-        return NextResponse.json(
-          { success: false, error: parsed.error.issues[0]?.message ?? "Invalid request" },
-          { status: 400 },
-        )
-      }
-      const { userIds, content, buttonText, buttonUrl, projectId, apiKey } = parsed.data
-
-      // Authenticate: either Clerk session OR valid API key
-      const session = await getDashboardConvexSession()
-      let authorized = false
-
-      if (session) {
-        const project = await fetchQuery(api.project.getProjectById, {
-          projectId: projectId as Id<"projects">,
-        }, { token: session.token })
-        if (!project) {
-          return NextResponse.json({ success: false, error: "Project not found" }, { status: 404 })
-        }
-        authorized = true
-      } else if (apiKey) {
-        const isValid = await fetchQuery(api.project.verifyApiKey, { projectId: projectId as Id<"projects">, apiKey })
-        if (isValid) {
-          authorized = true
-        }
-      }
-
-      if (!authorized) {
-        return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
-      }
-
-      // Rate limit
-      const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-      const rateLimitKey = session?.userId ?? `ip:${ip}`
-      const { allowed, remaining, resetInSeconds } = checkRateLimit(rateLimitKey, 20, 60_000)
-      if (!allowed) {
-        return NextResponse.json(
-          { success: false, error: `Rate limit exceeded. Try again in ${resetInSeconds}s.` },
-          { status: 429, headers: { "Retry-After": String(resetInSeconds) } },
-        )
-      }
-
-      // Create notifications in the database
-      const notificationId = await fetchMutation(api.notification.createNotifications, {
-        members: userIds,
-        content,
-        buttonText,
-        buttonUrl,
-        projectId: projectId as Id<"projects">,
-      }, session ? { token: session.token } : {})
-
-    if (!notificationId) {
-      return NextResponse.json({ success: false, error: "Failed to create notification" }, { status: 500 })
+    const session = apiKey === null ? await getDashboardConvexSession() : null
+    const token = session?.token
+    if (!apiKey && !token) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
     }
 
-    // Send the notification via the socket server (with retry)
-    const socketUrl = process.env.SOCKET_SERVER_URL || "https://sendify-socket.onrender.com"
-    const data = await withRetry(async () => {
-      const res = await fetch(`${socketUrl}/send-notification`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          notificationId,
-          userIds,
-          content,
-          buttonText,
-          buttonUrl,
-        }),
-      })
-      if (!res.ok) {
-        const errorText = await res.text()
-        throw new Error(`Socket server error: ${res.status} ${errorText}`)
-      }
-      return res.json()
-    })
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+    const { allowed, resetInSeconds } = checkRateLimit(`send:${session?.userId || `ip:${ip}`}`, 20, 60_000)
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, error: "Rate limit exceeded" },
+        { status: 429, headers: { "Retry-After": String(resetInSeconds) } },
+      )
+    }
 
-      return NextResponse.json({ success: true, data, notificationId })
-    })
-  } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : "An unknown error occurred"
-    return NextResponse.json({ success: false, error: errorMessage }, { status: 500 })
+    const result = await fetchAction(api.notification.sendNotifications,
+      { ...parsed.data, ...(apiKey ? { apiKey } : {}) },
+      token ? { token } : {},
+    )
+
+    if ("error" in result) {
+      switch (result.error) {
+        case "UNAUTHORIZED":
+          return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
+        case "INVALID_SEND":
+          return NextResponse.json({ success: false, error: "Invalid send request" }, { status: 400 })
+        case "SEND_LIMIT":
+          return NextResponse.json({ success: false, error: "Insufficient notification quota" }, { status: 409 })
+        case "RELAY_UNCONFIGURED":
+          return NextResponse.json({ success: false, error: "Notification relay is unavailable" }, { status: 503 })
+      }
+    }
+
+    return NextResponse.json({ success: true, ...result, data: result })
+  } catch {
+    return NextResponse.json({ success: false, error: "Failed to accept notification" }, { status: 500 })
   }
 }

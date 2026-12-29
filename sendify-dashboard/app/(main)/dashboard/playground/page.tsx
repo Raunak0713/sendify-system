@@ -17,8 +17,8 @@ import { toast } from "sonner"
 import { toastStyles } from "../../../../lib/toast"
 import { sendNotificationSchema } from "../../../../lib/validations"
 import { Skeleton } from "../../../../components/ui/skeleton"
-import { Rocket, Terminal, ArrowRight } from "lucide-react"
-import { NotificationFeed } from "sendify"
+import { Bell, Rocket, Terminal, ArrowRight } from "lucide-react"
+import type { Id } from "../../../../convex/_generated/dataModel"
 
 export default function PlaygroundPage() {
   const projects = useQuery(api.project.getAllProjects, {})
@@ -32,6 +32,11 @@ export default function PlaygroundPage() {
   const [sentCount, setSentCount] = useState(0)
 
   const selectedProjectName = projects?.find((p) => p._id === projectId)?.name
+  const previewRecipient = testUserId || "playground-test"
+  const preview = useQuery(api.notification.getPlaygroundNotifications, projectId
+    ? { projectId: projectId as Id<"projects">, developerUserId: previewRecipient }
+    : "skip"
+  )
 
   const handleSend = async () => {
     if (!projectId) {
@@ -51,7 +56,7 @@ export default function PlaygroundPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userIds: [testUserId || "playground-test"],
+          userIds: [previewRecipient],
           content: result.data.content,
           buttonText: result.data.buttonText || undefined,
           buttonUrl: result.data.buttonUrl || undefined,
@@ -198,7 +203,7 @@ export default function PlaygroundPage() {
                     className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11"
                   />
                   <p className="text-xs text-[#9A9A9A]/60 mt-1">
-                    The NotificationFeed below uses this ID to receive notifications
+                    The live preview uses this recipient ID.
                   </p>
                 </div>
               </div>
@@ -223,7 +228,7 @@ export default function PlaygroundPage() {
             </div>
           </div>
 
-          {/* ─── Live NotificationFeed ─────────────── */}
+          {/* ─── Live Preview ─────────────────────── */}
           <div className="animate-fade-in-up delay-200">
             <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] h-full flex flex-col overflow-visible">
               <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-5 flex items-center gap-2">
@@ -232,10 +237,25 @@ export default function PlaygroundPage() {
               </h2>
 
               <div className="flex-1 flex flex-col items-center pt-8 overflow-visible">
-                <NotificationFeed userId={testUserId} theme="dark" />
-                <p className="text-xs text-[#9A9A9A]/50 mt-6 max-w-xs text-center">
-                  Click the bell to open the feed. Notifications appear instantly after sending.
-                </p>
+                {projectId ? (
+                  <details className="w-full max-w-sm rounded-xl border border-white/10 p-4">
+                    <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                      <Bell size={16} aria-hidden="true" />
+                      Notifications for {previewRecipient}
+                    </summary>
+                    {preview === undefined ? (
+                      <p className="mt-4 text-sm text-[#9A9A9A]">Loading notifications…</p>
+                    ) : preview.length === 0 ? (
+                      <p className="mt-4 text-sm text-[#9A9A9A]">No notifications yet.</p>
+                    ) : (
+                      <ul className="mt-4 space-y-3">
+                        {preview.map((item) => <li key={item._id} className="break-words text-sm">{item.content}</li>)}
+                      </ul>
+                    )}
+                  </details>
+                ) : (
+                  <p className="text-sm text-[#9A9A9A]">Select a project to preview notifications.</p>
+                )}
                 {sentCount > 0 && (
                   <p className="text-xs text-[#9A9A9A]/60 mt-2 text-center">
                     {sentCount} test notification{sentCount !== 1 ? "s" : ""} sent

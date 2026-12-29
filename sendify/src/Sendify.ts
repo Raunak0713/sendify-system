@@ -45,7 +45,11 @@ class Sendify {
       throw new Error(`Sendify: Failed to send notification (${response.status}): ${response.statusText}`);
     }
 
-    return response.json() as Promise<{ success: boolean }>;
+    return response.json() as Promise<{
+      success: boolean
+      notificationId?: string
+      delivery?: "published" | "unavailable"
+    }>;
   }
 }
 

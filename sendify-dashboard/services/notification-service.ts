@@ -43,7 +43,6 @@ export interface SendNotificationPayload {
   buttonText?: string
   buttonUrl?: string
   projectId: string
-  apiKey?: string
 }
 
 export interface GetNotificationsPayload {

@@ -1,5 +1,4 @@
 import { z } from "zod"
-import type { Id } from "../convex/_generated/dataModel"
 
 // ─── Create project ──────────────────────────────────
 export const createProjectSchema = z.object({
@@ -24,12 +23,12 @@ export const updateProjectNameSchema = z.object({
 
 // ─── API payloads (server-side) ──────────────────────
 export const sendNotificationsApiSchema = z.object({
-  userIds: z.array(z.string()).min(1, "At least one user ID is required").max(100, "Max 100 users per call"),
+  userIds: z.array(z.string().min(1).max(256).refine((id) => id.trim().length > 0))
+    .min(1, "At least one user ID is required").max(100, "Max 100 users per call"),
   content: z.string().trim().min(1).max(280),
   buttonText: z.string().trim().max(64).optional().or(z.literal("")),
   buttonUrl: z.string().url().max(512).optional().or(z.literal("")),
-  projectId: z.string().min(1, "Project ID is required"),
-  apiKey: z.string().optional(),
+  projectId: z.string().min(1, "Project ID is required").max(128),
 })
 
 export const deleteNotificationsApiSchema = z.object({

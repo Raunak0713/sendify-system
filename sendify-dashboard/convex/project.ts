@@ -83,23 +83,6 @@ export const changeProjectName = mutation({
   },
 })
 
-/**
- * Public query to verify an API key matches a project.
- * Does NOT require authentication — used by the API route for API-key auth.
- */
-export const verifyApiKey = query({
-  args: {
-    projectId: v.id("projects"),
-    apiKey: v.string(),
-  },
-  returns: v.boolean(),
-  handler: async (ctx, args) => {
-    const project = await ctx.db.get(args.projectId)
-    if (!project) return false
-    return project.APIKEY === args.apiKey
-  },
-})
-
 export const deleteProject = mutation({
   args: {
     id: v.id("projects"),

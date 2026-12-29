@@ -1,10 +1,14 @@
 import { v } from "convex/values"
-import { mutation, query } from "./_generated/server"
-import type { Id } from "./_generated/dataModel"
-import { notificationFields } from "./notificationFields"
-import { getOwnedProject } from "./ownerIdentity"
+import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server"
+import { Id } from "./_generated/dataModel"
+import { internal } from "./_generated/api"
+import { matchesProjectSendKey } from "./projectSendKey"
 import { getRecipientSession } from "./recipientSession"
-import { isRecipientLinkInProject, recipientMembers } from "./recipientScope"
+import { getOwnedProject } from "./ownerIdentity"
+import { getScopedRecipientNotifications, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
+import { sendNotificationsApiSchema } from "../lib/validations"
+
+import { notificationFields } from "./notificationFields"
 
 export const getNotificationsByProject = query({
   args: {
@@ -38,25 +42,149 @@ export const getNotificationsByProject = query({
   },
 })
 
-export const createNotifications = mutation({
+const relayRecipientScope = v.union(v.null(), v.object({
+  projectId: v.id("projects"),
+  developerUserId: v.string(),
+  expiresAt: v.number(),
+}))
+
+export const resolveRelayRecipientSession = action({
+  args: { recipientSessionToken: v.string() },
+  returns: relayRecipientScope,
+  handler: async (ctx, { recipientSessionToken }): Promise<{
+    projectId: Id<"projects">
+    developerUserId: string
+    expiresAt: number
+  } | null> => ctx.runQuery(internal.notification.getRelayRecipientScope, {
+    recipientSessionToken,
+    now: Date.now(),
+  }),
+})
+
+export const getRelayRecipientScope = internalQuery({
+  args: { recipientSessionToken: v.string(), now: v.number() },
+  returns: relayRecipientScope,
+  handler: async (ctx, { recipientSessionToken, now }) => {
+    const session = await getRecipientSession(ctx, recipientSessionToken, now)
+    if (!session) return null
+    const { projectId, developerUserId, expiresAt } = session
+    return { projectId, developerUserId, expiresAt }
+  },
+})
+
+export const getPlaygroundNotifications = query({
+  args: { projectId: v.id("projects"), developerUserId: v.string() },
+  returns: v.array(v.object({ _id: v.id("notifications"), content: v.string() })),
+  handler: async (ctx, { projectId, developerUserId }) => {
+    if (!await getOwnedProject(ctx, projectId)) return []
+
+    const recent = await getScopedRecipientNotifications(ctx, projectId, developerUserId)
+    return recent.sort((a, b) => b._creationTime - a._creationTime)
+      .slice(0, 10).map(({ _id, content }) => ({ _id, content }))
+  },
+})
+
+const acceptedSend = v.object({
+  projectId: v.id("projects"),
+  notificationId: v.id("notifications"),
+})
+
+const sendFailure = v.object({
+  error: v.union(
+    v.literal("UNAUTHORIZED"),
+    v.literal("INVALID_SEND"),
+    v.literal("SEND_LIMIT"),
+    v.literal("RELAY_UNCONFIGURED"),
+  ),
+})
+
+type SendFailure = typeof sendFailure.type
+
+export const sendNotifications = action({
+  args: {
+    userIds: v.array(v.string()),
+    content: v.string(),
+    buttonText: v.optional(v.string()),
+    buttonUrl: v.optional(v.string()),
+    projectId: v.string(),
+    apiKey: v.optional(v.string()),
+  },
+  returns: v.union(sendFailure, v.object({
+    ...acceptedSend.fields,
+    delivery: v.union(v.literal("published"), v.literal("unavailable")),
+  })),
+  handler: async (ctx, { apiKey, ...request }): Promise<SendFailure | {
+    notificationId: Id<"notifications">
+    projectId: Id<"projects">
+    delivery: "published" | "unavailable"
+  }> => {
+    const parsed = sendNotificationsApiSchema.safeParse(request)
+    if (!parsed.success || (apiKey !== undefined && (!apiKey || apiKey.length > 256))) {
+      return { error: "INVALID_SEND" }
+    }
+
+    const subject = apiKey === undefined ? (await ctx.auth.getUserIdentity())?.subject : undefined
+    if (subject === undefined && apiKey === undefined) return { error: "UNAUTHORIZED" }
+
+    const relayUrl = process.env.SOCKET_SERVER_URL
+    const publisherToken = process.env.SOCKET_PUBLISHER_TOKEN
+    if (!relayUrl || !publisherToken) return { error: "RELAY_UNCONFIGURED" }
+
+    const { userIds, projectId, content, buttonText, buttonUrl } = parsed.data
+    const accepted = await ctx.runMutation(internal.notification.createNotifications, {
+      projectId, members: userIds, content, buttonText, buttonUrl, apiKey, subject,
+    })
+
+    if ("error" in accepted) return accepted
+
+    let delivery: "published" | "unavailable" = "unavailable"
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 5_000)
+    try {
+      const response = await fetch(`${relayUrl.replace(/\/+$/, "")}/send-notification`, {
+        method: "POST",
+        redirect: "error",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${publisherToken}`,
+        },
+        body: JSON.stringify({ ...accepted, userIds, content, buttonText, buttonUrl }),
+      })
+      if (response.ok) delivery = "published"
+    } catch {
+      // The transaction is already committed. Report acceptance independently of dispatch.
+    } finally {
+      clearTimeout(timeout)
+    }
+
+    return { ...accepted, delivery }
+  },
+})
+
+export const createNotifications = internalMutation({
   args: {
     members: v.array(v.string()),
     content: v.string(),
     buttonText: v.optional(v.string()),
     buttonUrl: v.optional(v.string()),
-    projectId: v.id("projects"),
+    projectId: v.string(),
+    apiKey: v.optional(v.string()),
+    subject: v.optional(v.string()),
   },
-  returns: v.id("notifications"),
-  handler: async (ctx, args) => {
-    const project = await ctx.db.get(args.projectId)
-    if (!project) throw new Error("No Project Found")
-
-    const identity = (await ctx.auth.getUserIdentity())?.subject
-    if (!identity) throw new Error("Not authenticated")
+  returns: v.union(sendFailure, acceptedSend),
+  handler: async (ctx, args): Promise<SendFailure | typeof acceptedSend.type> => {
+    const projectId = ctx.db.normalizeId("projects", args.projectId)
+    const project = projectId ? await ctx.db.get(projectId) : null
+    if (!project) return { error: "UNAUTHORIZED" }
 
     const owner = await ctx.db.get(project.ownerId)
-    if (!owner) throw new Error("No Owner Found")
-    if (owner.clerkId !== identity) throw new Error("Access denied — you do not own this project")
+    if (!owner) return { error: "UNAUTHORIZED" }
+
+    const authorized = args.apiKey === undefined
+      ? args.subject === owner.clerkId
+      : await matchesProjectSendKey(project, args.apiKey)
+    if (!authorized) return { error: "UNAUTHORIZED" }
 
     // Total allowed = free credits (100 per credit) + direct purchases
     const TotalAllowedNotifications = owner.totalCredits * 100 + (owner.totalPurchasedNotifications ?? 0)
@@ -65,19 +193,17 @@ export const createNotifications = mutation({
     const notificationsToSend = args.members.length
 
     if (notificationsToSend > remainingNotifications) {
-      throw new Error(
-        `⚠️ Buy extra credits. Remaining Notifications: ${remainingNotifications}, Notifications To Send: ${notificationsToSend}`,
-      )
+      return { error: "SEND_LIMIT" }
     }
 
     const memberIds: Id<"members">[] = []
     for (const devUserId of args.members) {
-      const member = await recipientMembers(ctx, args.projectId, devUserId).first()
+      const member = await recipientMembers(ctx, project._id, devUserId).first()
 
       if (!member) {
         const newMemberId = await ctx.db.insert("members", {
           developerUserId: devUserId,
-          projectId: args.projectId,
+          projectId: project._id,
         })
         memberIds.push(newMemberId)
       } else {
@@ -86,7 +212,7 @@ export const createNotifications = mutation({
     }
 
     const notificationId = await ctx.db.insert("notifications", {
-      projectId: args.projectId,
+      projectId: project._id,
       content: args.content,
       buttonText: args.buttonText,
       buttonUrl: args.buttonUrl,
@@ -96,7 +222,7 @@ export const createNotifications = mutation({
       await ctx.db.insert("notificationMembers", {
         notificationId,
         memberId,
-        projectId: args.projectId,
+        projectId: project._id,
       })
     }
 
@@ -109,11 +235,7 @@ export const createNotifications = mutation({
       remainingCredits: newRemainingCredits,
     })
 
-    console.info(
-      `[NOTIFICATION] Created ${notificationsToSend} notification(s) for project ${args.projectId} (${newRemainingCredits} credits remaining)`,
-    )
-
-    return notificationId
+    return { projectId: project._id, notificationId }
   },
 })
 

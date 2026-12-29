@@ -1,85 +1,32 @@
-import express from "express";
-import { createServer } from "http";
-import { Server } from "socket.io";
-import cors from "cors";
-import dotenv from "dotenv";
+import dotenv from "dotenv"
+import { createRelay, type RecipientScope } from "./relay"
 
-dotenv.config();
+dotenv.config()
 
-type NotificationPayload = {
-  content: string;
-  notificationId: string;
-  buttonText?: string;
-  buttonUrl?: string;
-};
+const convexUrl = process.env.CONVEX_URL?.replace(/\/+$/, "")
+if (!convexUrl) throw new Error("CONVEX_URL is required")
 
-const app = express();
-const server = createServer(app);
-app.use(express.json());
-app.use(cors());
+const { server } = createRelay({
+  publisherToken: process.env.SOCKET_PUBLISHER_TOKEN ?? "",
+  frontendOrigin: process.env.FRONTEND_URL || "*",
+  resolveRecipient: async (recipientSessionToken) => {
+    const response = await fetch(`${convexUrl}/api/action`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: "notification:resolveRelayRecipientSession",
+        args: { recipientSessionToken },
+        format: "json",
+      }),
+    })
 
-const io = new Server(server, {
-  cors: {
-    origin: process.env.FRONTEND_URL || "*",
-    methods: ["GET", "POST"],
+    if (!response.ok) return null
+    const result = await response.json() as { status?: string; value?: RecipientScope | null }
+    return result.status === "success" ? result.value ?? null : null
   },
-});
+})
 
-const userSockets = new Map<string, string>();
-
-io.on("connection", (socket) => {
-  console.log(`[+] New client connected: ${socket.id}`);
-
-  socket.on("register", (userId: string) => {
-    userSockets.set(userId, socket.id);
-    console.log(`🔹 User ${userId} registered with socket ${socket.id}`);
-  });
-
-  socket.on("disconnect", () => {
-    let disconnectedUser = "";
-    userSockets.forEach((value, key) => {
-      if (value === socket.id) {
-        userSockets.delete(key);
-        disconnectedUser = key;
-      }
-    });
-    console.log(`[-] Client disconnected: ${socket.id} (User: ${disconnectedUser})`);
-  });
-});
-
-app.post("/send-notification", (req: any, res: any) => {
-
-  const { notificationId, userIds, content, buttonText, buttonUrl } = req.body as {
-    notificationId: string;
-    userIds: string[];
-    content: string;
-    buttonText?: string;
-    buttonUrl?: string;
-  };
-
-  if (!notificationId) {
-    return res.status(400).json({ error: "notificationId is required" });
-  }
-
-  console.log(`📢 Sending notification with ID: ${notificationId} to ${userIds.length} users`);
-
-  userIds.forEach((userId) => {
-    const socketId = userSockets.get(userId);
-    if (socketId) {
-      io.to(socketId).emit("new-notification", {
-        notificationId,
-        content,
-        buttonText,
-        buttonUrl,
-      });
-      console.log(`📢 Sent notification to User: ${userId} with ID: ${notificationId}`);
-    }
-  });
-
-  res.status(200).json({ message: "Notifications sent", notificationId });
-});
-
-const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => {
-  console.log(`🚀 Socket server running on port ${PORT}`);
-});
+const port = process.env.PORT || 5000
+server.listen(port, () => console.info(`Socket relay listening on port ${port}`))
