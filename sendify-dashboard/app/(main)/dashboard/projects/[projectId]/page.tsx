@@ -15,7 +15,6 @@ import {
   Copy,
   Rocket,
   BookOpen,
-  Key,
   FileCode,
   Users,
   Settings,
@@ -30,6 +29,7 @@ import { useParams, useRouter } from "next/navigation"
 import { Id } from "../../../../../convex/_generated/dataModel"
 import { toastStyles } from "../../../../../lib/toast"
 import { sendNotificationSchema, updateProjectNameSchema } from "../../../../../lib/validations"
+import { ProjectSendKey } from "../../../../../components/ProjectSendKey"
 import { NotificationHistory } from "../../../../../components/NotificationHistory"
 import { notificationApi } from "../../../../../services/notification-service"
 
@@ -42,7 +42,6 @@ export default function ProjectPage() {
   const deleteProject = useMutation(api.project.deleteProject)
   const deleteMember = useMutation(api.member.deleteMember)
 
-  const [apiKeyVisible, setApiKeyVisible] = useState(false)
   const [projectIdVisible, setProjectIdVisible] = useState(false)
   const projectName = projectData?.project?.name ?? ""
   const [newName, setNewName] = useState(projectName)
@@ -214,7 +213,7 @@ export default function ProjectPage() {
     )
   }
 
-  const { project, members } = projectData
+  const { project, members, sendKey } = projectData
 
   // ── Render ────────────────────────────────────────
 
@@ -252,14 +251,7 @@ export default function ProjectPage() {
         <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/5 animate-fade-in-up delay-100">
           <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-5">Project Credentials</h2>
           <div className="space-y-4">
-            <CredentialField
-              icon={<Key className="w-4 h-4 text-[#FFA500]" />}
-              label="API KEY"
-              value={project.APIKEY}
-              visible={apiKeyVisible}
-              onToggle={() => setApiKeyVisible(!apiKeyVisible)}
-              onCopy={() => copyToClipboard(project.APIKEY, "API key")}
-            />
+            <ProjectSendKey key={project._id} projectId={project._id} {...sendKey} />
             <CredentialField
               icon={<FileCode className="w-4 h-4 text-[#FFA500]" />}
               label="PROJECT ID"

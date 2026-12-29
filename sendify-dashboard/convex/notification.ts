@@ -2,7 +2,7 @@ import { v } from "convex/values"
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server"
 import { Id } from "./_generated/dataModel"
 import { internal } from "./_generated/api"
-import { matchesProjectSendKey } from "./projectSendKey"
+import { hashProjectSendKey, matchesProjectSendKey } from "./projectSendKey"
 import { getRecipientSession } from "./recipientSession"
 import { getOwnedProject } from "./ownerIdentity"
 import { getScopedRecipientNotifications, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
@@ -194,6 +194,13 @@ export const createNotifications = internalMutation({
 
     if (notificationsToSend > remainingNotifications) {
       return { error: "SEND_LIMIT" }
+    }
+
+    if (args.apiKey !== undefined && project.APIKEY !== undefined) {
+      await ctx.db.patch(project._id, {
+        APIKEY: undefined,
+        sendKeyHash: project.sendKeyHash ?? await hashProjectSendKey(args.apiKey),
+      })
     }
 
     const memberIds: Id<"members">[] = []

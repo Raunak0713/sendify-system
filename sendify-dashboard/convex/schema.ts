@@ -19,7 +19,9 @@ export default defineSchema({
   projects: defineTable({
     ownerId: v.id("owners"),
     name: v.string(),
-    APIKEY: v.string(),
+    APIKEY: v.optional(v.string()),
+    sendKeyHash: v.optional(v.string()),
+    sendKeyVersion: v.optional(v.number()),
   }).index("by_owner", ["ownerId"]),
 
   notifications: defineTable({

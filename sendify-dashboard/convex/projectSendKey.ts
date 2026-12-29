@@ -1,14 +1,26 @@
 import type { Doc } from "./_generated/dataModel"
 
-async function digest(key: string) {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
+export async function hashProjectSendKey(key: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))
+  return toHex(new Uint8Array(digest))
+}
+
+export function newProjectSendKey(): string {
+  return `sendify_${toHex(crypto.getRandomValues(new Uint8Array(32)))}`
 }
 
 export async function matchesProjectSendKey(project: Doc<"projects">, candidate: string): Promise<boolean> {
-  const [expected, received] = await Promise.all([digest(project.APIKEY), digest(candidate)])
+  const expected = project.sendKeyHash ?? (project.APIKEY === undefined ? null : await hashProjectSendKey(project.APIKEY))
+  if (expected === null) return false
+
+  const received = await hashProjectSendKey(candidate)
   let difference = 0
-  for (let index = 0; index < expected.length; index++) {
-    difference |= expected[index]! ^ received[index]!
+  for (let index = 0; index < received.length; index++) {
+    difference |= expected.charCodeAt(index) ^ received.charCodeAt(index)
   }
   return difference === 0
 }
