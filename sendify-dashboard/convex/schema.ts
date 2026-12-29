@@ -27,7 +27,7 @@ export default defineSchema({
     content: v.string(),
     buttonText: v.optional(v.string()),
     buttonUrl: v.optional(v.string()),
-  }),
+  }).index("by_project", ["projectId"]),
 
   members: defineTable({
     projectId: v.id("projects"),
@@ -35,6 +35,13 @@ export default defineSchema({
   })
     .index("byDeveloperUserId", ["developerUserId"])
     .index("by_projectId", ["projectId"]),
+
+  recipientSessions: defineTable({
+    projectId: v.id("projects"),
+    developerUserId: v.string(),
+    tokenDigest: v.string(),
+    expiresAt: v.number(),
+  }).index("by_digest", ["tokenDigest"]),
 
   notificationMembers: defineTable({
     notificationId: v.id("notifications"),

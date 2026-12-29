@@ -1,15 +1,20 @@
 import { v } from "convex/values"
 import { mutation, query } from "./_generated/server"
-import { Id } from "./_generated/dataModel"
+import type { Id } from "./_generated/dataModel"
+import { notificationFields } from "./notificationFields"
+import { getOwnedProject } from "./ownerIdentity"
 
 export const getNotificationsByProject = query({
   args: {
     projectId: v.id("projects"),
   },
+  returns: v.array(v.object({ ...notificationFields.fields, recipientCount: v.number() })),
   handler: async (ctx, args) => {
+    if (!(await getOwnedProject(ctx, args.projectId))) return []
+
     const notifications = await ctx.db
       .query("notifications")
-      .filter((q: any) => q.eq(q.field("projectId"), args.projectId))
+      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
       .order("desc")
       .collect()
 
@@ -18,7 +23,7 @@ export const getNotificationsByProject = query({
       notifications.map(async (n) => {
         const links = await ctx.db
           .query("notificationMembers")
-          .withIndex("by_notification", (q: any) => q.eq("notificationId", n._id))
+          .withIndex("by_notification", (q) => q.eq("notificationId", n._id))
           .collect()
         return { ...n, recipientCount: links.length }
       }),

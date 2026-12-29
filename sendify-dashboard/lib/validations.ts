@@ -32,11 +32,6 @@ export const sendNotificationsApiSchema = z.object({
   apiKey: z.string().optional(),
 })
 
-export const getNotificationsApiSchema = z.object({
-  developerUserId: z.string().min(1, "developerUserId is required"),
-  apiKey: z.string().optional(),
-})
-
 export const deleteNotificationsApiSchema = z.object({
   notificationId: z.string().min(1, "notificationId is required"),
   developerUserId: z.string().min(1, "developerUserId is required"),

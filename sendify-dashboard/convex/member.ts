@@ -1,33 +1,41 @@
-import { internalMutation, mutation, query } from "./_generated/server"
+import { action, internalMutation, internalQuery, mutation } from "./_generated/server"
+import { internal } from "./_generated/api"
 import { v } from "convex/values"
-import { Doc, Id } from "./_generated/dataModel"
+import type { Doc } from "./_generated/dataModel"
+import { notificationFields } from "./notificationFields"
+import { getRecipientSession } from "./recipientSession"
 
-export const getNotifications = query({
-  args: {
-    developerUserId: v.string(),
+const recipientHistory = v.union(v.array(notificationFields), v.null())
+
+export const getNotifications = action({
+  args: { recipientSessionToken: v.string() },
+  returns: recipientHistory,
+  handler: async (ctx, { recipientSessionToken }): Promise<Doc<"notifications">[] | null> => {
+    return ctx.runQuery(internal.member.getRecipientHistory, { recipientSessionToken, now: Date.now() })
   },
-  handler: async (ctx, args) => {
-    const member = await ctx.db
+})
+
+export const getRecipientHistory = internalQuery({
+  args: { recipientSessionToken: v.string(), now: v.number() },
+  returns: recipientHistory,
+  handler: async (ctx, { recipientSessionToken, now }) => {
+    const session = await getRecipientSession(ctx, recipientSessionToken, now)
+    if (!session) return null
+
+    const members = await ctx.db
       .query("members")
-      .filter((q) => q.eq(q.field("developerUserId"), args.developerUserId))
-      .first()
-
-    if (!member) return []
-
-    const notificationLinks = await ctx.db
-      .query("notificationMembers")
-      .filter((q) => q.eq(q.field("memberId"), member._id))
+      .withIndex("byDeveloperUserId", (q) => q.eq("developerUserId", session.developerUserId))
+      .filter((q) => q.eq(q.field("projectId"), session.projectId))
       .collect()
 
-    const notificationIds = notificationLinks.map((link) => link.notificationId)
+    const links = (await Promise.all(members.map((member) => ctx.db
+      .query("notificationMembers")
+      .withIndex("by_member", (q) => q.eq("memberId", member._id))
+      .collect()))).flat()
+    const notifications = await Promise.all([...new Set(links.map((link) => link.notificationId))]
+      .map((id) => ctx.db.get(id)))
 
-    if (notificationIds.length === 0) return []
-
-    const notifications = (
-      await Promise.all(notificationIds.map((id) => ctx.db.get(id as Id<"notifications">)))
-    ).filter((n): n is Doc<"notifications"> => n !== null)
-
-    return notifications
+    return notifications.filter((n): n is Doc<"notifications"> => n?.projectId === session.projectId)
   },
 })
 
