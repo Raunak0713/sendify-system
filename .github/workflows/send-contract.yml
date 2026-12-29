@@ -44,6 +44,11 @@ jobs:
       - name: Verify accepted IDs, durable storage, and live delivery
         working-directory: sendify-dashboard
         run: npm test -- tests/send-authority.test.ts
+      - name: Verify the packed SDK through the send HTTP endpoint
+        working-directory: sendify-dashboard
+        run: |
+          test -d "$SENDIFY_TEST_PACKAGE"
+          npm test -- tests/packed-sdk-send.integration.test.ts
       - name: Verify project details sends and retries
         working-directory: sendify-dashboard
         run: npm test -- tests/project-details-send.test.tsx
