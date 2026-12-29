@@ -1,4 +1,5 @@
 export { Sendify } from "./Sendify"
 export type { SendifyConfig, SendNotificationOptions } from "./Sendify"
 export { NotificationFeed } from "./NotificationFeed"
+export type { RecipientSession, RecipientSessionProvider } from "./recipientSession"
 export type { NotificationPayload } from "./types"

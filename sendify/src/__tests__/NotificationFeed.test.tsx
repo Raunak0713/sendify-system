@@ -1,34 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { render, screen, waitFor, fireEvent } from "@testing-library/react"
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react"
 import { NotificationFeed } from "../NotificationFeed"
 
-// Must use vi.hoisted so it's defined before the vi.mock factory runs
-const socketHandlers = vi.hoisted(() => {
-  const handlers: Record<string, (...args: any[]) => void> = {}
-  return handlers
-})
-
-vi.mock("socket.io-client", () => ({
-  io: vi.fn(() => ({
-    emit: vi.fn(),
-    on: vi.fn((event: string, cb: (...args: any[]) => void) => {
-      socketHandlers[event] = cb
-    }),
-    disconnect: vi.fn(),
-  })),
-}))
-
-function triggerSocket(event: string, ...args: any[]) {
-  socketHandlers[event]?.(...args)
-}
-
 const mockFetch = vi.fn()
+const recipientToken = "A".repeat(43)
+const getRecipientSession = async () => ({
+  recipientSession: recipientToken,
+  expiresAt: Date.now() + 60_000,
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockFetch.mockReset()
   vi.stubGlobal("fetch", mockFetch)
-  // Clear socket handlers
-  Object.keys(socketHandlers).forEach((key) => delete socketHandlers[key])
 })
 
 describe("NotificationFeed", () => {
@@ -38,7 +22,7 @@ describe("NotificationFeed", () => {
       json: async () => ({ success: true, notifications: [] }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
 
     const bell = screen.getByRole("button", { name: /notifications/i })
     expect(bell).toBeDefined()
@@ -51,7 +35,7 @@ describe("NotificationFeed", () => {
       json: async () => ({ success: true, notifications: [] }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
 
     // Card should not be visible initially
     expect(screen.queryByText("Notifications")).toBeNull()
@@ -76,7 +60,7 @@ describe("NotificationFeed", () => {
     // Don't resolve the fetch — keep it pending
     mockFetch.mockReturnValueOnce(new Promise(() => {}))
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
@@ -88,7 +72,7 @@ describe("NotificationFeed", () => {
   it("shows error state on fetch failure", async () => {
     mockFetch.mockRejectedValueOnce(new Error("Network error"))
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
@@ -100,12 +84,12 @@ describe("NotificationFeed", () => {
   it("shows error details on fetch failure", async () => {
     mockFetch.mockRejectedValueOnce(new Error("Network error"))
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
     await waitFor(() => {
-      expect(screen.getByText("Network error")).toBeDefined()
+      expect(screen.getByText("Unable to load notifications. Please try again.")).toBeDefined()
     })
   })
 
@@ -117,7 +101,7 @@ describe("NotificationFeed", () => {
       json: async () => ({ success: true, notifications: [] }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
@@ -158,7 +142,7 @@ describe("NotificationFeed", () => {
       }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
@@ -180,7 +164,7 @@ describe("NotificationFeed", () => {
       }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
 
     await waitFor(() => {
       const bell = screen.getByRole("button", { name: /1 unread/i })
@@ -200,7 +184,7 @@ describe("NotificationFeed", () => {
       json: async () => ({ success: true, notifications }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
 
     await waitFor(() => {
       const bell = screen.getByRole("button", { name: /9\+ unread/i })
@@ -208,7 +192,7 @@ describe("NotificationFeed", () => {
     })
   })
 
-  it("deletes a notification optimistically", async () => {
+  it("dismisses a notification after the authorized API confirms it", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -234,7 +218,7 @@ describe("NotificationFeed", () => {
       json: async () => ({ success: true }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
@@ -247,11 +231,21 @@ describe("NotificationFeed", () => {
     const deleteButtons = screen.getAllByRole("button", { name: /delete notification/i })
     fireEvent.click(deleteButtons[0])
 
-    // Should remove the notification immediately (optimistic)
+    // Wait for confirmed dismissal.
     await waitFor(() => {
       expect(screen.queryByText("Will be deleted")).toBeNull()
     })
     expect(screen.getByText("Will remain")).toBeDefined()
+    expect(mockFetch).toHaveBeenNthCalledWith(1, expect.stringContaining("/get-notifications"), expect.objectContaining({
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${recipientToken}` },
+      body: undefined,
+    }))
+    expect(mockFetch).toHaveBeenNthCalledWith(2, expect.stringContaining("/delete-notifications"), expect.objectContaining({
+      credentials: "omit",
+      headers: { Authorization: `Bearer ${recipientToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ notificationId: "notif-1" }),
+    }))
   })
 
   it("shows empty state when API returns no notifications", async () => {
@@ -260,7 +254,7 @@ describe("NotificationFeed", () => {
       json: async () => ({ success: true, notifications: [] }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
@@ -275,7 +269,7 @@ describe("NotificationFeed", () => {
       json: async () => ({ success: true, notifications: [] }),
     })
 
-    render(<NotificationFeed userId="test-user" />)
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     const bell = screen.getByRole("button", { name: /notifications/i })
     fireEvent.click(bell)
 
@@ -284,90 +278,57 @@ describe("NotificationFeed", () => {
     })
   })
 
-  it("adds notification from socket event", async () => {
-    // Initial fetch returns empty
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ success: true, notifications: [] }),
-    })
+  it("disables the feed when a recipient session is missing or already expired", async () => {
+    const view = render(<NotificationFeed userId="test-user" />)
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
+    expect(await screen.findByText("Your notification session is unavailable or expired.")).toBeDefined()
 
-    render(<NotificationFeed userId="test-user" />)
-
-    // Open card
-    const bell = screen.getByRole("button", { name: /notifications/i })
-    fireEvent.click(bell)
-
-    // Wait for empty state
-    await waitFor(() => {
-      expect(screen.getByText("No notifications yet")).toBeDefined()
-    })
-
-    // Simulate a new socket notification
-    triggerSocket("new-notification", {
-      notificationId: "live-1",
-      content: "Live notification!",
-      buttonText: "Go",
-      buttonUrl: "https://example.com",
-      timestamp: new Date().toISOString(),
-    })
-
-    // Should appear in the list
-    await waitFor(() => {
-      expect(screen.getByText("Live notification!")).toBeDefined()
-    })
-    expect(screen.getByText("Go")).toBeDefined()
+    const expiredSession = vi.fn(async () => ({ recipientSession: recipientToken, expiresAt: Date.now() - 1 }))
+    view.rerender(<NotificationFeed userId="test-user" getRecipientSession={expiredSession} />)
+    await waitFor(() => expect(expiredSession).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText("Your notification session is unavailable or expired.")).toBeDefined()
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 
-  it("ignores socket notification without notificationId", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ success: true, notifications: [] }),
-    })
-
-    render(<NotificationFeed userId="test-user" />)
-
-    const bell = screen.getByRole("button", { name: /notifications/i })
-    fireEvent.click(bell)
-
-    await waitFor(() => {
-      expect(screen.getByText("No notifications yet")).toBeDefined()
-    })
-
-    // Send invalid notification
-    triggerSocket("new-notification", { content: "No ID" })
-
-    // Should still show empty state
-    expect(screen.getByText("No notifications yet")).toBeDefined()
-  })
-
-  it("refetches on socket connect", async () => {
-    // First call: initial fetch
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ success: true, notifications: [] }),
-    })
-
-    render(<NotificationFeed userId="test-user" />)
-
-    // Set up refetch mock BEFORE triggering connect
+  it("ignores a previous project response even when the projects share a user ID", async () => {
+    let resolveFirst!: (response: unknown) => void
+    mockFetch.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         success: true,
-        notifications: [
-          { _id: "n1", content: "After reconnect", _creationTime: "2025-01-01T00:00:00.000Z" },
-        ],
+        notifications: [{ _id: "project-2-row", content: "Current project" }],
       }),
     })
 
-    // Simulate socket connect event — triggers refetch
-    triggerSocket("connect")
+    const view = render(<NotificationFeed userId="shared-user" projectId="first" getRecipientSession={getRecipientSession} />)
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1))
+    view.rerender(<NotificationFeed userId="shared-user" projectId="second" getRecipientSession={getRecipientSession} />)
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
+    expect(await screen.findByText("Current project")).toBeDefined()
 
-    const bell = screen.getByRole("button", { name: /notifications/i })
-    fireEvent.click(bell)
+    await act(async () => resolveFirst({
+      ok: true,
+      json: async () => ({ success: true, notifications: [{ _id: "old-row", content: "Old project" }] }),
+    }))
+    expect(screen.queryByText("Old project")).toBeNull()
+    expect(screen.getByText("Current project")).toBeDefined()
+  })
 
-    await waitFor(() => {
-      expect(screen.getByText("After reconnect")).toBeDefined()
+  it("keeps the row and shows feedback when dismissal fails", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        notifications: [{ _id: "keep", content: "Keep this notification" }],
+      }),
     })
+    mockFetch.mockResolvedValueOnce({ status: 500, ok: false })
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
+    fireEvent.click(await screen.findByRole("button", { name: /delete notification/i }))
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Unable to dismiss")
+    expect(screen.getByText("Keep this notification")).toBeDefined()
   })
 })

@@ -3,7 +3,6 @@
 import { useState, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { useNotifications } from "./hooks/useNotifications"
-import { useNotificationSocket } from "./hooks/useNotificationSocket"
 import { BellIcon } from "./components/BellIcon"
 import { NotificationList } from "./components/NotificationList"
 import { EmptyState } from "./components/EmptyState"
@@ -13,12 +12,17 @@ import { FeedFooter } from "./components/FeedFooter"
 import { createStyles } from "./styles"
 import type { Theme } from "./styles"
 import { tokens } from "./styles"
-import type { NotificationPayload } from "./types"
+import { createRecipientSessionSource, type RecipientSessionProvider } from "./recipientSession"
 
 type Align = "start" | "center" | "end"
 
 interface NotificationFeedProps {
+  /** Stable UI scope for the signed-in user. The session authorizes all requests. */
   userId: string
+  /** Changes when the host switches projects while retaining the same user ID. */
+  projectId?: string
+  /** Omit when signed out. Keep this callback stable while the user and project are unchanged. */
+  getRecipientSession?: RecipientSessionProvider
   align?: Align
   theme?: "light" | "dark"
   baseUrl?: string
@@ -48,6 +52,8 @@ function getCardTransform(align: Align): string {
 
 function NotificationFeed({
   userId,
+  projectId,
+  getRecipientSession,
   align = "center",
   theme = "dark",
   baseUrl,
@@ -62,26 +68,19 @@ function NotificationFeed({
   const wsUrl = socketUrl ?? "https://sendify-socket.onrender.com"
   const currentTheme: Theme = theme
 
+  // Use a distinct session source when the host identity or endpoint changes.
+  const source = useMemo(
+    () => createRecipientSessionSource(getRecipientSession),
+    [userId, projectId, getRecipientSession, apiBase, wsUrl],
+  )
   const {
     notifications,
     isLoading,
     error,
     deleteNotification,
+    dismissalError,
     refetch,
-    addNotification,
-  } = useNotifications(userId, apiBase)
-
-  const onNewNotification = useCallback(
-    (n: NotificationPayload) => addNotification(n),
-    [addNotification],
-  )
-
-  useNotificationSocket({
-    userId,
-    socketUrl: wsUrl,
-    onNewNotification,
-    onReconnect: refetch,
-  })
+  } = useNotifications(source, apiBase)
 
   const styles = useMemo(() => createStyles(currentTheme), [currentTheme])
 
@@ -146,6 +145,7 @@ function NotificationFeed({
             }}
           >
             <h2 style={styles.title}>Notifications</h2>
+            {dismissalError && <p role="alert">{dismissalError}</p>}
 
             <div
               style={{

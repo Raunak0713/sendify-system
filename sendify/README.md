@@ -33,18 +33,37 @@ A successful send returns a `notificationId` and `delivery: "queued"` after the 
 ### Client-side: Displaying notifications
 
 ```tsx
-import { NotificationFeed } from "sendify"
+"use client"
 
-function App() {
+import { useCallback } from "react"
+import { NotificationFeed } from "sendify"
+import type { RecipientSessionProvider } from "sendify"
+
+function App({ userId, projectId }: { userId: string; projectId: string }) {
+  const getRecipientSession = useCallback<RecipientSessionProvider>(async () => {
+    const response = await fetch("/api/notification-session", {
+      method: "POST",
+      cache: "no-store",
+    })
+    return response.ok ? response.json() : null
+  }, [userId, projectId])
+
   return (
     <NotificationFeed
-      userId="user-id-1"
-      align="center"       // "start" | "center" | "end"
-      theme="dark"         // "light" | "dark"
+      userId={userId}
+      projectId={projectId}
+      getRecipientSession={getRecipientSession}
+      baseUrl=""
     />
   )
 }
 ```
+
+Implement `/api/notification-session` on your backend. Verify the host's signed-in user, determine the authorized project and recipient there, and use your authorized Sendify project-owner integration to issue a session through `POST /api/v1/recipient-session`. Return `{ recipientSession, expiresAt }` with `Cache-Control: no-store`, where `expiresAt` is Unix time in milliseconds. Keep the project send key and issuer credentials on the server.
+
+The example uses a same-origin REST proxy. Forward `POST /api/v1/get-notifications` and `POST /api/v1/delete-notifications` to your Sendify API, including the request's `Authorization` header and any JSON body.
+
+The feed requests a session when it mounts and when the current session expires. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged.
 
 ### Configuration
 
@@ -59,10 +78,13 @@ const sendify = new Sendify("api-key", "project-id", {
 // Client-side
 <NotificationFeed
   userId="user-id-1"
+  getRecipientSession={getRecipientSession}
   baseUrl="https://your-selfhosted-instance.com"
   socketUrl="https://your-websocket-instance.com"
 />
 ```
+
+For cross-origin self-hosting, allow your application's origin and the `Authorization` and `Content-Type` headers on the REST endpoint, and allow the application's origin on the relay. A same-origin REST proxy can also forward the recipient's bearer credential to Sendify.
 
 ## API
 
@@ -76,7 +98,9 @@ const sendify = new Sendify("api-key", "project-id", {
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
-| `userId` | `string` | required | User ID to fetch/stream notifications for |
+| `userId` | `string` | required | Host user ID used to reset feed state when the user changes |
+| `projectId` | `string` | none | Host project ID used to reset feed state when the project changes |
+| `getRecipientSession` | `RecipientSessionProvider` | none | Stable async callback returning the active recipient session or `null` when unavailable |
 | `align` | `"start" \| "center" \| "end"` | `"center"` | Horizontal alignment of the popover card |
 | `theme` | `"light" \| "dark"` | `"dark"` | Color theme |
 | `baseUrl` | `string` | `https://sendify.100xbuild.com` | Custom REST API URL for self-hosting |

@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
+import { sessionUnavailable, type RecipientSessionSource } from "../recipientSession"
 import type { NotificationPayload } from "../types"
 
 type ApiNotification = {
@@ -8,7 +9,7 @@ type ApiNotification = {
   content: string
   buttonText?: string
   buttonUrl?: string
-  _creationTime?: string
+  _creationTime?: number
 }
 
 function parseNotification(notif: ApiNotification): NotificationPayload {
@@ -17,86 +18,186 @@ function parseNotification(notif: ApiNotification): NotificationPayload {
     content: notif.content,
     buttonText: notif.buttonText,
     buttonUrl: notif.buttonUrl,
-    timestamp: notif._creationTime
-      ? new Date(notif._creationTime).toISOString()
-      : undefined,
+    timestamp: notif._creationTime ? new Date(notif._creationTime).toISOString() : undefined,
   }
 }
 
-export function useNotifications(userId: string, apiBase: string) {
-  const [notifications, setNotifications] = useState<NotificationPayload[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+type FeedState = {
+  source: RecipientSessionSource
+  notifications: NotificationPayload[]
+  expiresAt: number | null
+  isLoading: boolean
+  error: string | null
+  dismissalError: string | null
+}
+
+function initialState(source: RecipientSessionSource): FeedState {
+  return {
+    source,
+    notifications: [],
+    expiresAt: null,
+    isLoading: source.enabled,
+    error: source.enabled ? null : sessionUnavailable,
+    dismissalError: null,
+  }
+}
+
+type HistoryRequest = {
+  controller: AbortController
+  dismissed: Set<string>
+}
+
+async function recipientRequest(
+  url: string,
+  source: RecipientSessionSource,
+  signal: AbortSignal,
+  notificationId?: string,
+) {
+  const call = (token: string) => fetch(url, {
+    method: "POST",
+    credentials: "omit",
+    cache: "no-store",
+    redirect: "error",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(notificationId === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: notificationId === undefined ? undefined : JSON.stringify({ notificationId }),
+    signal,
+  })
+
+  let session = await source.get()
+  if (!session || signal.aborted) return null
+  let response = await call(session.recipientSession)
+  if (response.status === 401 && !signal.aborted) {
+    session = await source.get(session)
+    if (!session || signal.aborted) return null
+    response = await call(session.recipientSession)
+  }
+
+  return response.status === 401 ? null : { response, expiresAt: session.expiresAt }
+}
+
+export function useNotifications(source: RecipientSessionSource, apiBase: string) {
+  const [snapshot, setSnapshot] = useState(() => initialState(source))
+  const state = snapshot.source === source ? snapshot : initialState(source)
+  if (snapshot.source !== source) setSnapshot(state)
+  const network = useMemo(() => ({
+    lifetime: null as AbortController | null,
+    history: null as HistoryRequest | null,
+  }), [source])
+
+  const update = useCallback((apply: (previous: FeedState) => FeedState) => {
+    setSnapshot((previous) => previous.source === source ? apply(previous) : previous)
+  }, [source])
 
   const fetchNotifications = useCallback(async () => {
-    setIsLoading(true)
-    setError(null)
+    if (!source.enabled || !network.lifetime || network.lifetime.signal.aborted) return
+
+    network.history?.controller.abort()
+    const request: HistoryRequest = {
+      controller: new AbortController(),
+      dismissed: new Set(),
+    }
+    network.history = request
+    const { signal } = request.controller
+    update((previous) => ({ ...previous, isLoading: true, error: null, dismissalError: null }))
 
     try {
-      const response = await fetch(`${apiBase}/api/v1/get-notifications`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ developerUserId: userId }),
-      })
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+      const result = await recipientRequest(`${apiBase}/api/v1/get-notifications`, source, signal)
+      if (signal.aborted) return
+      if (!result || result.expiresAt <= Date.now()) {
+        update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
+        return
       }
 
-      const data = await response.json()
-
-      if (data.success && Array.isArray(data.notifications)) {
-        setNotifications(
-          data.notifications.map((n: ApiNotification) => parseNotification(n)),
-        )
-      } else {
-        setNotifications([])
+      if (!result.response.ok) throw new Error("History request failed")
+      const data = await result.response.json()
+      if (!data?.success || !Array.isArray(data.notifications)) throw new Error("Invalid history")
+      if (signal.aborted) return
+      if (result.expiresAt <= Date.now()) {
+        update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
+        return
       }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to fetch notifications"
-      setError(message)
+
+      const notifications = (data.notifications as ApiNotification[])
+        .filter((row) => !request.dismissed.has(row._id))
+        .map(parseNotification)
+      update((previous) => ({
+        ...previous,
+        notifications,
+        expiresAt: result.expiresAt,
+        isLoading: false,
+        error: null,
+      }))
+    } catch {
+      if (!signal.aborted) {
+        update((previous) => ({ ...previous, isLoading: false, error: "Unable to load notifications. Please try again." }))
+      }
     } finally {
-      setIsLoading(false)
+      if (network.history === request) network.history = null
     }
-  }, [userId, apiBase])
+  }, [apiBase, network, source, update])
 
   useEffect(() => {
-    fetchNotifications()
-  }, [fetchNotifications])
+    const lifetime = new AbortController()
+    network.lifetime = lifetime
+    void fetchNotifications()
+    return () => {
+      lifetime.abort()
+      network.history?.controller.abort()
+    }
+  }, [fetchNotifications, network])
 
-  const deleteNotification = useCallback(
-    async (notificationId: string) => {
-      setNotifications((prev) => prev.filter((n) => n.notificationId !== notificationId))
+  useEffect(() => {
+    if (state.expiresAt === null) return
+    const delay = Math.max(0, state.expiresAt - Date.now())
+    const timer = setTimeout(() => {
+      update((previous) => ({
+        ...previous,
+        notifications: [],
+        expiresAt: null,
+      }))
+      void fetchNotifications()
+    }, Math.min(2_147_483_647, delay))
+    return () => clearTimeout(timer)
+  }, [fetchNotifications, state.expiresAt, update])
 
-      try {
-        await fetch(`${apiBase}/api/v1/delete-notifications`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ notificationId, developerUserId: userId }),
-        })
-      } catch (err) {
-        console.error("Sendify: Failed to delete notification:", err)
+  const deleteNotification = useCallback(async (notificationId: string) => {
+    const signal = network.lifetime?.signal
+    if (!signal || signal.aborted) return
+
+    update((previous) => ({ ...previous, dismissalError: null }))
+    try {
+      const result = await recipientRequest(
+        `${apiBase}/api/v1/delete-notifications`, source, signal, notificationId,
+      )
+      if (signal.aborted) return
+      if (!result) {
+        network.history?.controller.abort()
+        update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
+        return
       }
-    },
-    [apiBase, userId],
-  )
-
-  const addNotification = useCallback((notification: NotificationPayload) => {
-    setNotifications((prev) => [
-      {
-        ...notification,
-        timestamp: notification.timestamp || new Date().toISOString(),
-      },
-      ...prev,
-    ])
-  }, [])
+      if (!result.response.ok || !(await result.response.json())?.success) {
+        throw new Error("Dismissal request failed")
+      }
+      if (signal.aborted) return
+      network.history?.dismissed.add(notificationId)
+      update((previous) => ({
+        ...previous,
+        notifications: previous.notifications.filter((item) => item.notificationId !== notificationId),
+      }))
+    } catch {
+      if (!signal.aborted) {
+        update((previous) => ({ ...previous, dismissalError: "Unable to dismiss the notification. Please try again." }))
+      }
+    }
+  }, [apiBase, network, source, update])
 
   return {
-    notifications,
-    isLoading,
-    error,
+    ...state,
+    notifications: state.expiresAt !== null && state.expiresAt <= Date.now() ? [] : state.notifications,
     deleteNotification,
     refetch: fetchNotifications,
-    addNotification,
   }
 }
