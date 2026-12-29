@@ -26,9 +26,35 @@ export default defineSchema({
     notifications: v.number(),
     receipt: v.string(),
     providerOrderId: v.optional(v.string()),
+    settledPaymentId: v.optional(v.string()),
   })
     .index("by_owner_and_intent", ["ownerId", "idempotencyKey"])
     .index("by_provider_order", ["providerOrderId"]),
+
+  billingPayments: defineTable({
+    orderId: v.id("billingOrders"),
+    providerPaymentId: v.string(),
+    status: v.union(v.literal("authorized"), v.literal("failed"), v.literal("captured"), v.literal("refunded")),
+    refundedAmount: v.number(),
+  }).index("by_provider_payment", ["providerPaymentId"]),
+
+  billingProviderEvents: defineTable({
+    providerEventId: v.string(),
+    orderId: v.id("billingOrders"),
+    providerPaymentId: v.string(),
+    status: v.union(v.literal("authorized"), v.literal("failed"), v.literal("captured"), v.literal("refunded")),
+    outcome: v.string(),
+  }).index("by_provider_event", ["providerEventId"]),
+
+  billingLedger: defineTable({
+    orderId: v.id("billingOrders"),
+    ownerId: v.id("owners"),
+    providerPaymentId: v.string(),
+    providerEventId: v.optional(v.string()),
+    type: v.union(v.literal("capture"), v.literal("refund")),
+    notifications: v.number(),
+    refundedAmount: v.number(),
+  }).index("by_order", ["orderId"]),
 
   projects: defineTable({
     ownerId: v.id("owners"),

@@ -1,5 +1,6 @@
 import { v } from "convex/values"
-import { mutation, query } from "./_generated/server"
+import { action, internalMutation, mutation, query } from "./_generated/server"
+import { internal } from "./_generated/api"
 import { getAuthenticatedOwner } from "./ownerIdentity"
 import { calculateNotifications, NOTIFICATION_PACKS } from "../lib/constants"
 
@@ -117,5 +118,161 @@ export const getOrder = query({
     if (!order || order.ownerId !== owner._id) return null
 
     return { providerOrderId, ownerId: order.ownerId, amount: order.amount, currency: order.currency }
+  },
+})
+
+const paymentSignal = {
+  expectedOwnerId: v.optional(v.id("owners")),
+  providerOrderId: v.string(),
+  providerPaymentId: v.string(),
+  amount: v.number(),
+  currency: v.string(),
+  status: v.union(v.literal("authorized"), v.literal("captured"), v.literal("failed"), v.literal("refunded")),
+  amountRefunded: v.optional(v.number()),
+  eventId: v.optional(v.string()),
+}
+
+type FulfillmentOutcome = "pending" | "credited" | "refunded" | "duplicate" | "failed" | "mismatch" | "unknown"
+type FulfillmentResult = {
+  outcome: FulfillmentOutcome
+  creditedNotifications?: number
+  totalPurchasedNotifications?: number
+}
+
+export const applyProviderSignal = action({
+  args: { ...paymentSignal, fulfillmentToken: v.string() },
+  handler: async (ctx, { fulfillmentToken, ...signal }): Promise<FulfillmentResult> => {
+    await requireFulfillmentToken(fulfillmentToken)
+    return ctx.runMutation(internal.billing.fulfillOrder, signal)
+  },
+})
+
+export const fulfillOrder = internalMutation({
+  args: paymentSignal,
+  handler: async (ctx, signal): Promise<FulfillmentResult> => {
+    const order = await ctx.db
+      .query("billingOrders")
+      .withIndex("by_provider_order", (q) => q.eq("providerOrderId", signal.providerOrderId))
+      .unique()
+    if (!order) return { outcome: "unknown" }
+    if (signal.expectedOwnerId && signal.expectedOwnerId !== order.ownerId) return { outcome: "mismatch" }
+
+    const eventId = signal.eventId
+    if (eventId) {
+      const replay = await ctx.db
+        .query("billingProviderEvents")
+        .withIndex("by_provider_event", (q) => q.eq("providerEventId", eventId))
+        .unique()
+      if (replay) {
+        const matches = replay.orderId === order._id && replay.providerPaymentId === signal.providerPaymentId
+          && replay.status === signal.status
+        return { outcome: matches ? "duplicate" : "mismatch" }
+      }
+    }
+
+    const finish = async (outcome: FulfillmentOutcome, details?: Omit<FulfillmentResult, "outcome">) => {
+      if (eventId) {
+        await ctx.db.insert("billingProviderEvents", {
+          providerEventId: eventId,
+          orderId: order._id,
+          providerPaymentId: signal.providerPaymentId,
+          status: signal.status,
+          outcome,
+        })
+      }
+      return { outcome, ...details }
+    }
+
+    const observedRefund = signal.amountRefunded ?? 0
+    if (signal.amount !== order.amount || signal.currency !== order.currency
+      || !Number.isSafeInteger(observedRefund) || observedRefund < 0 || observedRefund > order.amount
+      || (signal.status === "refunded" && observedRefund === 0)) {
+      return finish("mismatch")
+    }
+
+    const payment = await ctx.db
+      .query("billingPayments")
+      .withIndex("by_provider_payment", (q) => q.eq("providerPaymentId", signal.providerPaymentId))
+      .unique()
+    if (payment && payment.orderId !== order._id) return finish("mismatch")
+
+    const owner = await ctx.db.get(order.ownerId)
+    if (!owner) return finish("mismatch")
+
+    const alreadySettled = order.settledPaymentId === signal.providerPaymentId
+    const balance = owner.totalPurchasedNotifications ?? 0
+    const previousRefund = payment?.refundedAmount ?? 0
+    const refundedAmount = signal.status === "authorized" || signal.status === "failed"
+      ? previousRefund
+      : Math.max(previousRefund, observedRefund)
+
+    // Older authorization/failure snapshots cannot change a settled or refunded attempt.
+    if (signal.status === "authorized" || signal.status === "failed") {
+      if (alreadySettled || payment?.status === "refunded") {
+        return finish(payment?.status === "refunded" ? "refunded" : "duplicate", { totalPurchasedNotifications: balance })
+      }
+      if (payment?.status === "failed") return finish("failed")
+      if (payment) await ctx.db.patch(payment._id, { status: signal.status })
+      else await ctx.db.insert("billingPayments", {
+        orderId: order._id,
+        providerPaymentId: signal.providerPaymentId,
+        status: signal.status,
+        refundedAmount,
+      })
+      return finish(signal.status === "authorized" ? "pending" : "failed")
+    }
+
+    if (signal.status === "captured" && order.settledPaymentId && !alreadySettled) return finish("mismatch")
+
+    const status = refundedAmount === order.amount || (!alreadySettled && signal.status === "refunded")
+      ? "refunded"
+      : "captured"
+    if (payment) {
+      await ctx.db.patch(payment._id, { status, refundedAmount })
+    } else {
+      await ctx.db.insert("billingPayments", {
+        orderId: order._id,
+        providerPaymentId: signal.providerPaymentId,
+        status,
+        refundedAmount,
+      })
+    }
+
+    // A checkout may see the first capture after a partial refund occurred. Credit only
+    // the unrefunded portion, rounding down to whole notifications.
+    const purchased = Math.floor(order.notifications * (order.amount - refundedAmount) / order.amount)
+    if (!alreadySettled) {
+      if (signal.status === "refunded" || refundedAmount === order.amount) return finish("refunded")
+      await ctx.db.patch(order._id, { settledPaymentId: signal.providerPaymentId })
+      await ctx.db.patch(owner._id, { totalPurchasedNotifications: balance + purchased })
+      await ctx.db.insert("billingLedger", {
+        orderId: order._id,
+        ownerId: owner._id,
+        providerPaymentId: signal.providerPaymentId,
+        providerEventId: signal.eventId,
+        type: "capture",
+        notifications: purchased,
+        refundedAmount,
+      })
+      return finish("credited", { creditedNotifications: purchased, totalPurchasedNotifications: balance + purchased })
+    }
+
+    if (refundedAmount === previousRefund) {
+      return finish(refundedAmount === order.amount ? "refunded" : "duplicate", { totalPurchasedNotifications: balance })
+    }
+
+    const previousPurchased = Math.floor(order.notifications * (order.amount - previousRefund) / order.amount)
+    const adjustment = purchased - previousPurchased
+    await ctx.db.patch(owner._id, { totalPurchasedNotifications: balance + adjustment })
+    await ctx.db.insert("billingLedger", {
+      orderId: order._id,
+      ownerId: owner._id,
+      providerPaymentId: signal.providerPaymentId,
+      providerEventId: signal.eventId,
+      type: "refund",
+      notifications: adjustment,
+      refundedAmount,
+    })
+    return finish("refunded", { totalPurchasedNotifications: balance + adjustment })
   },
 })
