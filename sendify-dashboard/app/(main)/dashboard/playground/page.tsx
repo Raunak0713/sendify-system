@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useQuery } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
 import { Button } from "../../../../components/ui/button"
@@ -105,12 +106,12 @@ export default function PlaygroundPage() {
           <p className="text-[#9A9A9A] text-sm mb-8 max-w-sm mx-auto">
             You need a project before you can test notifications in the playground.
           </p>
-          <a
+          <Link
             href="/dashboard/projects"
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm"
           >
             Go to Projects <ArrowRight size={15} />
-          </a>
+          </Link>
         </div>
       </div>
     )

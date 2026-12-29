@@ -1,0 +1,43 @@
+name: Next.js release gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  next-framework:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        project: [sendify-dashboard, sendify-test]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    env:
+      # https://nextjs.org/blog/december-2026-security-release
+      REVIEWED_NEXT_VERSION: "15.5.31"
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ${{ matrix.project }}/package-lock.json
+      - run: npm ci --legacy-peer-deps
+      - name: Check installed Next.js version against the reviewed release
+        run: |
+          node <<'NODE'
+          const actual = require("next/package.json").version
+          const reviewed = process.env.REVIEWED_NEXT_VERSION
+          if (actual !== reviewed) {
+            throw new Error(`Installed Next.js ${actual} differs from reviewed release ${reviewed}`)
+          }
+          console.log(`Installed reviewed Next.js ${actual}`)
+          NODE
