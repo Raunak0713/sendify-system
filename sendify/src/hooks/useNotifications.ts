@@ -44,6 +44,7 @@ function initialState(source: RecipientSessionSource): FeedState {
 
 type HistoryRequest = {
   controller: AbortController
+  received: Map<string, NotificationPayload>
   dismissed: Set<string>
 }
 
@@ -97,6 +98,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     network.history?.controller.abort()
     const request: HistoryRequest = {
       controller: new AbortController(),
+      received: new Map(),
       dismissed: new Set(),
     }
     network.history = request
@@ -120,12 +122,14 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         return
       }
 
-      const notifications = (data.notifications as ApiNotification[])
-        .filter((row) => !request.dismissed.has(row._id))
-        .map(parseNotification)
+      const notifications = new Map(Array.from(request.received).reverse())
+      for (const row of data.notifications as ApiNotification[]) {
+        if (!notifications.has(row._id)) notifications.set(row._id, parseNotification(row))
+      }
+      request.dismissed.forEach((id) => notifications.delete(id))
       update((previous) => ({
         ...previous,
-        notifications,
+        notifications: Array.from(notifications.values()),
         expiresAt: result.expiresAt,
         isLoading: false,
         error: null,
@@ -194,10 +198,31 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     }
   }, [apiBase, network, source, update])
 
+  const addNotification = useCallback((notification: NotificationPayload, expiresAt: number) => {
+    if (!network.lifetime || network.lifetime.signal.aborted) return
+    const item = { ...notification, timestamp: notification.timestamp || new Date().toISOString() }
+    const history = network.history
+    if (history) {
+      if (history.dismissed.has(item.notificationId)) return
+      history.received.set(item.notificationId, item)
+    }
+    update((previous) => {
+      if (previous.error === sessionUnavailable) return previous
+      return {
+        ...previous,
+        expiresAt: Math.max(previous.expiresAt ?? 0, expiresAt),
+        notifications: previous.notifications.some((existing) => existing.notificationId === item.notificationId)
+          ? previous.notifications
+          : [item, ...previous.notifications],
+      }
+    })
+  }, [network, update])
+
   return {
     ...state,
     notifications: state.expiresAt !== null && state.expiresAt <= Date.now() ? [] : state.notifications,
     deleteNotification,
     refetch: fetchNotifications,
+    addNotification,
   }
 }

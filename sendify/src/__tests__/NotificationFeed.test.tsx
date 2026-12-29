@@ -2,6 +2,26 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { act, render, screen, waitFor, fireEvent } from "@testing-library/react"
 import { NotificationFeed } from "../NotificationFeed"
 
+// Must use vi.hoisted so it's defined before the vi.mock factory runs
+const socketHandlers = vi.hoisted(() => {
+  const handlers: Record<string, (...args: any[]) => void> = {}
+  return handlers
+})
+
+vi.mock("socket.io-client", () => ({
+  io: vi.fn((_url: string, options: { auth: (callback: () => void) => void }) => ({
+    connect: vi.fn(() => options.auth(() => {})),
+    on: vi.fn((event: string, cb: (...args: any[]) => void) => {
+      socketHandlers[event] = cb
+    }),
+    disconnect: vi.fn(),
+  })),
+}))
+
+function triggerSocket(event: string, ...args: any[]) {
+  socketHandlers[event]?.(...args)
+}
+
 const mockFetch = vi.fn()
 const recipientToken = "A".repeat(43)
 const getRecipientSession = async () => ({
@@ -13,6 +33,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockFetch.mockReset()
   vi.stubGlobal("fetch", mockFetch)
+  // Clear socket handlers
+  Object.keys(socketHandlers).forEach((key) => delete socketHandlers[key])
 })
 
 describe("NotificationFeed", () => {
@@ -278,6 +300,94 @@ describe("NotificationFeed", () => {
     })
   })
 
+  it("adds notification from socket event", async () => {
+    // Initial fetch returns empty
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, notifications: [] }),
+    })
+
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
+
+    // Open card
+    const bell = screen.getByRole("button", { name: /notifications/i })
+    fireEvent.click(bell)
+
+    // Wait for empty state
+    await waitFor(() => {
+      expect(screen.getByText("No notifications yet")).toBeDefined()
+    })
+
+    // Simulate a new socket notification
+    act(() => triggerSocket("new-notification", {
+      notificationId: "live-1",
+      content: "Live notification!",
+      buttonText: "Go",
+      buttonUrl: "https://example.com",
+      timestamp: new Date().toISOString(),
+    }))
+
+    // Should appear in the list
+    await waitFor(() => {
+      expect(screen.getByText("Live notification!")).toBeDefined()
+    })
+    expect(screen.getByText("Go")).toBeDefined()
+  })
+
+  it("ignores socket notification without notificationId", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, notifications: [] }),
+    })
+
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
+
+    const bell = screen.getByRole("button", { name: /notifications/i })
+    fireEvent.click(bell)
+
+    await waitFor(() => {
+      expect(screen.getByText("No notifications yet")).toBeDefined()
+    })
+
+    // Send invalid notification
+    triggerSocket("new-notification", { content: "No ID" })
+
+    // Should still show empty state
+    expect(screen.getByText("No notifications yet")).toBeDefined()
+  })
+
+  it("refetches on socket connect", async () => {
+    // First call: initial fetch
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, notifications: [] }),
+    })
+
+    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
+
+    // Set up refetch mock BEFORE triggering connect
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        notifications: [
+          { _id: "n1", content: "After reconnect", _creationTime: "2025-01-01T00:00:00.000Z" },
+        ],
+      }),
+    })
+
+    // Allow the initial history request to start before simulating the connection.
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1))
+    act(() => triggerSocket("connect"))
+
+    const bell = screen.getByRole("button", { name: /notifications/i })
+    fireEvent.click(bell)
+
+    await waitFor(() => {
+      expect(screen.getByText("After reconnect")).toBeDefined()
+    })
+  })
+
   it("disables the feed when a recipient session is missing or already expired", async () => {
     const view = render(<NotificationFeed userId="test-user" />)
     fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
@@ -288,6 +398,32 @@ describe("NotificationFeed", () => {
     await waitFor(() => expect(expiredSession).toHaveBeenCalledTimes(1))
     expect(await screen.findByText("Your notification session is unavailable or expired.")).toBeDefined()
     expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it("hides private history and stops displaying live events after a definitive unauthorized response", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        notifications: [{ _id: "private-1", content: "Private notification" }],
+      }),
+    })
+    const provideSession = vi.fn(getRecipientSession)
+    render(<NotificationFeed userId="test-user" getRecipientSession={provideSession} />)
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
+    expect(await screen.findByText("Private notification")).toBeDefined()
+    const oldSocketListener = socketHandlers["new-notification"]
+
+    mockFetch.mockResolvedValue({ status: 401, ok: false })
+    act(() => triggerSocket("connect"))
+
+    expect(await screen.findByText("Your notification session is unavailable or expired.")).toBeDefined()
+    expect(provideSession).toHaveBeenCalledTimes(2)
+    expect(mockFetch).toHaveBeenCalledTimes(3)
+    act(() => oldSocketListener({ notificationId: "late-1", content: "Late private delivery" }))
+    expect(screen.queryByText("Private notification")).toBeNull()
+    expect(screen.queryByText("Late private delivery")).toBeNull()
+    expect(screen.queryByRole("button", { name: /1 unread/i })).toBeNull()
   })
 
   it("ignores a previous project response even when the projects share a user ID", async () => {

@@ -63,7 +63,7 @@ Implement `/api/notification-session` on your backend. Verify the host's signed-
 
 The example uses a same-origin REST proxy. Forward `POST /api/v1/get-notifications` and `POST /api/v1/delete-notifications` to your Sendify API, including the request's `Authorization` header and any JSON body.
 
-The feed requests a session when it mounts and when the current session expires. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged.
+The feed requests a session when it mounts, when the current session expires, and when the live connection reconnects. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged.
 
 ### Configuration
 

@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { useNotifications } from "./hooks/useNotifications"
+import { useNotificationSocket } from "./hooks/useNotificationSocket"
 import { BellIcon } from "./components/BellIcon"
 import { NotificationList } from "./components/NotificationList"
 import { EmptyState } from "./components/EmptyState"
@@ -12,7 +13,7 @@ import { FeedFooter } from "./components/FeedFooter"
 import { createStyles } from "./styles"
 import type { Theme } from "./styles"
 import { tokens } from "./styles"
-import { createRecipientSessionSource, type RecipientSessionProvider } from "./recipientSession"
+import { createRecipientSessionSource, sessionUnavailable, type RecipientSessionProvider } from "./recipientSession"
 
 type Align = "start" | "center" | "end"
 
@@ -80,7 +81,21 @@ function NotificationFeed({
     deleteNotification,
     dismissalError,
     refetch,
+    addNotification,
   } = useNotifications(source, apiBase)
+
+  const reconnect = useNotificationSocket({
+    source,
+    enabled: error !== sessionUnavailable,
+    socketUrl: wsUrl,
+    onNewNotification: addNotification,
+    onReconnect: refetch,
+  })
+
+  const retry = useCallback(() => {
+    reconnect()
+    void refetch()
+  }, [reconnect, refetch])
 
   const styles = useMemo(() => createStyles(currentTheme), [currentTheme])
 
@@ -93,7 +108,7 @@ function NotificationFeed({
   if (isLoading) {
     cardContent = <LoadingState theme={currentTheme} />
   } else if (error) {
-    cardContent = <ErrorState theme={currentTheme} message={error} onRetry={refetch} />
+    cardContent = <ErrorState theme={currentTheme} message={error} onRetry={retry} />
   } else if (notifications.length === 0) {
     cardContent = <EmptyState theme={currentTheme} />
   } else {

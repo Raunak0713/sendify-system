@@ -1,44 +1,79 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import { io } from "socket.io-client"
+import { useCallback, useEffect, useRef } from "react"
+import { io, type Socket } from "socket.io-client"
+import type { RecipientSession, RecipientSessionSource } from "../recipientSession"
 import type { NotificationPayload } from "../types"
 
 type UseNotificationSocketOptions = {
-  userId: string
+  source: RecipientSessionSource
+  enabled: boolean
   socketUrl: string
-  onNewNotification: (notification: NotificationPayload) => void
+  onNewNotification: (notification: NotificationPayload, expiresAt: number) => void
   onReconnect: () => void
 }
 
 export function useNotificationSocket({
-  userId,
+  source,
+  enabled,
   socketUrl,
   onNewNotification,
   onReconnect,
 }: UseNotificationSocketOptions) {
-  const onNewNotificationRef = useRef(onNewNotification)
-  onNewNotificationRef.current = onNewNotification
-
-  const onReconnectRef = useRef(onReconnect)
-  onReconnectRef.current = onReconnect
+  const currentSocket = useRef<Socket | null>(null)
 
   useEffect(() => {
-    const socket = io(socketUrl)
+    if (!enabled || !source.enabled) return
 
-    socket.emit("register", userId)
+    let active = true
+    let session: RecipientSession | undefined
+    let retriedAuthorization = false
+    const socket = io(socketUrl, {
+      autoConnect: false,
+      forceNew: true,
+      auth: (callback) => {
+        void source.get(session).then((next) => {
+          if (!active) return
+          session = next ?? undefined
+          callback(next ? { recipientSession: next.recipientSession } : {})
+        })
+      },
+    })
+    currentSocket.current = socket
 
     socket.on("new-notification", (data: NotificationPayload) => {
-      if (!data.notificationId) return
-      onNewNotificationRef.current(data)
+      if (active && data?.notificationId && session && session.expiresAt > Date.now()) {
+        onNewNotification(data, session.expiresAt)
+      }
     })
 
     socket.on("connect", () => {
-      onReconnectRef.current()
+      retriedAuthorization = false
+      onReconnect()
     })
 
+    socket.on("connect_error", () => {
+      if (!active || socket.active || !session || retriedAuthorization) return
+
+      // Middleware refusals do not trigger Socket.IO's transport reconnection.
+      retriedAuthorization = true
+      socket.connect()
+    })
+
+    socket.on("disconnect", (reason) => {
+      if (active && reason === "io server disconnect") socket.connect()
+    })
+
+    socket.connect()
     return () => {
+      active = false
+      currentSocket.current = null
       socket.disconnect()
     }
-  }, [userId, socketUrl])
+  }, [enabled, source, socketUrl, onNewNotification, onReconnect])
+
+  return useCallback(() => {
+    const socket = currentSocket.current
+    if (socket && !socket.active) socket.connect()
+  }, [])
 }
