@@ -1,8 +1,9 @@
 import { action, internalMutation, internalQuery, mutation } from "./_generated/server"
 import { internal } from "./_generated/api"
-import { v } from "convex/values"
+import { ConvexError, v } from "convex/values"
 import type { Doc } from "./_generated/dataModel"
 import { notificationFields } from "./notificationFields"
+import { getOwnedProject } from "./ownerIdentity"
 import { getRecipientSession } from "./recipientSession"
 
 const recipientHistory = v.union(v.array(notificationFields), v.null())
@@ -41,30 +42,38 @@ export const getRecipientHistory = internalQuery({
 
 export const deleteUserNotifications = mutation({
   args: {
-    developerUserId: v.string(),
+    projectId: v.id("projects"),
+    memberId: v.id("members"),
   },
+  returns: v.object({ removedCount: v.number() }),
   handler: async (ctx, args) => {
-    const identity = (await ctx.auth.getUserIdentity())?.subject
-    if (!identity) throw new Error("Not authenticated")
+    const project = await getOwnedProject(ctx, args.projectId)
+    if (!project) throw new ConvexError("Forbidden")
 
-    // Find the user in the `members` table
-    const member = await ctx.db
-      .query("members")
-      .withIndex("byDeveloperUserId", (q) => q.eq("developerUserId", args.developerUserId))
-      .first()
+    const member = await ctx.db.get(args.memberId)
+    if (member?.projectId !== project._id) throw new ConvexError("Forbidden")
 
-    if (!member) return
-
-    // Find notifications linked to this member
-    const notifications = await ctx.db
+    const links = ctx.db
       .query("notificationMembers")
       .withIndex("by_member", (q) => q.eq("memberId", member._id))
-      .collect()
 
-    if (notifications.length === 0) return
+    let removedCount = 0
+    for await (const link of links) {
+      const notification = await ctx.db.get(link.notificationId)
+      if (notification?.projectId === project._id) {
+        await ctx.db.delete(link._id)
+        removedCount++
+      }
+    }
 
-    // Delete all found notification memberships
-    await Promise.all(notifications.map((notification) => ctx.db.delete(notification._id)))
+    await ctx.db.insert("notificationDismissalAudits", {
+      projectId: project._id,
+      memberId: member._id,
+      actorOwnerId: project.ownerId,
+      removedCount,
+    })
+
+    return { removedCount }
   },
 })
 

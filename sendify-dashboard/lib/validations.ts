@@ -33,8 +33,7 @@ export const sendNotificationsApiSchema = z.object({
 })
 
 export const deleteNotificationsApiSchema = z.object({
-  notificationId: z.string().min(1, "notificationId is required"),
-  developerUserId: z.string().min(1, "developerUserId is required"),
+  notificationId: z.string().min(1, "notificationId is required").max(128),
 })
 
 // ─── Inferred types ──────────────────────────────────

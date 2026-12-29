@@ -49,4 +49,11 @@ export default defineSchema({
   })
     .index("by_notification", ["notificationId"])
     .index("by_member", ["memberId"]),
+
+  notificationDismissalAudits: defineTable({
+    projectId: v.id("projects"),
+    memberId: v.id("members"),
+    actorOwnerId: v.id("owners"),
+    removedCount: v.number(),
+  }).index("by_project", ["projectId"]),
 })

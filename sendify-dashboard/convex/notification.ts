@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server"
 import type { Id } from "./_generated/dataModel"
 import { notificationFields } from "./notificationFields"
 import { getOwnedProject } from "./ownerIdentity"
+import { getRecipientSession } from "./recipientSession"
 
 export const getNotificationsByProject = query({
   args: {
@@ -117,28 +118,28 @@ export const createNotifications = mutation({
 export const deleteNotificationForMember = mutation({
   args: {
     notificationId: v.id("notifications"),
-    developerUserId: v.string(),
+    recipientSessionToken: v.string(),
   },
+  returns: v.union(v.literal("dismissed"), v.literal("unauthorized")),
   handler: async (ctx, args) => {
-    const user = await ctx.db
-      .query("members")
-      .filter((q) => q.eq(q.field("developerUserId"), args.developerUserId))
-      .first()
+    const recipient = await getRecipientSession(ctx, args.recipientSessionToken)
+    if (!recipient) return "unauthorized"
 
-    if (!user) {
-      throw new Error("User not found.")
-    }
+    const notification = await ctx.db.get(args.notificationId)
+    if (notification?.projectId !== recipient.projectId) return "dismissed"
 
-    const notificationMember = await ctx.db
+    // Returning the same result for a missing link keeps retries idempotent.
+    const links = ctx.db
       .query("notificationMembers")
-      .filter((q) => q.and(q.eq(q.field("memberId"), user._id), q.eq(q.field("notificationId"), args.notificationId)))
-      .first()
+      .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
 
-    if (!notificationMember) {
-      throw new Error("Notification not found for this user.")
+    for await (const link of links) {
+      const member = await ctx.db.get(link.memberId)
+      if (member?.projectId === recipient.projectId && member.developerUserId === recipient.developerUserId) {
+        await ctx.db.delete(link._id)
+      }
     }
 
-    // Delete the specific notification association
-    await ctx.db.delete(notificationMember._id)
+    return "dismissed"
   },
 })
