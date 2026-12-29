@@ -14,13 +14,13 @@ export default defineSchema({
     notificationSent: v.number(),
     totalPurchasedNotifications: v.optional(v.number()),
     razorpayPaymentId: v.optional(v.string()),
-  }),
+  }).index("by_clerk_id", ["clerkId"]),
 
   projects: defineTable({
     ownerId: v.id("owners"),
     name: v.string(),
     APIKEY: v.string(),
-  }),
+  }).index("by_owner", ["ownerId"]),
 
   notifications: defineTable({
     projectId: v.id("projects"),

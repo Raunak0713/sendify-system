@@ -1,5 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
-import { auth } from "@clerk/nextjs/server"
+import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { fetchQuery } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
 import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
@@ -10,13 +10,13 @@ export async function POST(req: NextRequest) {
   try {
     return withLogging("POST /api/v1/create-order", async () => {
       // Auth
-      const { userId } = await auth()
-      if (!userId) {
+      const session = await getDashboardConvexSession()
+      if (!session) {
         return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
       }
 
       // Rate limit
-      const rateCheck = checkRateLimit(`create-order:${userId}`, 10, 60_000)
+      const rateCheck = checkRateLimit(`create-order:${session.userId}`, 10, 60_000)
       if (!rateCheck.allowed) {
         return NextResponse.json(
           { success: false, error: "Too many requests. Try again later." },
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Look up owner
-      const owner = await fetchQuery(api.owner.getOwnerByClerkId, { clerkId: userId })
+      const owner = await fetchQuery(api.owner.checkExisting, {}, { token: session.token })
       if (!owner) {
         return NextResponse.json({ success: false, error: "Owner not found" }, { status: 404 })
       }

@@ -1,6 +1,6 @@
 import { api } from "../../../../convex/_generated/api"
 import { fetchMutation, fetchQuery } from "convex/nextjs"
-import { auth } from "@clerk/nextjs/server"
+import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { type NextRequest, NextResponse } from "next/server"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { sendNotificationsApiSchema } from "../../../../lib/validations"
@@ -22,21 +22,17 @@ export async function POST(req: NextRequest) {
       const { userIds, content, buttonText, buttonUrl, projectId, apiKey } = parsed.data
 
       // Authenticate: either Clerk session OR valid API key
-      const { userId } = await auth()
+      const session = await getDashboardConvexSession()
       let authorized = false
 
-      if (userId) {
+      if (session) {
         const project = await fetchQuery(api.project.getProjectById, {
           projectId: projectId as Id<"projects">,
-          clerkId: userId,
-        })
+        }, { token: session.token })
         if (!project) {
           return NextResponse.json({ success: false, error: "Project not found" }, { status: 404 })
         }
-        const owner = await fetchQuery(api.owner.checkExisting, { clerkId: userId })
-        if (owner && project.project.ownerId === owner._id) {
-          authorized = true
-        }
+        authorized = true
       } else if (apiKey) {
         const isValid = await fetchQuery(api.project.verifyApiKey, { projectId: projectId as Id<"projects">, apiKey })
         if (isValid) {
@@ -50,7 +46,7 @@ export async function POST(req: NextRequest) {
 
       // Rate limit
       const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-      const rateLimitKey = userId || `ip:${ip}`
+      const rateLimitKey = session?.userId ?? `ip:${ip}`
       const { allowed, remaining, resetInSeconds } = checkRateLimit(rateLimitKey, 20, 60_000)
       if (!allowed) {
         return NextResponse.json(
@@ -66,8 +62,7 @@ export async function POST(req: NextRequest) {
         buttonText,
         buttonUrl,
         projectId: projectId as Id<"projects">,
-        clerkId: userId || undefined,
-      })
+      }, session ? { token: session.token } : {})
 
     if (!notificationId) {
       return NextResponse.json({ success: false, error: "Failed to create notification" }, { status: 500 })

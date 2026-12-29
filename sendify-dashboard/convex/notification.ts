@@ -35,14 +35,13 @@ export const createNotifications = mutation({
     buttonText: v.optional(v.string()),
     buttonUrl: v.optional(v.string()),
     projectId: v.id("projects"),
-    clerkId: v.optional(v.string()),
   },
+  returns: v.id("notifications"),
   handler: async (ctx, args) => {
     const project = await ctx.db.get(args.projectId)
     if (!project) throw new Error("No Project Found")
 
-    // Resolve caller identity — ctx.auth for client, explicit clerkId for server-side calls
-    const identity = (await ctx.auth.getUserIdentity())?.subject || args.clerkId
+    const identity = (await ctx.auth.getUserIdentity())?.subject
     if (!identity) throw new Error("Not authenticated")
 
     const owner = await ctx.db.get(project.ownerId)

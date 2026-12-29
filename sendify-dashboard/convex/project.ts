@@ -1,64 +1,54 @@
 import { v } from "convex/values"
 import { mutation, query } from "./_generated/server"
+import { getAuthenticatedOwner, getOwnedProject } from "./ownerIdentity"
 
-/**
- * Resolve the Clerk user ID from the auth context or an explicit fallback.
- */
-async function resolveClerkId(ctx: any, explicitClerkId?: string): Promise<string | null> {
-  const fromAuth = (await ctx.auth.getUserIdentity())?.subject
-  return fromAuth || explicitClerkId || null
-}
+const projectFields = v.object({
+  _id: v.id("projects"),
+  _creationTime: v.number(),
+  ownerId: v.id("owners"),
+  name: v.string(),
+  APIKEY: v.string(),
+})
 
-/**
- * Look up the owner record by Clerk ID. Throws if not found.
- */
-async function getOwnerByClerkId(ctx: any, clerkId: string) {
-  const user = await ctx.db
-    .query("owners")
-    .filter((q: any) => q.eq(q.field("clerkId"), clerkId))
-    .first()
-  if (!user) throw new Error("User not found. Complete onboarding first.")
-  return user
-}
+const memberFields = v.object({
+  _id: v.id("members"),
+  _creationTime: v.number(),
+  projectId: v.id("projects"),
+  developerUserId: v.string(),
+})
 
 export const getAllProjects = query({
-  args: {
-    clerkId: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const identity = await resolveClerkId(ctx, args.clerkId)
-    if (!identity) throw new Error("Not authenticated")
-    const user = await getOwnerByClerkId(ctx, identity)
-    const projects = await ctx.db
+  args: {},
+  returns: v.array(projectFields),
+  handler: async (ctx) => {
+    const owner = await getAuthenticatedOwner(ctx)
+    if (!owner) return []
+
+    return ctx.db
       .query("projects")
-      .filter((q: any) => q.eq(q.field("ownerId"), user._id))
+      .withIndex("by_owner", (q) => q.eq("ownerId", owner._id))
       .collect()
-    return projects || []
   },
 })
 
 export const createProject = mutation({
-  args: {
-    name: v.string(),
-    clerkId: v.optional(v.string()),
-  },
+  args: { name: v.string() },
+  returns: v.object({ projectId: v.id("projects"), apiKey: v.string() }),
   handler: async (ctx, args) => {
-    const identity = await resolveClerkId(ctx, args.clerkId)
-    if (!identity) throw new Error("Not authenticated")
-    const user = await getOwnerByClerkId(ctx, identity)
+    const owner = await getAuthenticatedOwner(ctx)
+    if (!owner) throw new Error("Not authenticated")
 
-    // Enforce project limit
     const existing = await ctx.db
       .query("projects")
-      .filter((q: any) => q.eq(q.field("ownerId"), user._id))
-      .collect()
-    if (existing.length >= user.maxProjects) {
-      throw new Error(`Project limit reached (max ${user.maxProjects}). Upgrade to create more.`)
+      .withIndex("by_owner", (q) => q.eq("ownerId", owner._id))
+      .take(owner.maxProjects)
+    if (existing.length >= owner.maxProjects) {
+      throw new Error(`Project limit reached (max ${owner.maxProjects}). Upgrade to create more.`)
     }
 
     const apiKey = crypto.randomUUID()
     const projectId = await ctx.db.insert("projects", {
-      ownerId: user._id,
+      ownerId: owner._id,
       name: args.name,
       APIKEY: apiKey,
     })
@@ -68,22 +58,15 @@ export const createProject = mutation({
 })
 
 export const getProjectById = query({
-  args: {
-    projectId: v.id("projects"),
-    clerkId: v.optional(v.string()),
-  },
+  args: { projectId: v.id("projects") },
+  returns: v.union(v.object({ project: projectFields, members: v.array(memberFields) }), v.null()),
   handler: async (ctx, args) => {
-    const identity = await resolveClerkId(ctx, args.clerkId)
-    if (!identity) throw new Error("Not authenticated")
-    const user = await getOwnerByClerkId(ctx, identity)
-
-    const project = await ctx.db.get(args.projectId)
-    if (!project) throw new Error("Project not found")
-    if (project.ownerId !== user._id) throw new Error("Access denied")
+    const project = await getOwnedProject(ctx, args.projectId)
+    if (!project) return null
 
     const members = await ctx.db
       .query("members")
-      .withIndex("by_projectId", (q: any) => q.eq("projectId", args.projectId))
+      .withIndex("by_projectId", (q) => q.eq("projectId", args.projectId))
       .collect()
 
     return { project, members }
@@ -91,20 +74,12 @@ export const getProjectById = query({
 })
 
 export const changeProjectName = mutation({
-  args: {
-    id: v.id("projects"),
-    name: v.string(),
-  },
+  args: { id: v.id("projects"), name: v.string() },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    const identity = (await ctx.auth.getUserIdentity())?.subject
-    if (!identity) throw new Error("Not authenticated")
-    const user = await getOwnerByClerkId(ctx, identity)
-
-    const project = await ctx.db.get(args.id)
-    if (!project) throw new Error("Project not found")
-    if (project.ownerId !== user._id) throw new Error("Access denied")
-
+    if (!(await getOwnedProject(ctx, args.id))) throw new Error("Project not found")
     await ctx.db.patch(args.id, { name: args.name })
+    return null
   },
 })
 
@@ -117,6 +92,7 @@ export const verifyApiKey = query({
     projectId: v.id("projects"),
     apiKey: v.string(),
   },
+  returns: v.boolean(),
   handler: async (ctx, args) => {
     const project = await ctx.db.get(args.projectId)
     if (!project) return false
@@ -128,14 +104,9 @@ export const deleteProject = mutation({
   args: {
     id: v.id("projects"),
   },
+  returns: v.null(),
   handler: async (ctx, args) => {
-    const identity = (await ctx.auth.getUserIdentity())?.subject
-    if (!identity) throw new Error("Not authenticated")
-    const user = await getOwnerByClerkId(ctx, identity)
-
-    const project = await ctx.db.get(args.id)
-    if (!project) throw new Error("Project not found")
-    if (project.ownerId !== user._id) throw new Error("Access denied")
+    if (!(await getOwnedProject(ctx, args.id))) throw new Error("Project not found")
 
     // Get all members
     const members = await ctx.db
@@ -164,5 +135,6 @@ export const deleteProject = mutation({
 
     // Delete the project
     await ctx.db.delete(args.id)
+    return null
   },
 })

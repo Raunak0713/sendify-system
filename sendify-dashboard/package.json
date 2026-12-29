@@ -57,6 +57,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "autoprefixer": "^10.4.20",
+    "convex-test": "0.0.38",
     "eslint": "^9",
     "eslint-config-next": "15.2.0",
     "happy-dom": "^20.10.1",

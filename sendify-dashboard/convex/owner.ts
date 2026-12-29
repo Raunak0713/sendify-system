@@ -1,30 +1,26 @@
-/**
- * Resolve the Clerk user ID from the auth context or an explicit fallback.
- *
- * Client-side Convex hooks (useQuery / useMutation) provide ctx.auth automatically.
- * Server-side fetchQuery / fetchMutation run as the system user, so we accept an
- * explicit `clerkId` arg as a fallback for those callers.
- */
-async function resolveClerkId(ctx: any, explicitClerkId?: string): Promise<string | null> {
-  const fromAuth = (await ctx.auth.getUserIdentity())?.subject
-  return fromAuth || explicitClerkId || null
-}
-
 import { v } from "convex/values"
 import { mutation, query } from "./_generated/server"
+import { getAuthenticatedOwner } from "./ownerIdentity"
 
 export const checkExisting = query({
-  args: {
-    clerkId: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const identity = await resolveClerkId(ctx, args.clerkId)
-    if (!identity) return null
-    const user = await ctx.db
-      .query("owners")
-      .filter((q: any) => q.eq(q.field("clerkId"), identity))
-      .first()
-    return user || null
+  args: {},
+  returns: v.union(
+    v.object({
+      _id: v.id("owners"),
+      maxProjects: v.number(),
+      totalCredits: v.number(),
+      remainingCredits: v.number(),
+      notificationSent: v.number(),
+      totalPurchasedNotifications: v.optional(v.number()),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx) => {
+    const owner = await getAuthenticatedOwner(ctx)
+    if (!owner) return null
+
+    const { _id, maxProjects, totalCredits, remainingCredits, notificationSent, totalPurchasedNotifications } = owner
+    return { _id, maxProjects, totalCredits, remainingCredits, notificationSent, totalPurchasedNotifications }
   },
 })
 
@@ -33,44 +29,26 @@ export const createOwner = mutation({
     name: v.string(),
     email: v.string(),
     profileImg: v.string(),
-    clerkId: v.optional(v.string()),
   },
+  returns: v.id("owners"),
   handler: async (ctx, args) => {
-    const identity = await resolveClerkId(ctx, args.clerkId)
+    const identity = await ctx.auth.getUserIdentity()
     if (!identity) throw new Error("Not authenticated")
 
-    // Prevent duplicate owner records
-    const existing = await ctx.db
-      .query("owners")
-      .filter((q: any) => q.eq(q.field("clerkId"), identity))
-      .first()
-    if (existing) throw new Error("Owner already exists")
+    const existing = await getAuthenticatedOwner(ctx)
+    if (existing) return existing._id
 
-    const userId = await ctx.db.insert("owners", {
+    return ctx.db.insert("owners", {
       email: args.email,
       name: args.name,
       profileImg: args.profileImg,
-      clerkId: identity,
+      clerkId: identity.subject,
       maxProjects: 3,
       notificationSent: 0,
       totalCredits: 5,
       remainingCredits: 5,
       totalNotifications: 500,
     })
-    return userId
-  },
-})
-
-export const getOwnerByClerkId = query({
-  args: {
-    clerkId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const user = await ctx.db
-      .query("owners")
-      .filter((q: any) => q.eq(q.field("clerkId"), args.clerkId))
-      .first()
-    return user || null
   },
 })
 
