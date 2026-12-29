@@ -15,6 +15,7 @@ import type {
 } from "convex/server";
 import type * as crons from "../crons.js";
 import type * as member from "../member.js";
+import type * as migrations from "../migrations.js";
 import type * as notification from "../notification.js";
 import type * as owner from "../owner.js";
 import type * as project from "../project.js";
@@ -31,6 +32,7 @@ import type * as recipientSession from "../recipientSession.js";
 declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   member: typeof member;
+  migrations: typeof migrations;
   notification: typeof notification;
   owner: typeof owner;
   project: typeof project;

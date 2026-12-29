@@ -4,6 +4,7 @@ import type { Id } from "./_generated/dataModel"
 import { notificationFields } from "./notificationFields"
 import { getOwnedProject } from "./ownerIdentity"
 import { getRecipientSession } from "./recipientSession"
+import { isRecipientLinkInProject, recipientMembers } from "./recipientScope"
 
 export const getNotificationsByProject = query({
   args: {
@@ -26,7 +27,10 @@ export const getNotificationsByProject = query({
           .query("notificationMembers")
           .withIndex("by_notification", (q) => q.eq("notificationId", n._id))
           .collect()
-        return { ...n, recipientCount: links.length }
+        const scopedLinks = await Promise.all(links.map(async (link) =>
+          isRecipientLinkInProject(link, n, await ctx.db.get(link.memberId), args.projectId),
+        ))
+        return { ...n, recipientCount: scopedLinks.filter(Boolean).length }
       }),
     )
 
@@ -68,10 +72,7 @@ export const createNotifications = mutation({
 
     const memberIds: Id<"members">[] = []
     for (const devUserId of args.members) {
-      let member = await ctx.db
-        .query("members")
-        .filter((q) => q.eq(q.field("developerUserId"), devUserId))
-        .first()
+      const member = await recipientMembers(ctx, args.projectId, devUserId).first()
 
       if (!member) {
         const newMemberId = await ctx.db.insert("members", {
@@ -95,6 +96,7 @@ export const createNotifications = mutation({
       await ctx.db.insert("notificationMembers", {
         notificationId,
         memberId,
+        projectId: args.projectId,
       })
     }
 
@@ -135,7 +137,10 @@ export const deleteNotificationForMember = mutation({
 
     for await (const link of links) {
       const member = await ctx.db.get(link.memberId)
-      if (member?.projectId === recipient.projectId && member.developerUserId === recipient.developerUserId) {
+      if (
+        member?.developerUserId === recipient.developerUserId &&
+        isRecipientLinkInProject(link, notification, member, recipient.projectId)
+      ) {
         await ctx.db.delete(link._id)
       }
     }

@@ -33,7 +33,7 @@ export default defineSchema({
     projectId: v.id("projects"),
     developerUserId: v.string(),
   })
-    .index("byDeveloperUserId", ["developerUserId"])
+    .index("by_project_and_recipient", ["projectId", "developerUserId"])
     .index("by_projectId", ["projectId"]),
 
   recipientSessions: defineTable({
@@ -46,6 +46,8 @@ export default defineSchema({
   notificationMembers: defineTable({
     notificationId: v.id("notifications"),
     memberId: v.id("members"),
+    projectId: v.optional(v.id("projects")),
+    quarantineReason: v.optional(v.union(v.literal("missing_reference"), v.literal("project_mismatch"))),
   })
     .index("by_notification", ["notificationId"])
     .index("by_member", ["memberId"]),

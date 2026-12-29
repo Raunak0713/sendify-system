@@ -5,6 +5,7 @@ import type { Doc } from "./_generated/dataModel"
 import { notificationFields } from "./notificationFields"
 import { getOwnedProject } from "./ownerIdentity"
 import { getRecipientSession } from "./recipientSession"
+import { getScopedRecipientNotifications, isRecipientLinkInProject } from "./recipientScope"
 
 const recipientHistory = v.union(v.array(notificationFields), v.null())
 
@@ -23,20 +24,7 @@ export const getRecipientHistory = internalQuery({
     const session = await getRecipientSession(ctx, recipientSessionToken, now)
     if (!session) return null
 
-    const members = await ctx.db
-      .query("members")
-      .withIndex("byDeveloperUserId", (q) => q.eq("developerUserId", session.developerUserId))
-      .filter((q) => q.eq(q.field("projectId"), session.projectId))
-      .collect()
-
-    const links = (await Promise.all(members.map((member) => ctx.db
-      .query("notificationMembers")
-      .withIndex("by_member", (q) => q.eq("memberId", member._id))
-      .collect()))).flat()
-    const notifications = await Promise.all([...new Set(links.map((link) => link.notificationId))]
-      .map((id) => ctx.db.get(id)))
-
-    return notifications.filter((n): n is Doc<"notifications"> => n?.projectId === session.projectId)
+    return getScopedRecipientNotifications(ctx, session.projectId, session.developerUserId)
   },
 })
 
@@ -60,7 +48,7 @@ export const deleteUserNotifications = mutation({
     let removedCount = 0
     for await (const link of links) {
       const notification = await ctx.db.get(link.notificationId)
-      if (notification?.projectId === project._id) {
+      if (isRecipientLinkInProject(link, notification, member, project._id)) {
         await ctx.db.delete(link._id)
         removedCount++
       }
