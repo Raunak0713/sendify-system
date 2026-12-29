@@ -19,10 +19,12 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, body: unknown): Promise<T> {
+async function request<T>(url: string, body: unknown, headers?: HeadersInit): Promise<T> {
+  const requestHeaders = new Headers(headers)
+  requestHeaders.set("Content-Type", "application/json")
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: requestHeaders,
     body: JSON.stringify(body),
   })
 
@@ -56,8 +58,10 @@ export interface DeleteNotificationPayload {
 }
 
 export const notificationApi = {
-  send(payload: SendNotificationPayload) {
-    return request<{ notificationId: string }>("/api/v1/send-notifications", payload)
+  send(payload: SendNotificationPayload, idempotencyKey: string) {
+    return request<{ notificationId: string; delivery: "queued" }>("/api/v1/send-notifications", payload, {
+      "Idempotency-Key": idempotencyKey,
+    })
   },
 
   get(payload: GetNotificationsPayload) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "../../../../../convex/_generated/api"
 import { Button } from "../../../../../components/ui/button"
@@ -51,6 +51,8 @@ export default function ProjectPage() {
   const [isUpdating, setIsUpdating] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [isSending, setIsSending] = useState(false)
+  const sendInProgress = useRef(false)
+  const sendIntents = useRef(new Map<string, { payload: string; key: string }>())
   // Per-member popover state so forms don't share dirty data
   const [notificationDataMap, setNotificationDataMap] = useState<
     Record<string, { content: string; buttonText: string; buttonUrl: string }>
@@ -113,34 +115,46 @@ export default function ProjectPage() {
     setNotificationDataMap((prev) => ({ ...prev, [memberId]: data }))
   }
 
-  const handleSend = async (developerUserId: string, memberId: string) => {
-    const raw = getNotificationData(memberId)
+  const handleSend = async (userIds: string[], draftId: string) => {
+    if (sendInProgress.current) return
+
+    const raw = getNotificationData(draftId)
     const result = sendNotificationSchema.safeParse(raw)
     if (!result.success) {
       toast.error(result.error.issues[0]?.message ?? "Invalid input", toastStyles.error)
       return
     }
     const { content, buttonText, buttonUrl } = result.data
+    const payload = {
+      userIds: [...userIds].sort(),
+      projectId,
+      content,
+      buttonText: buttonText || undefined,
+      buttonUrl: buttonUrl || undefined,
+    }
+    const payloadKey = JSON.stringify(payload)
+    let intent = sendIntents.current.get(draftId)
+    if (intent?.payload !== payloadKey) {
+      intent = { payload: payloadKey, key: crypto.randomUUID() }
+      sendIntents.current.set(draftId, intent)
+    }
+
+    sendInProgress.current = true
     setIsSending(true)
     try {
-      await notificationApi.send({
-        userIds: [developerUserId],
-        projectId,
-        content,
-        buttonText: buttonText || undefined,
-        buttonUrl: buttonUrl || undefined,
-      })
-      toast.success("Notification sent", toastStyles.success)
+      await notificationApi.send(payload, intent.key)
+      sendIntents.current.delete(draftId)
+      toast.success("Notification queued for delivery", toastStyles.success)
       setOpenPopover(null)
-      // Clear this member's data after successful send
       setNotificationDataMap((prev) => {
         const next = { ...prev }
-        delete next[memberId]
+        delete next[draftId]
         return next
       })
-    } catch {
-      toast.error("Failed to send notification", toastStyles.error)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to send notification", toastStyles.error)
     } finally {
+      sendInProgress.current = false
       setIsSending(false)
     }
   }
@@ -316,6 +330,7 @@ export default function ProjectPage() {
                           <label className="text-xs text-[#9A9A9A] block mb-1">Content</label>
                           <Input
                             value={notificationDataMap["__bulk"]?.content ?? ""}
+                            disabled={isSending}
                             onChange={(e) =>
                               setNotificationDataMap((prev) => ({
                                 ...prev,
@@ -330,6 +345,7 @@ export default function ProjectPage() {
                           <label className="text-xs text-[#9A9A9A] block mb-1">Button text (optional)</label>
                           <Input
                             value={notificationDataMap["__bulk"]?.buttonText ?? ""}
+                            disabled={isSending}
                             onChange={(e) =>
                               setNotificationDataMap((prev) => ({
                                 ...prev,
@@ -343,33 +359,7 @@ export default function ProjectPage() {
                         <div className="flex justify-end pt-1">
                           <Button
                             disabled={isSending}
-                            onClick={async () => {
-                              const data = notificationDataMap["__bulk"]
-                              if (!data?.content) {
-                                toast.error("Notification content is required", toastStyles.error)
-                                return
-                              }
-                              setIsSending(true)
-                              try {
-                                await notificationApi.send({
-                                  userIds: members.map((m) => m.developerUserId),
-                                  projectId,
-                                  content: data.content,
-                                  buttonText: data.buttonText || undefined,
-                                  buttonUrl: data.buttonUrl || undefined,
-                                })
-                                toast.success(`Notification sent to ${members.length} members`, toastStyles.success)
-                                setNotificationDataMap((prev) => {
-                                  const next = { ...prev }
-                                  delete next.__bulk
-                                  return next
-                                })
-                              } catch (err) {
-                                toast.error(err instanceof Error ? err.message : "Failed to send", toastStyles.error)
-                              } finally {
-                                setIsSending(false)
-                              }
-                            }}
+                            onClick={() => handleSend(members.map((member) => member.developerUserId), "__bulk")}
                             className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-9 text-sm transition-all"
                           >
                             {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send to All"}
@@ -426,6 +416,7 @@ export default function ProjectPage() {
                                   </label>
                                   <Input
                                     value={getNotificationData(member._id).content}
+                                    disabled={isSending}
                                     onChange={(e) => {
                                       const val = e.target.value.slice(0, 280)
                                       setNotificationDataFor(member._id, {
@@ -442,6 +433,7 @@ export default function ProjectPage() {
                                   <label className="text-xs text-[#9A9A9A] block mb-1">Button text (optional)</label>
                                   <Input
                                     value={getNotificationData(member._id).buttonText}
+                                    disabled={isSending}
                                     onChange={(e) =>
                                       setNotificationDataFor(member._id, {
                                         ...getNotificationData(member._id),
@@ -456,6 +448,7 @@ export default function ProjectPage() {
                                   <label className="text-xs text-[#9A9A9A] block mb-1">Button URL (optional)</label>
                                   <Input
                                     value={getNotificationData(member._id).buttonUrl}
+                                    disabled={isSending}
                                     onChange={(e) =>
                                       setNotificationDataFor(member._id, {
                                         ...getNotificationData(member._id),
@@ -469,7 +462,7 @@ export default function ProjectPage() {
                                 <div className="flex justify-end pt-1">
                                   <Button
                                     disabled={isSending}
-                                    onClick={() => handleSend(member.developerUserId, member._id)}
+                                    onClick={() => handleSend([member.developerUserId], member._id)}
                                     className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-9 text-sm transition-all"
                                   >
                                     {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send Notification"}
