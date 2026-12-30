@@ -12,7 +12,8 @@ export default defineSchema({
   projects: defineTable({
     ownerId: v.id("owners"),
     name: v.string(),
-    APIKEY: v.string(),
+    // Accepted for existing rows until the retired key cleanup has finished.
+    APIKEY: v.optional(v.string()),
   }).index("by_owner", ["ownerId"]),
 
   notifications: defineTable({

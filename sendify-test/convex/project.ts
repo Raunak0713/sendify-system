@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { findOwner, getOwnedProject, requireOwnedProject, requireSubject } from "./projectAuthority";
 
 function projectSummary(project: Doc<"projects">) {
@@ -31,7 +31,6 @@ export const createProject = mutation({
     const projectId = await ctx.db.insert("projects", {
       ownerId: owner._id,
       name,
-      APIKEY: crypto.randomUUID(),
     });
     return { projectId };
   },
@@ -67,5 +66,22 @@ export const deleteProject = mutation({
   handler: async (ctx, { id }) => {
     await requireOwnedProject(ctx, id);
     await ctx.db.delete(id);
+  },
+});
+
+
+// Run against isolated demo deployments after the new project functions are deployed.
+export const removeRetiredProjectKeys = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const result = await ctx.db.query("projects").paginate({ cursor, numItems: 100 });
+    let removed = 0;
+    for (const project of result.page) {
+      if (project.APIKEY !== undefined) {
+        await ctx.db.patch(project._id, { APIKEY: undefined });
+        removed += 1;
+      }
+    }
+    return { removed, cursor: result.isDone ? null : result.continueCursor };
   },
 });
