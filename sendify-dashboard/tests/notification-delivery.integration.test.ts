@@ -3,10 +3,14 @@
 
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { once } from "node:events"
+import type { AddressInfo } from "node:net"
 import { fetchAction } from "convex/nextjs"
 import { convexTest } from "convex-test"
 import { NextRequest } from "next/server"
+import { io as connect } from "socket.io-client"
 import { afterEach, expect, it, vi } from "vitest"
+import { createRelay } from "../../sendify-socket/src/relay"
 import { POST as readHistory } from "../app/api/v1/get-notifications/route"
 import { POST as send } from "../app/api/v1/send-notifications/route"
 import { api, internal } from "../convex/_generated/api"
@@ -240,3 +244,87 @@ it("recovers an abandoned worker claim after the lease expires", async () => {
   expect(recovered.dispatches[0]?.nextAttemptAt).toBeUndefined()
   expect(recovered.quota).toMatchObject({ notificationSent: 100, remainingCredits: 4 })
 })
+
+it("publishes the original accepted notification after the real relay restarts", async () => {
+  const realFetch = globalThis.fetch
+  const { backend, relay, request, projectId, historyIds, outboxState } = await setup()
+  relay.mockImplementation(realFetch)
+
+  function startRelay(port: number) {
+    const instance = createRelay({
+      publisherToken,
+      frontendOrigin: "*",
+      authorizePublication: (publication) =>
+        backend.action(api.outbox.authorizePublication, { publisherToken, publication }),
+      resolveRecipient: (recipientSessionToken) =>
+        backend.action(api.notification.resolveRelayRecipientSession, { recipientSessionToken }),
+    })
+    instance.server.listen(port, "127.0.0.1")
+    return instance
+  }
+
+  const originalRelay = startRelay(0)
+  await once(originalRelay.server, "listening")
+  const { port } = originalRelay.server.address() as AddressInfo
+  const address = `http://127.0.0.1:${port}`
+  vi.stubEnv("SOCKET_SERVER_URL", address)
+  await originalRelay.io.close()
+
+  const intent = "relay-restart-fixture"
+  const response = await request(intent)
+  expect(response.status).toBe(200)
+  const accepted = await response.json()
+  expect(accepted).toMatchObject({ success: true, projectId, delivery: "queued" })
+  expect(await historyIds()).toEqual([accepted.notificationId])
+
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  expect(relay).toHaveBeenCalledTimes(1)
+  await expect(relay.mock.results[0]?.value).rejects.toThrow()
+  const duringOutage = await outboxState()
+  const [pending] = duringOutage.dispatches
+  expect(pending).toMatchObject({ notificationId: accepted.notificationId, attempts: 1 })
+  expect(pending?.publishedAt).toBeUndefined()
+  assert(pending?.nextAttemptAt)
+  expect(duringOutage.notifications.map(({ _id }) => _id)).toEqual([accepted.notificationId])
+  expect(duringOutage.links).toHaveLength(1)
+  expect(duringOutage.quota).toMatchObject({ notificationSent: 100, remainingCredits: 4 })
+  expect(await historyIds()).toEqual([accepted.notificationId])
+
+  const restartedRelay = startRelay(port)
+  const socket = connect(address, {
+    autoConnect: false, reconnection: false, transports: ["websocket"],
+    auth: { recipientSession: recipientToken },
+  })
+  try {
+    await once(restartedRelay.server, "listening")
+    const connected = new Promise<void>((resolve, reject) => {
+      socket.once("connect", resolve)
+      socket.once("connect_error", reject)
+    })
+    const delivery = new Promise<unknown>((resolve) => socket.once("new-notification", resolve))
+    socket.connect()
+    await connected
+
+    const repeated = await request(intent)
+    expect(repeated.status).toBe(200)
+    expect(await repeated.json()).toMatchObject({ notificationId: accepted.notificationId, delivery: "queued" })
+    await vi.advanceTimersByTimeAsync(pending.nextAttemptAt - Date.now() + 1)
+    await backend.finishInProgressScheduledFunctions()
+    await expect(delivery).resolves.toEqual({ notificationId: accepted.notificationId, content: originalContent })
+    expect(relay).toHaveBeenCalledTimes(2)
+
+    const recovered = await outboxState()
+    expect(recovered.notifications).toEqual(duringOutage.notifications)
+    expect(recovered.links).toEqual(duringOutage.links)
+    expect(recovered.quota).toEqual(duringOutage.quota)
+    expect(recovered.dispatches).toEqual([
+      expect.objectContaining({ _id: pending._id, notificationId: accepted.notificationId, attempts: 2, publishedAt: expect.any(Number) }),
+    ])
+    expect(recovered.dispatches[0]?.nextAttemptAt).toBeUndefined()
+    expect(await historyIds()).toEqual([accepted.notificationId])
+  } finally {
+    socket.disconnect()
+    await restartedRelay.io.close()
+  }
+}, 15_000)
