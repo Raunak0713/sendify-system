@@ -4,7 +4,7 @@
 import { auth } from "@clerk/nextjs/server"
 import { fetchMutation, fetchQuery } from "convex/nextjs"
 import { convexTest } from "convex-test"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { POST as dismissNotification } from "../../sendify-test/app/api/v1/delete-notifications/route"
 import { POST as getHistory } from "../../sendify-test/app/api/v1/get-notifications/route"
 import { api } from "../../sendify-test/convex/_generated/api"
@@ -17,6 +17,10 @@ const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
 const aliceSubject = "demo-clerk-alice"
 const bobSubject = "demo-clerk-bob"
 const sessionToken = "demo-convex-session-token"
+const deployment = "https://convex.fixture.test"
+
+beforeEach(() => vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", deployment))
+afterEach(() => vi.unstubAllEnvs())
 
 async function setup() {
   const backend = convexTest(schema, modules)
@@ -113,7 +117,7 @@ it("derives the REST history recipient from the Clerk session and scopes every r
   expect(response.status).toBe(200)
   expect(response.headers.get("cache-control")).toBe("no-store")
   expect(getToken).toHaveBeenCalledWith({ template: "convex" })
-  expect(fetchQuery).toHaveBeenCalledWith(api.member.getNotifications, { projectId: ids.projectId }, { token: sessionToken })
+  expect(fetchQuery).toHaveBeenCalledWith(api.member.getNotifications, { projectId: ids.projectId }, { token: sessionToken, url: deployment })
   const payload = await response.json()
   expect(payload.notifications.map((notification: { _id: string }) => notification._id).sort()).toEqual(
     [ids.firstId, ids.anotherId].sort(),
@@ -154,7 +158,7 @@ it("dismisses one scoped association and retains unrelated, legacy, and cross-pr
   expect((await dismiss(ids.firstId)).status).toBe(200)
   expect(fetchMutation).toHaveBeenLastCalledWith(api.member.dismissNotification, {
     projectId: ids.projectId, notificationId: ids.firstId,
-  }, { token: sessionToken })
+  }, { token: sessionToken, url: deployment })
   expect(await alice.query(api.member.getNotifications, { projectId: ids.projectId })).toMatchObject([
     { _id: ids.anotherId },
   ])

@@ -1,7 +1,13 @@
+const clerkIssuer = process.env.CLERK_JWT_ISSUER_DOMAIN?.trim();
+
+if (!clerkIssuer) {
+  throw new Error("Set CLERK_JWT_ISSUER_DOMAIN on the demo Convex deployment.");
+}
+
 export default {
   providers: [
     {
-      domain: "https://complete-skink-48.clerk.accounts.dev/",
+      domain: clerkIssuer,
       applicationID: "convex",
     },
   ],

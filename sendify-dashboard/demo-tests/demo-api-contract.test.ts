@@ -3,7 +3,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { fetchMutation, fetchQuery } from "convex/nextjs";
 import { convexTest } from "convex-test";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST as dismiss } from "../../sendify-test/app/api/v1/delete-notifications/route";
 import { POST as history } from "../../sendify-test/app/api/v1/get-notifications/route";
 import { POST as send } from "../../sendify-test/app/api/v1/send-notifications/route";
@@ -36,7 +36,11 @@ async function checkResponse(response: Response, status: number) {
   return response.json();
 }
 
-afterEach(() => vi.resetAllMocks());
+beforeEach(() => vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://convex.fixture.test"));
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllEnvs();
+});
 
 it.each([
   { path: "send-notifications", handler: send },

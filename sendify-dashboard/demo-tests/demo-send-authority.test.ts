@@ -3,7 +3,7 @@
 import { convexTest } from "convex-test";
 import { jsonToConvex } from "convex/values";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as send } from "../../sendify-test/app/api/v1/send-notifications/route";
 import { api } from "../../sendify-test/convex/_generated/api";
 import schema from "../../sendify-test/convex/schema";
@@ -63,7 +63,11 @@ function request(body: unknown, contentType = "application/json") {
   });
 }
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://convex.fixture.test");
+});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("demo send authorization", () => {
   it("forwards a Clerk Convex session and records the owning sender through the REST handler", async () => {

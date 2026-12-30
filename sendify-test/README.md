@@ -2,16 +2,24 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-Use an isolated Convex deployment and Clerk instance with synthetic accounts and data. Set
-`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and `CLERK_SECRET_KEY` for those
-instances, configure the Clerk `convex` JWT template and its matching Convex auth issuer, and set
-`DEMO_FEED_PROJECT_ID` to the fixture project ID to enable the inbox at `/`. A demo recipient
-signs in with their own Clerk account. The Clerk user ID is the recipient identifier for
-project-scoped fixture sends.
+Set up a Convex deployment and a Clerk instance dedicated to this demo, with synthetic accounts and data.
+Use a separate pair for each environment that needs isolation, including hosted previews.
 
-A signed-in owner can send to the fixture project through `POST /api/v1/send-notifications`
-with a JSON body containing `projectId`, `userIds`, and `content`. Use the test Clerk accounts'
-user IDs in `userIds`.
+| Setting | Where to set it | What it controls |
+| --- | --- | --- |
+| `NEXT_PUBLIC_CONVEX_URL` | Demo Next.js app, before building | The Convex deployment used by both the same-origin REST handlers and the browser inbox subscription. |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` | Demo Next.js app | Sign-in and the authenticated server session. Both keys must belong to the same fixture Clerk instance. |
+| `CLERK_JWT_ISSUER_DOMAIN` | Demo Convex deployment | The fixture Clerk issuer. Use the frontend API URL from the Clerk `convex` JWT template. |
+| `DEMO_FEED_PROJECT_ID` | Demo Next.js app | The fixture project shown by the inbox at `/`. |
+
+The demo REST API is served by the Next.js app. Convex stores notifications and delivers updates to
+the browser over its own WebSocket connection at the configured Convex origin. Clerk supplies the
+session for both paths.
+
+Sign in as a fixture owner, complete onboarding, and create a project from the dashboard. Use the
+returned project ID for `DEMO_FEED_PROJECT_ID` and when sending a fixture notification. Use a
+fixture recipient's Clerk user ID in `userIds`; sign in as that recipient to view the notification.
+See the [demo API contract](demo-api.md) for request and response details.
 
 Run the development server:
 
