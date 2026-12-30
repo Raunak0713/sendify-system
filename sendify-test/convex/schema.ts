@@ -35,11 +35,13 @@ export default defineSchema({
     developerUserId: v.string(),
   })
     .index("byDeveloperUserId", ["developerUserId"])
-    .index("by_projectId", ["projectId"]),
+    .index("by_projectId", ["projectId"])
+    .index("by_project_and_recipient", ["projectId", "developerUserId"]),
 
   notificationMembers: defineTable({
     notificationId: v.id("notifications"),
     memberId: v.id("members"),
+    recipientSubject: v.optional(v.string()),
   })
     .index("by_notification", ["notificationId"])
     .index("by_member", ["memberId"])

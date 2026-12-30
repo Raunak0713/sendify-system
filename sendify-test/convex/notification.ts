@@ -48,11 +48,10 @@ export const createNotifications = mutation({
     for (const developerUserId of send.userIds) {
       const member = await ctx.db
         .query("members")
-        .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
-        .filter((q) => q.eq(q.field("developerUserId"), developerUserId))
+        .withIndex("by_project_and_recipient", (q) => q.eq("projectId", projectId).eq("developerUserId", developerUserId))
         .first();
       const memberId = member?._id ?? await ctx.db.insert("members", { projectId, developerUserId });
-      await ctx.db.insert("notificationMembers", { notificationId, memberId });
+      await ctx.db.insert("notificationMembers", { notificationId, memberId, recipientSubject: developerUserId });
     }
 
     return { notificationId };

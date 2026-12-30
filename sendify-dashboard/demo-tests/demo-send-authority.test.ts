@@ -118,3 +118,42 @@ describe("demo send authorization", () => {
     expect(state.quotas).toEqual([expect.objectContaining({ recipientsSent: 50 })]);
   });
 });
+
+it("links the same recipient subject to distinct project-scoped members and feeds", async () => {
+  const { t, alice, bob, alpha, beta } = await setup();
+  const { notificationId: alphaNotification } = await alice.mutation(api.notification.createNotifications, {
+    projectId: alpha,
+    userIds: [recipientSubject, recipientSubject],
+    content: "Alpha message",
+  });
+  const { notificationId: betaNotification } = await bob.mutation(api.notification.createNotifications, {
+    projectId: beta,
+    userIds: [recipientSubject],
+    content: "Beta message",
+  });
+  const { notificationId: anotherAlphaNotification } = await alice.mutation(api.notification.createNotifications, {
+    projectId: alpha,
+    userIds: [recipientSubject],
+    content: "Another alpha message",
+  });
+
+  await t.run(async ({ db }) => {
+    const members = await db.query("members").collect();
+    expect(members).toEqual(expect.arrayContaining([
+      expect.objectContaining({ projectId: alpha, developerUserId: recipientSubject }),
+      expect.objectContaining({ projectId: beta, developerUserId: recipientSubject }),
+    ]));
+    expect(members).toHaveLength(2);
+
+    const links = await db.query("notificationMembers").collect();
+    expect(links.map((link) => link.notificationId).sort()).toEqual(
+      [alphaNotification, betaNotification, anotherAlphaNotification].sort(),
+    );
+    for (const link of links) {
+      const member = await db.get(link.memberId);
+      const notification = await db.get(link.notificationId);
+      expect(member?.projectId).toBe(notification?.projectId);
+      expect(link.recipientSubject).toBe(member?.developerUserId);
+    }
+  });
+});
