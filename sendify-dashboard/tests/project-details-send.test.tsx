@@ -4,22 +4,31 @@ import { fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { auth } from "@clerk/nextjs/server"
 import { fetchAction } from "convex/nextjs"
-import { useQuery } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { getFunctionName } from "convex/server"
 import { convexTest } from "convex-test"
-import { useParams } from "next/navigation"
+import { ReadonlyURLSearchParams, useParams, useSearchParams } from "next/navigation"
 import { NextRequest } from "next/server"
 import { toast } from "sonner"
 import { afterEach, expect, it, vi } from "vitest"
 import ProjectPage from "../app/(main)/dashboard/projects/[projectId]/page"
+import ProjectsPage from "../app/(main)/dashboard/projects/page"
 import { POST as send } from "../app/api/v1/send-notifications/route"
 import { api } from "../convex/_generated/api"
+import type { Id } from "../convex/_generated/dataModel"
 import schema from "../convex/schema"
+
+const { push, replace } = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }))
 vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn() }))
 vi.mock("convex/react", () => ({ useQuery: vi.fn(), useMutation: vi.fn(), useAction: vi.fn() }))
-vi.mock("next/navigation", () => ({ useParams: vi.fn(), useRouter: () => ({ push: vi.fn() }) }))
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/navigation")>(),
+  useParams: vi.fn(),
+  useRouter: () => ({ push, replace }),
+  useSearchParams: vi.fn(() => new URLSearchParams()),
+}))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const modules = import.meta.glob("../convex/**/*.ts")
@@ -29,6 +38,103 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.resetAllMocks()
+})
+
+it("takes a new project directly to setup and confirms the test in its scoped inbox", async () => {
+  const backend = convexTest(schema, modules)
+  const subject = "project-setup-fixture-owner"
+  const owner = backend.withIdentity({ subject })
+  const ownerId = await owner.mutation(api.owner.createOwner, {
+    name: "Setup fixture", email: "setup@example.test", profileImg: "",
+  })
+  const projects = await owner.query(api.project.getAllProjects, {})
+  expect(projects).toEqual([])
+
+  vi.mocked(useMutation).mockImplementation((reference) =>
+    ((args) => owner.mutation(reference, args)) as ReturnType<typeof useMutation>,
+  )
+  vi.mocked(useQuery).mockReturnValue(projects)
+  const user = userEvent.setup()
+  const list = render(<ProjectsPage />)
+  await user.click(screen.getByRole("button", { name: "Create Your First Project" }))
+  await user.type(screen.getByPlaceholderText("My awesome app"), "Setup fixture project")
+  await user.click(screen.getByRole("button", { name: "Create Project" }))
+  await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+  const [created] = await owner.query(api.project.getAllProjects, {})
+  const projectId = created!._id
+  expect(push).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=setup`)
+  list.unmount()
+
+  let project = await owner.query(api.project.getProjectById, { projectId })
+  const developerUserId = `sendify-setup-test-${projectId}`
+  const previewArgs = { projectId, developerUserId }
+  let preview = await owner.query(api.notification.getPlaygroundNotifications, previewArgs)
+  vi.mocked(useParams).mockReturnValue({ projectId })
+  const setupUrl = new URL(push.mock.lastCall![0], "https://dashboard.example.test")
+  vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams(setupUrl.search))
+  vi.mocked(useQuery).mockImplementation((reference, args = {}) => {
+    if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) return project
+    expect(getFunctionName(reference)).toBe(getFunctionName(api.notification.getPlaygroundNotifications))
+    expect(args).toEqual(previewArgs)
+    return preview
+  })
+
+  vi.mocked(auth).mockResolvedValue({
+    userId: subject,
+    getToken: async () => "fixture-clerk-token",
+  } as Awaited<ReturnType<typeof auth>>)
+  vi.mocked(fetchAction).mockImplementation((reference, args = {}, options?: { token?: string }) =>
+    (options?.token === "fixture-clerk-token" ? owner : backend).action(reference, args),
+  )
+  vi.stubEnv("SOCKET_SERVER_URL", relayUrl)
+  vi.stubEnv("SOCKET_PUBLISHER_TOKEN", "fixture-project-setup-publisher")
+  let acceptedId: Id<"notifications"> | undefined
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url === `${relayUrl}/send-notification`) return new Response(null, { status: 204 })
+    expect(url).toBe("/api/v1/send-notifications")
+    const request = new NextRequest("https://dashboard.example.test/api/v1/send-notifications", {
+      ...init, signal: init.signal ?? undefined,
+    })
+    expect(await request.clone().json()).toMatchObject({ projectId, userIds: [developerUserId] })
+    expect(request.headers.get("Idempotency-Key")).toEqual(expect.any(String))
+    const response = await send(request)
+    const body = await response.clone().json()
+    expect(body).toMatchObject({ success: true, projectId, delivery: "queued" })
+    acceptedId = body.notificationId
+    return response
+  })
+
+  const details = render(<ProjectPage />)
+  expect(screen.getByRole("heading", { name: created!.name })).toBeVisible()
+  expect(screen.getByRole("tab", { name: "Setup" })).toHaveAttribute("aria-selected", "true")
+  expect(screen.getByRole("button", { name: "Create send key" })).toBeVisible()
+  expect(screen.getByText("No test notifications yet.")).toBeVisible()
+  await user.click(screen.getByRole("button", { name: "Send test notification" }))
+  expect(await screen.findByText("Test accepted. Waiting for it to appear in the preview…")).toBeVisible()
+
+  const content = "Your Sendify test notification arrived."
+  preview = await owner.query(api.notification.getPlaygroundNotifications, previewArgs)
+  expect(preview).toEqual([{ _id: acceptedId, content }])
+  await expect(owner.query(api.notification.getPlaygroundNotifications, {
+    projectId, developerUserId: "unrelated-recipient",
+  })).resolves.toEqual([])
+  details.rerender(<ProjectPage />)
+  expect(screen.getByRole("status")).toHaveTextContent("Test notification appeared in the preview.")
+  expect(screen.getByRole("listitem")).toHaveTextContent(content)
+  expect(await backend.run(({ db }) => db.get(ownerId))).toMatchObject({ notificationSent: 1 })
+  const realMember = `${developerUserId}-other`
+  await backend.run(({ db }) => db.insert("members", { projectId, developerUserId: realMember }))
+  project = await owner.query(api.project.getProjectById, { projectId })
+  expect(project?.members.map((member) => member.developerUserId)).toEqual([realMember])
+
+  details.unmount()
+  render(<ProjectPage />)
+  expect(screen.getByRole("heading", { name: created!.name })).toBeVisible()
+  expect(screen.getByRole("tab", { name: "Setup" })).toHaveAttribute("aria-selected", "true")
+  expect(screen.getByRole("listitem")).toHaveTextContent(content)
+  await user.click(screen.getByRole("tab", { name: "General" }))
+  expect(replace).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=general`, { scroll: false })
+  await backend.finishInProgressScheduledFunctions()
 })
 
 it.each([
@@ -130,5 +236,8 @@ it.each([
 
   if (kind === "bulk") await user.keyboard("{Escape}")
   await user.click(screen.getByRole("tab", { name: "History" }))
+  expect(replace).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=history`, { scroll: false })
+  vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams("tab=history"))
+  rerender(<ProjectPage />)
   expect(screen.getAllByText(content)).toHaveLength(1)
 }, 15_000)

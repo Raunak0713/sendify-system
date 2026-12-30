@@ -7,6 +7,8 @@ import { getRecipientSession } from "./recipientSession"
 import { getOwnedProject } from "./ownerIdentity"
 import { getScopedRecipientNotifications, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
 import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../lib/validations"
+import { getNotificationBalance } from "../lib/notification-balance"
+import { NOTIFICATIONS_PER_CREDIT } from "../lib/constants"
 
 import { notificationFields } from "./notificationFields"
 
@@ -179,13 +181,10 @@ export const createNotifications = internalMutation({
       }
     }
 
-    // Total allowed = free credits (100 per credit) + direct purchases
-    const TotalAllowedNotifications = owner.totalCredits * 100 + (owner.totalPurchasedNotifications ?? 0)
-    const sentNotifications = owner.notificationSent || 0
-    const remainingNotifications = TotalAllowedNotifications - sentNotifications
+    const { charged, remaining } = getNotificationBalance(owner)
     const notificationsToSend = args.members.length
 
-    if (notificationsToSend > remainingNotifications) {
+    if (notificationsToSend > remaining) {
       return { error: "SEND_LIMIT" }
     }
 
@@ -226,8 +225,8 @@ export const createNotifications = internalMutation({
       })
     }
 
-    const totalSent = sentNotifications + notificationsToSend
-    const creditsUsed = Math.floor(totalSent / 100)
+    const totalSent = charged + notificationsToSend
+    const creditsUsed = Math.floor(totalSent / NOTIFICATIONS_PER_CREDIT)
     const newRemainingCredits = owner.totalCredits - creditsUsed
 
     await ctx.db.patch(owner._id, {

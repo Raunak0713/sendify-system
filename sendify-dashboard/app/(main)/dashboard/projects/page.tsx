@@ -2,10 +2,11 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
 import { Button } from "../../../../components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../../components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "../../../../components/ui/dialog"
 import { Input } from "../../../../components/ui/input"
 import { Plus, Folder, Sparkles, Loader2, ArrowRight } from "lucide-react"
 import { Skeleton } from "../../../../components/ui/skeleton"
@@ -14,6 +15,7 @@ import { toastStyles } from "../../../../lib/toast"
 import { createProjectSchema } from "../../../../lib/validations"
 
 export default function ProjectsPage() {
+  const router = useRouter()
   const projects = useQuery(api.project.getAllProjects, {})
   const createProject = useMutation(api.project.createProject)
 
@@ -29,10 +31,11 @@ export default function ProjectsPage() {
     }
     setIsCreating(true)
     try {
-      await createProject({ name: result.data.name })
+      const { projectId } = await createProject({ name: result.data.name })
       setProjectName("")
       setOpen(false)
       toast.success("Project created successfully", toastStyles.success)
+      router.push(`/dashboard/projects/${projectId}?tab=setup`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create project", toastStyles.error)
     } finally {
@@ -122,7 +125,7 @@ export default function ProjectsPage() {
               </div>
               <DialogTitle className="text-xl font-bold text-white">Create a New Project</DialogTitle>
             </div>
-            <p className="text-sm text-[#9A9A9A]">Give your project a name to get started</p>
+            <DialogDescription className="text-sm text-[#9A9A9A]">Give your project a name to get started</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-2">

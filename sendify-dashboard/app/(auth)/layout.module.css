@@ -1,0 +1,18 @@
+.authForm {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+}
+
+.authForm :global(.cl-rootBox),
+.authForm :global(.cl-cardBox) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 380px) {
+  .authForm :global(.cl-card),
+  .authForm :global(.cl-footerAction) {
+    padding-inline: 1rem;
+  }
+}

@@ -7,6 +7,7 @@ import { Bell, Sparkles, Info } from "lucide-react"
 import { Skeleton } from "../../../../components/ui/skeleton"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../../components/ui/dialog"
 import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
+import { getNotificationBalance } from "../../../../lib/notification-balance"
 
 type PaymentCallback = {
   razorpay_order_id: string
@@ -209,10 +210,7 @@ export default function BillingPage() {
     )
   }
 
-  const totalAvailable = (owner?.totalCredits ?? 5) * 100 + (owner?.totalPurchasedNotifications ?? 0)
-  const sent = owner?.notificationSent ?? 0
-  const remaining = Math.max(totalAvailable - sent, 0)
-  const usagePct = totalAvailable > 0 ? Math.min((sent / totalAvailable) * 100, 100) : 0
+  const { allocation, charged, remaining, usagePercent } = getNotificationBalance(owner)
   const lowNotifs = remaining <= 100
 
   return (
@@ -252,23 +250,21 @@ export default function BillingPage() {
             <span className="text-sm font-medium text-white/70">Usage</span>
           </div>
           <span className="text-xs text-[#9A9A9A]">
-            <span className="text-white font-medium">{sent.toLocaleString("en-IN")}</span>
-            {" / "}
-            {totalAvailable.toLocaleString("en-IN")} notifications
+            <span className="text-white font-medium">{charged.toLocaleString("en-IN")} charged</span>
+            {" of "}
+            {allocation.toLocaleString("en-IN")} allocated
           </span>
         </div>
         <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full transition-all duration-700"
-            style={{ width: `${usagePct}%` }}
+            style={{ width: `${usagePercent}%` }}
           />
         </div>
-        {lowNotifs && (
-          <p className="text-xs text-red-400/80 mt-2 flex items-center gap-1.5">
-            <Info size={12} />
-            {remaining === 0 ? "No notifications remaining." : `${remaining.toLocaleString("en-IN")} notifications left.`}
-          </p>
-        )}
+        <p className={`text-xs mt-2 flex items-center gap-1.5 ${lowNotifs ? "text-red-400/80" : "text-[#9A9A9A]"}`}>
+          {lowNotifs && <Info size={12} aria-hidden="true" />}
+          {remaining.toLocaleString("en-IN")} notifications remaining
+        </p>
       </div>
 
       {/* ─── Notification packs ──────────────────────── */}

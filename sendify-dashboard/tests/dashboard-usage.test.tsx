@@ -1,0 +1,93 @@
+/// <reference types="vite/client" />
+
+import { render, screen } from "@testing-library/react"
+import { convexTest } from "convex-test"
+import { useQuery } from "convex/react"
+import { getFunctionName } from "convex/server"
+import { afterEach, expect, it, vi } from "vitest"
+import DashboardPage from "../app/(main)/dashboard/page"
+import BillingPage from "../app/(main)/dashboard/billing/page"
+import { api } from "../convex/_generated/api"
+import schema from "../convex/schema"
+
+vi.mock("@clerk/nextjs", () => ({ useAuth: () => ({ isLoaded: true }) }))
+vi.mock("convex/react", () => ({ useQuery: vi.fn() }))
+vi.mock("next/link", () => ({ default: (props: React.ComponentProps<"a">) => <a {...props} /> }))
+
+const modules = import.meta.glob("../convex/**/*.ts")
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.resetAllMocks()
+})
+
+it("shows the same allocation, charges, and remaining quota through fulfillment", async () => {
+  const backend = convexTest(schema, modules)
+  const owner = backend.withIdentity({ subject: "usage-fixture-owner" })
+  const ownerId = await owner.mutation(api.owner.createOwner, {
+    name: "Usage fixture", email: "usage@example.test", profileImg: "",
+  })
+  const { projectId } = await owner.mutation(api.project.createProject, { name: "Usage project" })
+  const projects = await owner.query(api.project.getAllProjects, {})
+  let balance = await owner.query(api.owner.checkExisting, {})
+  vi.mocked(useQuery).mockImplementation((reference, _args = {}) =>
+    getFunctionName(reference) === getFunctionName(api.owner.checkExisting) ? balance : projects,
+  )
+
+  function Pages() {
+    return <><DashboardPage /><BillingPage /></>
+  }
+  const { rerender } = render(<Pages />)
+
+  async function refresh() {
+    balance = await owner.query(api.owner.checkExisting, {})
+    rerender(<Pages />)
+  }
+
+  function expectUsage(allocation: string, charged: string, remaining: string, percent: string) {
+    expect(screen.getByText("Total Notification Allocation").nextElementSibling?.textContent).toBe(allocation)
+    expect(screen.getByText("Notifications Charged").nextElementSibling?.textContent).toBe(charged)
+    expect(screen.getByText("Notifications Remaining").nextElementSibling?.textContent).toBe(remaining)
+    expect(screen.getByText(`${percent}% used`)).toBeVisible()
+    expect(screen.getByText(`${charged} charged`).parentElement).toHaveTextContent(`of ${allocation} allocated`)
+    expect(screen.getByText(`${remaining} notifications remaining`)).toBeVisible()
+  }
+
+  await backend.run(({ db }) => db.patch(ownerId, {
+    totalCredits: 5, totalPurchasedNotifications: 4_500, notificationSent: 1_250,
+  }))
+  await refresh()
+  expectUsage("5,000", "1,250", "3,750", "25")
+
+  const send = { projectId, userIds: ["fixture-recipient", "second-fixture-recipient"], content: "Usage fixture test" }
+  await backend.run(({ db }) => db.patch(ownerId, {
+    totalCredits: 0, totalPurchasedNotifications: 0, notificationSent: 0,
+  }))
+  await refresh()
+  expectUsage("0", "0", "0", "0")
+  await expect(owner.action(api.notification.sendNotifications, send)).resolves.toEqual({ error: "SEND_LIMIT" })
+
+  await backend.run(({ db }) => db.patch(ownerId, {
+    totalCredits: 5, totalPurchasedNotifications: 4_500, notificationSent: 4_999,
+  }))
+  await refresh()
+  expectUsage("5,000", "4,999", "1", "99")
+  await expect(owner.action(api.notification.sendNotifications, send)).resolves.toEqual({ error: "SEND_LIMIT" })
+  await expect(owner.query(api.notification.getNotificationsByProject, { projectId })).resolves.toEqual([])
+
+  const fulfillmentToken = "usage-fixture-fulfillment-token"
+  const receipt = "usage-fixture-receipt"
+  const providerOrderId = "order_usageFixture"
+  vi.stubEnv("BILLING_FULFILLMENT_TOKEN", fulfillmentToken)
+  const order = await owner.mutation(api.billing.reserveOrder, {
+    fulfillmentToken, receipt, idempotencyKey: crypto.randomUUID(), quote: { packId: "pack-1000" },
+  })
+  if (order.status !== "reserved") throw new Error("Could not reserve the usage fixture order")
+  const { id, amount, currency } = order
+  await owner.mutation(api.billing.attachProviderOrder, { fulfillmentToken, id, providerOrderId, amount, currency, receipt })
+  await expect(backend.action(api.billing.applyProviderSignal, {
+    fulfillmentToken, providerOrderId, providerPaymentId: "pay_usageFixture", amount, currency, status: "captured",
+  })).resolves.toMatchObject({ outcome: "credited", creditedNotifications: 1_000 })
+  await refresh()
+  expectUsage("6,000", "4,999", "1,001", "83")
+})

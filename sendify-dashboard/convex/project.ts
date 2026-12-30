@@ -4,6 +4,7 @@ import { getAuthenticatedOwner, getOwnedProject } from "./ownerIdentity"
 import { internal } from "./_generated/api"
 import type { Doc } from "./_generated/dataModel"
 import { hashProjectSendKey, newProjectSendKey } from "./projectSendKey"
+import { getProjectSetupRecipient } from "../lib/project-setup-recipient"
 
 const projectFields = v.object({
   _id: v.id("projects"),
@@ -74,6 +75,7 @@ export const getProjectById = query({
     const members = await ctx.db
       .query("members")
       .withIndex("by_projectId", (q) => q.eq("projectId", args.projectId))
+      .filter((q) => q.neq(q.field("developerUserId"), getProjectSetupRecipient(project._id)))
       .collect()
 
     return {

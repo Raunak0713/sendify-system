@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { Suspense, useState, useEffect, useRef } from "react"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "../../../../../convex/_generated/api"
 import { Button } from "../../../../../components/ui/button"
@@ -25,18 +25,30 @@ import {
 } from "lucide-react"
 import { Skeleton } from "../../../../../components/ui/skeleton"
 import { toast } from "sonner"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Id } from "../../../../../convex/_generated/dataModel"
 import { toastStyles } from "../../../../../lib/toast"
 import { sendNotificationSchema, updateProjectNameSchema } from "../../../../../lib/validations"
 import { ProjectSendKey } from "../../../../../components/ProjectSendKey"
+import { ProjectSetup } from "../../../../../components/ProjectSetup"
 import { NotificationHistory } from "../../../../../components/NotificationHistory"
 import { notificationApi } from "../../../../../services/notification-service"
 
 export default function ProjectPage() {
+  return (
+    <Suspense fallback={<div className="p-6 lg:p-8"><Skeleton className="h-9 w-48 bg-white/5" /></div>}>
+      <ProjectDetails />
+    </Suspense>
+  )
+}
+
+function ProjectDetails() {
   const params = useParams()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const projectId = params.projectId as Id<"projects">
+  const tab = searchParams.get("tab")
+  const activeTab = tab === "setup" || tab === "general" || tab === "history" ? tab : "members"
   const projectData = useQuery(api.project.getProjectById, { projectId })
   const updateProjectName = useMutation(api.project.changeProjectName)
   const deleteProject = useMutation(api.project.deleteProject)
@@ -278,8 +290,23 @@ export default function ProjectPage() {
         </div>
 
         {/* Tabs */}
-        <Tabs defaultValue="members" className="animate-fade-in-up delay-200">
-          <TabsList className="bg-white/5 p-1 rounded-xl border border-white/5">
+        <Tabs
+          value={activeTab}
+          onValueChange={(nextTab) => {
+            const nextParams = new URLSearchParams(searchParams.toString())
+            nextParams.set("tab", nextTab)
+            router.replace(`/dashboard/projects/${projectId}?${nextParams}`, { scroll: false })
+          }}
+          className="animate-fade-in-up delay-200"
+        >
+          <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/5 p-1 rounded-xl border border-white/5">
+            <TabsTrigger
+              value="setup"
+              className="flex items-center gap-2 data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#FF4D00]/20 data-[state=active]:to-[#FFC700]/20 data-[state=active]:text-white rounded-lg px-4 py-2 text-sm"
+            >
+              <Rocket size={15} />
+              Setup
+            </TabsTrigger>
             <TabsTrigger
               value="members"
               className="flex items-center gap-2 data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#FF4D00]/20 data-[state=active]:to-[#FFC700]/20 data-[state=active]:text-white rounded-lg px-4 py-2 text-sm"
@@ -302,6 +329,10 @@ export default function ProjectPage() {
               History
             </TabsTrigger>
           </TabsList>
+
+          <TabsContent value="setup">
+            <ProjectSetup key={projectId} projectId={projectId} />
+          </TabsContent>
 
           {/* Members tab */}
           <TabsContent value="members">

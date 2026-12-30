@@ -6,6 +6,7 @@ import { useAuth } from "@clerk/nextjs"
 import Link from "next/link"
 import { Folder, Bell, CreditCard, TrendingUp, ArrowRight } from "lucide-react"
 import { Skeleton } from "../../../components/ui/skeleton"
+import { getNotificationBalance } from "../../../lib/notification-balance"
 
 export default function DashboardPage() {
   const { isLoaded } = useAuth()
@@ -52,33 +53,32 @@ export default function DashboardPage() {
     )
   }
 
-  const totalAvailable = (owner?.totalCredits ?? 5) * 100 + (owner?.totalPurchasedNotifications ?? 0)
-  const sentNotifications = owner?.notificationSent ?? 0
-  const remaining = Math.max(totalAvailable - sentNotifications, 0)
+  const { allocation, charged, remaining, usagePercent } = getNotificationBalance(owner)
+  const projectCount = projects?.length ?? 0
+  const projectLimit = owner?.maxProjects ?? 3
 
   const stats = [
     {
       label: "Total Projects",
-      value: projects?.length ?? 0,
-      max: owner?.maxProjects ?? 3,
+      value: projectCount,
+      progress: Math.min((projectCount / Math.max(projectLimit, 1)) * 100, 100),
       icon: Folder,
     },
     {
-      label: "Notifications Available",
-      value: totalAvailable,
-      max: totalAvailable,
+      label: "Notifications Remaining",
+      value: remaining,
       icon: CreditCard,
     },
     {
-      label: "Notifications Sent",
-      value: sentNotifications.toLocaleString(),
-      max: totalAvailable,
+      label: "Notifications Charged",
+      value: charged,
+      detail: `${Math.floor(usagePercent)}% used`,
+      progress: usagePercent,
       icon: Bell,
     },
     {
-      label: "Usage Rate",
-      value: sentNotifications,
-      max: totalAvailable,
+      label: "Total Notification Allocation",
+      value: allocation,
       icon: TrendingUp,
     },
   ]
@@ -97,22 +97,21 @@ export default function DashboardPage() {
           <div
             key={stat.label}
             className="relative bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] transition-all"
-            style={{ animation: `fade-in-up 0.5s ease-out ${i * 0.1}s forwards`, opacity: 0 }}
+            style={{ animation: `fade-in-up 0.5s ease-out ${i * 0.1}s both` }}
           >
             <div className="w-10 h-10 rounded-xl bg-white/[0.05] flex items-center justify-center mb-4">
               <stat.icon className="w-5 h-5 text-[#9A9A9A]" />
             </div>
             <p className="text-sm text-[#9A9A9A] font-medium">{stat.label}</p>
             <p className="text-2xl font-bold text-white mt-1">
-              {stat.label === "Usage Rate"
-                ? `${Math.min(Math.round(((stat.value as number) / Math.max(stat.max as number, 1)) * 100), 100)}%`
-                : (stat.value as number).toLocaleString("en-IN")}
+              {stat.value.toLocaleString("en-IN")}
             </p>
-            {stat.label !== "Notifications Available" && (
-              <div className="mt-3 h-1.5 bg-white/5 rounded-full overflow-hidden">
+            {stat.detail && <p className="mt-1 text-sm text-[#9A9A9A]">{stat.detail}</p>}
+            {stat.progress !== undefined && (
+              <div className="mt-3 h-1.5 bg-white/5 rounded-full overflow-hidden" aria-hidden="true">
                 <div
                   className="h-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full transition-all duration-1000"
-                  style={{ width: `${Math.min(((stat.value as number) / Math.max(stat.max as number, 1)) * 100, 100)}%` }}
+                  style={{ width: `${stat.progress}%` }}
                 />
               </div>
             )}
