@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useQuery } from "convex/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import BillingPage from "../app/(main)/dashboard/billing/page"
+import { calculateNotifications, NOTIFICATION_PACKS } from "../lib/constants"
 
 vi.mock("convex/react", () => ({ useQuery: vi.fn() }))
 
@@ -37,13 +38,16 @@ beforeEach(() => {
   })
   orderRequest.mockImplementation(async (init) => {
     const { quote } = JSON.parse(String(init.body))
+    const pack = NOTIFICATION_PACKS.find((candidate) => candidate.id === quote.packId)
+    const amount: number = pack?.amountPaise ?? quote.amountPaise
+    if (!Number.isSafeInteger(amount)) throw new Error("Invalid fixture quote")
     return Response.json({
       success: true,
       orderId,
       keyId: "rzp_test_fixture",
-      amount: quote.amountPaise ?? 9900,
+      amount,
       currency: "INR",
-      notifications: 1000,
+      notifications: pack?.notifications ?? calculateNotifications(amount / 100),
     })
   })
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
@@ -112,6 +116,56 @@ it("uses only the currently valid custom amount and hides the stale quote", asyn
     quote: { amountPaise: 75000 },
   })
   expect(providerOptions).toMatchObject({ order_id: orderId, amount: 75000, currency: "INR" })
+})
+
+it.each([
+  ["pack-1000", "₹99", "1,000", "₹0.10/notification", 9900],
+  ["pack-3000", "₹249", "3,000", "₹0.08/notification", 24900],
+  ["pack-7000", "₹499", "7,000", "₹0.07/notification", 49900],
+  ["pack-16000", "₹999", "16,000", "₹0.06/notification", 99900],
+])("shows the %s quote and uses the same amount at checkout", async (packId, amount, count, rate, amountPaise) => {
+  const user = userEvent.setup()
+  render(<BillingPage />)
+  const trigger = screen.getByRole("button", { name: new RegExp(`^.*${amount} ${count}`) })
+  expect(within(trigger).getByText(rate)).toBeVisible()
+  await user.click(trigger)
+
+  const review = screen.getByRole("dialog", { name: "Confirm Purchase" })
+  expect(within(review).getByText(amount)).toBeVisible()
+  expect(within(review).getByText(count)).toBeVisible()
+  expect(within(review).getByText(rate)).toBeVisible()
+  await user.keyboard("{Escape}")
+  await waitFor(() => expect(trigger).toHaveFocus())
+  expect(orderRequest).not.toHaveBeenCalled()
+
+  await user.keyboard("{Enter}")
+  await user.click(screen.getByRole("button", { name: "Pay Now" }))
+  expect(JSON.parse(String(orderRequest.mock.calls[0]?.[0].body))).toMatchObject({ quote: { packId } })
+  expect(providerOptions).toMatchObject({
+    amount: amountPaise, currency: "INR", description: `${count} notifications`,
+  })
+})
+
+it("keeps checkout controls disabled while a provider order is opening", async () => {
+  const user = userEvent.setup()
+  let resolveOrder: (response: Response) => void = () => {}
+  orderRequest.mockImplementationOnce(() => new Promise((resolve) => { resolveOrder = resolve }))
+  render(<BillingPage />)
+  const buy = screen.getByRole("button", { name: /Buy ₹500 worth/ })
+  await user.click(buy)
+  await user.click(screen.getByRole("button", { name: "Pay Now" }))
+
+  expect(screen.getByRole("status")).toHaveTextContent("Opening Razorpay")
+  expect(buy).toBeDisabled()
+  expect(providerOpen).not.toHaveBeenCalled()
+  await user.click(buy)
+  expect(orderRequest).toHaveBeenCalledOnce()
+
+  await act(async () => resolveOrder(Response.json({
+    success: true, orderId, keyId: "rzp_test_fixture", amount: 50000, currency: "INR", notifications: 7018,
+  })))
+  expect(screen.getByRole("status")).toHaveTextContent("Checkout is open in Razorpay.")
+  expect(providerOpen).toHaveBeenCalledOnce()
 })
 
 it.each([
@@ -185,8 +239,9 @@ it.each(["cancelled", "failed"])("restores checkout controls when the provider c
   expect(verifyRequest).not.toHaveBeenCalled()
   const buy = screen.getByRole("button", { name: /Buy ₹500 worth/ })
   expect(buy).toBeEnabled()
+  expect(buy).toHaveFocus()
 
-  await user.click(buy)
+  await user.keyboard("{Enter}")
   await user.click(screen.getByRole("button", { name: "Pay Now" }))
   expect(orderRequest).toHaveBeenCalledTimes(2)
   expect(orderRequest.mock.calls[1]?.[0].body).toBe(orderRequest.mock.calls[0]?.[0].body)

@@ -63,6 +63,7 @@ export default function BillingPage() {
   const [checkout, setCheckout] = useState<CheckoutStatus>({ phase: "idle" })
   const checkoutIntent = useRef<{ selection: string; id: string } | null>(null)
   const latestLaunch = useRef(0)
+  const purchaseTrigger = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     if (window.Razorpay) return
@@ -87,6 +88,18 @@ export default function BillingPage() {
   const unresolvedPayment = checkout.phase === "pending" || checkout.phase === "unconfirmed" ? checkout : null
   const checkoutBusy = checkout.phase === "launching" || checkout.phase === "open" || checkout.phase === "verifying"
   const canStartCheckout = !checkoutBusy && !unresolvedPayment
+
+  useEffect(() => {
+    if (checkout.phase === "cancelled" || checkout.phase === "failed") {
+      purchaseTrigger.current?.focus()
+    }
+  }, [checkout.phase])
+
+  function reviewPurchase(trigger: HTMLButtonElement, pack: typeof selectedPack) {
+    purchaseTrigger.current = trigger
+    setSelectedPack(pack)
+    setPurchaseOpen(true)
+  }
 
   // Convert the current amount to a position on the logarithmic slider.
   const sliderValue = Math.round(Math.log((customAmount ?? MIN_AMOUNT) / MIN_AMOUNT) / Math.log(MAX_AMOUNT / MIN_AMOUNT) * 1000)
@@ -274,7 +287,7 @@ export default function BillingPage() {
           {NOTIFICATION_PACKS.map((pack) => (
             <button
               key={pack.notifications}
-              onClick={() => { setSelectedPack(pack); setPurchaseOpen(true) }}
+              onClick={(event) => reviewPurchase(event.currentTarget, pack)}
               disabled={!canStartCheckout}
               className="group relative disabled:opacity-50 text-left rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-5 hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70 transition-all duration-300"
             >
@@ -286,7 +299,7 @@ export default function BillingPage() {
               <p className="text-2xl font-bold text-white tracking-tight">{pack.label}</p>
               <p className="text-sm text-white/80 mt-1">{pack.notifications.toLocaleString("en-IN")}</p>
               <p className="text-xs text-[#9A9A9A]/60 mt-1.5">
-                ₹{pack.amountPaise / 100}/1K
+                ₹{(pack.amountPaise / 100 / pack.notifications).toFixed(2)}/notification
               </p>
             </button>
           ))}
@@ -355,7 +368,7 @@ export default function BillingPage() {
           </div>
 
           <button
-            onClick={() => { setSelectedPack(null); setPurchaseOpen(true) }}
+            onClick={(event) => reviewPurchase(event.currentTarget, null)}
             disabled={!canStartCheckout || customAmount === null}
             className="mt-5 w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-sm transition-all disabled:opacity-50"
           >
@@ -366,7 +379,13 @@ export default function BillingPage() {
 
       {/* ─── Purchase Dialog ────────────────────────── */}
       <Dialog open={purchaseOpen} onOpenChange={setPurchaseOpen}>
-        <DialogContent className="bg-[#1A1A1D] border border-white/[0.08] rounded-2xl shadow-2xl max-w-sm">
+        <DialogContent
+          className="bg-[#1A1A1D] border border-white/[0.08] rounded-2xl shadow-2xl max-w-sm"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            if (canStartCheckout) purchaseTrigger.current?.focus()
+          }}
+        >
           <DialogHeader>
             <div className="flex items-center gap-3 mb-1">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF4D00] to-[#FFC700] flex items-center justify-center">
