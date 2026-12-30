@@ -451,6 +451,72 @@ describe("NotificationFeed", () => {
     expect(screen.getByText("Current project")).toBeDefined()
   })
 
+  it("replaces private history when the recipient changes while a refresh is pending", async () => {
+    const nextToken = "B".repeat(43)
+    const getNextSession = async () => ({
+      recipientSession: nextToken,
+      expiresAt: Date.now() + 60_000,
+    })
+    let finishPreviousRefresh!: (response: Response) => void
+    const pendingRefresh = new Promise<Response>((resolve) => { finishPreviousRefresh = resolve })
+    let finishNextHistory!: (response: Response) => void
+    const pendingHistory = new Promise<Response>((resolve) => { finishNextHistory = resolve })
+    mockFetch
+      .mockResolvedValueOnce(Response.json({
+        success: true,
+        notifications: [{ _id: "first-row", content: "Previous recipient history" }],
+      }))
+      .mockReturnValueOnce(pendingRefresh)
+      .mockReturnValueOnce(pendingHistory)
+      .mockResolvedValueOnce(Response.json({ success: true }))
+
+    const view = render(<NotificationFeed userId="first-recipient" getRecipientSession={getRecipientSession} />)
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
+    expect(await screen.findByText("Previous recipient history")).toBeDefined()
+    expect(screen.getByRole("button", { name: "Notifications (1 unread)" })).toBeDefined()
+
+    const previousSocketListener = socketHandlers["new-notification"]
+    act(() => triggerSocket("connect"))
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2))
+    const previousRefresh = mockFetch.mock.calls[1][1]
+    expect(previousRefresh.headers.Authorization).toBe(`Bearer ${recipientToken}`)
+    expect(previousRefresh.signal.aborted).toBe(false)
+
+    view.rerender(<NotificationFeed userId="second-recipient" getRecipientSession={getNextSession} />)
+    expect(screen.queryByText("Previous recipient history")).toBeNull()
+    expect(screen.getByRole("button", { name: "Notifications" })).toBeDefined()
+    expect(previousRefresh.signal.aborted).toBe(true)
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3))
+    expect(mockFetch.mock.calls[2][1].headers.Authorization).toBe(`Bearer ${nextToken}`)
+
+    await act(async () => finishNextHistory(Response.json({
+      success: true,
+      notifications: [{ _id: "second-row", content: "Current recipient history" }],
+    })))
+    expect(screen.getByText("Current recipient history")).toBeDefined()
+
+    await act(async () => finishPreviousRefresh(Response.json({
+      success: true,
+      notifications: [{ _id: "late-row", content: "Previous recipient refresh" }],
+    })))
+    act(() => previousSocketListener({ notificationId: "old-live", content: "Previous recipient live event" }))
+    expect(screen.queryByText("Previous recipient refresh")).toBeNull()
+    expect(screen.queryByText("Previous recipient live event")).toBeNull()
+    expect(screen.getByRole("button", { name: "Notifications (1 unread)" })).toBeDefined()
+
+    act(() => triggerSocket("new-notification", { notificationId: "new-live", content: "Current recipient live event" }))
+    expect(screen.getByText("Current recipient live event")).toBeDefined()
+    expect(screen.getByRole("button", { name: "Notifications (2 unread)" })).toBeDefined()
+
+    fireEvent.click(screen.getAllByRole("button", { name: /delete notification/i })[0])
+    await waitFor(() => expect(screen.queryByText("Current recipient live event")).toBeNull())
+    expect(screen.getByText("Current recipient history")).toBeDefined()
+    expect(mockFetch).toHaveBeenNthCalledWith(4, expect.stringContaining("/delete-notifications"), expect.objectContaining({
+      headers: { Authorization: `Bearer ${nextToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ notificationId: "new-live" }),
+    }))
+  })
+
   it("keeps the row and shows feedback when dismissal fails", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
