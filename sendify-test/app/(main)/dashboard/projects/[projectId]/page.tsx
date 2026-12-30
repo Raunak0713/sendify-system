@@ -1,9 +1,9 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useParams, useRouter } from "next/navigation";
-import { Eye, EyeOff, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -12,17 +12,17 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Textarea } from "@/components/ui/textarea";
 import { useState } from "react";
 import { Id } from "@/convex/_generated/dataModel";
-import { fetchMutation } from "convex/nextjs";
 import { toast } from "sonner";
 
 const ProjectPage = () => {
-  const params = useParams();
-  const projectId = params.projectId as string;
-  const router = useRouter()
-  const { project, members } = useQuery(api.project.getProjectById, { projectId: projectId as Id<"projects"> }) || {};
-
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [projectName, setProjectName] = useState(project?.name);
+  const { projectId } = useParams<{ projectId: Id<"projects"> }>();
+  const router = useRouter();
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const details = useQuery(api.project.getProjectById, isAuthenticated ? { projectId } : "skip");
+  const deleteMember = useMutation(api.member.deleteMember);
+  const changeProjectName = useMutation(api.project.changeProjectName);
+  const deleteProject = useMutation(api.project.deleteProject);
+  const [projectName, setProjectName] = useState<string>();
 
   const [testNotification, setTestNotification] = useState({
     content: "",
@@ -30,50 +30,35 @@ const ProjectPage = () => {
     buttonUrl: "",
   });
 
-  const handleMemberDelete = async (id : Id<"members">) => {
-    await fetchMutation(api.member.deleteMember, { id : id })
-    toast.success("User Deleted Successfully")
-  }
+  const handleMemberDelete = async (id: Id<"members">) => {
+    await deleteMember({ id });
+    toast.success("User deleted successfully");
+  };
 
-  const handleProjectNameChange = async (id : Id<"projects">, name : string) => {
-    await fetchMutation(api.project.changeProjectName, {id : id, name : name})
-    toast.success("Project name changed successfully")
-  }
-  
-  const handleProjectDelete = async (id : Id<"projects">) => {
-    await fetchMutation(api.project.deleteProject, { id : id })
-    toast.success("Project deleted successfully")
-    router.push("/dashboard/projects")
-  }
+  const handleProjectNameChange = async (name: string) => {
+    await changeProjectName({ id: projectId, name });
+    toast.success("Project name changed successfully");
+  };
+
+  const handleProjectDelete = async () => {
+    await deleteProject({ id: projectId });
+    toast.success("Project deleted successfully");
+    router.push("/dashboard/projects");
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setTestNotification({ ...testNotification, [e.target.name]: e.target.value });
   };
 
-  if (!project) return <div className="text-zinc-400">Loading...</div>;
+  if (isLoading) return <p className="text-zinc-400">Loading project…</p>;
+  if (!isAuthenticated) return <p className="text-zinc-400">Sign in to view the project.</p>;
+  if (details === undefined) return <p className="text-zinc-400">Loading project…</p>;
+  if (!details) return <p className="text-zinc-400">Project unavailable.</p>;
+  const { project, members } = details;
 
   return (
     <div className="p-8 bg-gradient-to-br from-zinc-900 to-black min-h-screen text-white">
       <h1 className="text-3xl font-bold mb-6 text-white/90">{project.name}</h1>
-
-      {/* API Key Section */}
-      <div className="flex items-center gap-4 mb-8">
-        <label className="text-white/70">API KEY:</label>
-        <Input
-          type={showApiKey ? "text" : "password"}
-          value={project.APIKEY}
-          readOnly
-          className="w-80 bg-zinc-800 border border-zinc-700 text-white/90"
-        />
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={() => setShowApiKey(!showApiKey)}
-          className="text-zinc-400 hover:bg-transparent hover:text-zinc-300"
-        >
-          {showApiKey ? <EyeOff size={20} /> : <Eye size={20} />}
-        </Button>
-      </div>
 
       {/* Tabs Section */}
       <Tabs defaultValue="members" className="w-full">
@@ -99,7 +84,7 @@ const ProjectPage = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {members?.map((member, index) => (
+              {members.map((member, index) => (
                 <TableRow key={member._id} className="border-b border-zinc-800 hover:bg-transparent">
                   <TableCell className="text-white/70 px-4 py-3 text-left w-12">{index + 1}</TableCell>
                   <TableCell className="text-white/70 px-4 py-3 flex-1">{member.developerUserId}</TableCell>
@@ -164,17 +149,17 @@ const ProjectPage = () => {
               <label className="text-white/70 w-48">Change Project Name:</label>
               <Input
                 placeholder="Enter new name"
-                defaultValue={projectName}
+                value={projectName ?? project.name}
                 className="w-96 bg-zinc-800 border border-zinc-700 text-white/90"
                 onChange={(e) => setProjectName(e.target.value)}
               />
-              <Button className="bg-zinc-800 hover:bg-zinc-700 text-white/90" onClick={() => handleProjectNameChange(projectId as Id<"projects">, projectName!)}>Save</Button>
+              <Button className="bg-zinc-800 hover:bg-zinc-700 text-white/90" disabled={!projectName?.trim()} onClick={() => handleProjectNameChange(projectName ?? project.name)}>Save</Button>
             </div>
 
             {/* Delete Project */}
             <div className="flex items-center gap-4">
               <label className="text-white/70 w-48">Delete Project:</label>
-              <Button variant="destructive" onClick={() => handleProjectDelete(projectId as Id<"projects">)}>Delete</Button>
+              <Button variant="destructive" onClick={handleProjectDelete}>Delete</Button>
             </div>
           </div>
         </TabsContent>

@@ -1,6 +1,7 @@
 import { internalMutation, mutation, query } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { requireOwnedProject, requireSubject } from "./projectAuthority";
 
 export const getNotifications = query({
   args: {
@@ -103,10 +104,20 @@ export const deleteInactiveUsers = internalMutation({
 });
 
 export const deleteMember = mutation({
-  args : {
-    id : v.id("members")
+  args: { id: v.id("members") },
+  handler: async (ctx, { id }) => {
+    await requireSubject(ctx);
+    const member = await ctx.db.get(id);
+    if (!member) throw new ConvexError({ code: "FORBIDDEN" });
+    await requireOwnedProject(ctx, member.projectId);
+
+    const links = await ctx.db
+      .query("notificationMembers")
+      .withIndex("by_member", (q) => q.eq("memberId", id))
+      .collect();
+    for (const link of links) {
+      await ctx.db.delete(link._id);
+    }
+    await ctx.db.delete(id);
   },
-  handler : async (ctx, args) => {
-    await ctx.db.delete(args.id)
-  }
-})
+});

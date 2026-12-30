@@ -6,15 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { useUser } from "@clerk/nextjs";
 import { Id } from "@/convex/_generated/dataModel";
 
 interface Project {
   _id: Id<"projects">;
   name: string;
-  APIKEY: string;
 }
 
 const ProjectCard = ({ project, router } : { project: Project; router: ReturnType<typeof useRouter> }) => {
@@ -31,20 +29,21 @@ const ProjectCard = ({ project, router } : { project: Project; router: ReturnTyp
 };
 
 const ProjectsPage = () => {
-  const { user } = useUser();
+  const { isAuthenticated, isLoading } = useConvexAuth();
   const router = useRouter(); 
-  //@ts-expect-error Will work
-  const projects = useQuery(api.project.getAllProjects, { clerkId : user?.id});
+  const projects = useQuery(api.project.getAllProjects, isAuthenticated ? {} : "skip");
   const createProject = useMutation(api.project.createProject);
   const [name, setName] = useState("");
   const [open, setOpen] = useState(false);
 
   const handleCreateProject = async () => {
-    if (!user) return;
-    await createProject({ name, clerkId: user.id });
+    await createProject({ name });
     setOpen(false);
     setName("");
   };
+
+  if (isLoading) return <p className="text-zinc-400">Loading projects…</p>;
+  if (!isAuthenticated) return <p className="text-zinc-400">Sign in to manage projects.</p>;
 
   return (
     <div className="p-5 text-white">

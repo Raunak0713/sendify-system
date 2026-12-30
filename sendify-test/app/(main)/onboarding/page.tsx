@@ -1,53 +1,25 @@
 export const dynamic = "force-dynamic";
 
 import { api } from "@/convex/_generated/api";
-import { currentUser } from "@clerk/nextjs/server";
-import { fetchMutation, fetchQuery } from "convex/nextjs";
+import { auth, currentUser } from "@clerk/nextjs/server";
+import { fetchMutation } from "convex/nextjs";
 import { redirect } from "next/navigation";
 
-const page = async () => {
-  try {
-    console.log("🔍 Fetching current user...");
-    const user = await currentUser();
-    if (!user) {
-      console.error("❌ No user found! Returning null.");
-      return null;
-    }
-    console.log("✅ User found:", user);
+const OnboardingPage = async () => {
+  const session = await auth();
+  if (!session.userId) return session.redirectToSignIn();
 
-    let databaseUser;
-    try {
-      console.log("🔍 Checking if user exists in database...");
-      databaseUser = await fetchQuery(api.owner.checkExisting, { clerkId: user.id });
-      console.log("✅ Database user check complete:", databaseUser);
-    } catch (error) {
-      console.error("❌ Error fetching user from database:", error);
-      throw new Error("Failed to fetch user from database.");
-    }
+  const user = await currentUser();
+  const token = await session.getToken({ template: "convex" });
+  if (!user || !token) throw new Error("Could not verify the onboarding session.");
 
-    if (!databaseUser) {
-      try {
-        console.log("🛠 Creating new user in database...");
-        await fetchMutation(api.owner.createOwner, {
-          clerkId: user.id,
-          email: user.emailAddresses[0].emailAddress,
-          name: user.firstName || "",
-          profileImg: user.imageUrl,
-        });
-        console.log("✅ User successfully created in Convex!");
-      } catch (error) {
-        console.error("❌ Error creating user in Convex:", error);
-        throw new Error("Failed to create user in Convex.");
-      }
-    }
-  } catch (error) {
-    console.error("🔥 Fatal error in onboarding page:", error);
-    throw new Error("Something went wrong in the onboarding process.");
-  }
+  await fetchMutation(api.owner.createOwner, {
+    email: user.primaryEmailAddress?.emailAddress ?? "",
+    name: user.firstName ?? "",
+    profileImg: user.imageUrl,
+  }, { token });
 
-  // 🚀 Move redirect OUTSIDE of try-catch
-  console.log("🚀 Redirecting to /dashboard/projects...");
-  return redirect("/dashboard/projects");
+  redirect("/dashboard/projects");
 };
 
-export default page;
+export default OnboardingPage;

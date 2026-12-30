@@ -28,3 +28,26 @@ jobs:
           cache-dependency-path: sendify-dashboard/package-lock.json
       - run: npm ci --legacy-peer-deps
       - run: npm test -- tests/notification-authorization.integration.test.ts
+
+  demo-authorization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            sendify-dashboard/package-lock.json
+            sendify-test/package-lock.json
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify-dashboard
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify-test
+      - run: npm run test:demo
+        working-directory: sendify-dashboard

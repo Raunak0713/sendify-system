@@ -1,88 +1,71 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
+import { findOwner, getOwnedProject, requireOwnedProject, requireSubject } from "./projectAuthority";
+
+function projectSummary(project: Doc<"projects">) {
+  return { _id: project._id, name: project.name };
+}
 
 export const getAllProjects = query({
-  args : {
-    clerkId : v.string()
-  },
-  handler : async(ctx, args) => {
-    const user = await ctx.db
-      .query("owners")
-      .filter((q) => q.eq(q.field("clerkId"), args.clerkId))
-      .first()
-    const ownerId = user?._id
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    const owner = identity && await findOwner(ctx, identity.subject);
+    if (!owner) return [];
+
     const projects = await ctx.db
       .query("projects")
-      .filter((q) => q.eq(q.field("ownerId"), ownerId))
-      .collect()
-    
-    return projects || []
-  }
-})
-
-export const createProject = mutation({
-  args: {
-    clerkId: v.string(),
-    name: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const user = await ctx.db
-      .query("owners")
-      .filter((q) => q.eq(q.field("clerkId"), args.clerkId))
-      .first();
-
-    if (!user) {
-      throw new Error("User not found");
-    }
-
-    const apiKey = crypto.randomUUID(); 
-
-    const projectId = await ctx.db.insert("projects", {
-      ownerId: user._id,
-      name: args.name,
-      APIKEY: apiKey,
-    });
-
-    return { projectId, apiKey };
+      .withIndex("by_owner", (q) => q.eq("ownerId", owner._id))
+      .collect();
+    return projects.map(projectSummary);
   },
 });
 
+export const createProject = mutation({
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const owner = await findOwner(ctx, await requireSubject(ctx));
+    if (!owner) throw new ConvexError({ code: "FORBIDDEN" });
+
+    const projectId = await ctx.db.insert("projects", {
+      ownerId: owner._id,
+      name,
+      APIKEY: crypto.randomUUID(),
+    });
+    return { projectId };
+  },
+});
 
 export const getProjectById = query({
-  args: {
-    projectId: v.id("projects"),
-  },
-  handler: async (ctx, args) => {
-    const project = await ctx.db.get(args.projectId);
-    if (!project) throw new Error("Project not found");
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    const project = await getOwnedProject(ctx, projectId);
+    if (!project) return null;
 
     const members = await ctx.db
       .query("members")
-      .withIndex("by_projectId", (q) => q.eq("projectId", args.projectId))
+      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
       .collect();
-
-    return { project, members };
+    return {
+      project: projectSummary(project),
+      members: members.map(({ _id, developerUserId }) => ({ _id, developerUserId })),
+    };
   },
 });
 
-export const  changeProjectName = mutation({
-  args : { 
-    id : v.id("projects"),
-    name : v.string()
+export const changeProjectName = mutation({
+  args: { id: v.id("projects"), name: v.string() },
+  handler: async (ctx, { id, name }) => {
+    await requireOwnedProject(ctx, id);
+    await ctx.db.patch(id, { name });
   },
-  handler : async (ctx, args) => { 
-    const project = await ctx.db.get(args.id)
-    await ctx.db.patch(args.id,{
-      name : args.name
-    })
-  }
-})
+});
 
 export const deleteProject = mutation({
-  args : {
-    id : v.id("projects")
+  args: { id: v.id("projects") },
+  handler: async (ctx, { id }) => {
+    await requireOwnedProject(ctx, id);
+    await ctx.db.delete(id);
   },
-  handler : async (ctx, args) => {
-    await ctx.db.delete(args.id)
-  },
-})
+});

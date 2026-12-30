@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
+    "test:demo": "vitest run --config vitest.demo.config.ts",
     "test:watch": "vitest",
     "analyze": "ANALYZE=true next build",
     "format": "prettier --write .",
