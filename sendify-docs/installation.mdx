@@ -1,64 +1,50 @@
 ---
-title: "Installation"  
-description: "Get Sendify up and running in no time, because who likes waiting?"  
+title: "Installation"
+description: "Install Sendify and configure a server-only sender."
 ---
 
-### **Step 1: Install Sendify**  
-Pop this bad boy into your terminal and let the magic happen:  
+## Install the SDK
 
-<CodeGroup>
+The TypeScript guides use the SDK built from this repository. Build and pack it from the repository root, then install the archive in your Next.js app:
 
-  ```bash npm
-  npm i sendify
-  ```
-
-</CodeGroup>
-
-### **Step 2: Generate Your API Keys**  
-Open your project in the [dashboard](https://sendify.100xbuild.com/dashboard/projects). Under **Project Credentials**, copy the project ID, then select **Create send key**. Copy the key when it appears and save it in your server environment. An existing key remains usable until you replace it.
-
-### **Step 3: Set Up Environment Variables**  
-Create a `.env` file at the root of your project and toss in your shiny new keys: (yes, right there) 
-
-```env
-SENDIFY_API_KEY=<your-api-key>
-NEXT_PUBLIC_SENDIFY_PROJECT_ID=<your-project-id>
+```bash
+npm --prefix sendify ci --legacy-peer-deps
+npm --prefix sendify run build
+(cd sendify && npm pack --pack-destination /tmp)
 ```
 
-### **Step 4**: Create an Instance of Sendify
-Create a `lib` folder and depending on your sanity level add a `sendify.js` or `sendify.ts` file inside. If you're the TypeScript type (the overachiever), here's how you do it:
+```bash
+npm install /tmp/sendify-1.20.58.tgz server-only
+```
 
-<CodeGroup>
+## Configure your project
 
+In the [dashboard](https://sendify.100xbuild.com/dashboard/projects), open **Project Credentials**, copy the project ID, and select **Create send key**. Store the key in an ignored `.env.local` file for development or in your deployment's server secret store.
 
-```ts TS
-// lib/sendify.ts (because you like pain, I mean, Type Safety)
+```dotenv
+SENDIFY_API_KEY=<your-project-send-key>
+SENDIFY_PROJECT_ID=<your-project-id>
+```
 
+For an isolated quickstart, set `SENDIFY_BASE_URL` to your fixture's Sendify API origin. When omitted, the SDK uses the hosted API.
+
+## Create the sender
+
+Save this as `lib/sendify.ts`. With the default Next.js TypeScript alias, server modules can import it as `@/lib/sendify`. If you use a `src` directory, place it in `src/lib` and point the alias at `src`.
+
+```ts lib/sendify.ts
+import "server-only";
 import { Sendify } from "sendify/server";
 
-const sendify = new Sendify(
-  process.env.SENDIFY_API_KEY as string,
-  process.env.NEXT_PUBLIC_SENDIFY_PROJECT_ID as string
-);
+const apiKey = process.env.SENDIFY_API_KEY?.trim();
+const projectId = process.env.SENDIFY_PROJECT_ID?.trim();
 
-export { sendify };
+if (!apiKey) throw new Error("Set SENDIFY_API_KEY in the server environment.");
+if (!projectId) throw new Error("Set SENDIFY_PROJECT_ID in the server environment.");
+
+export const sendify = new Sendify(apiKey, projectId, {
+  baseUrl: process.env.SENDIFY_BASE_URL?.trim() || undefined,
+});
 ```
 
-```js JS
-// lib/sendify.js
-
-import { Sendify } from "sendify/server";
-
-const sendify = new Sendify(
-  process.env.SENDIFY_API_KEY,
-  process.env.NEXT_PUBLIC_SENDIFY_PROJECT_ID
-);
-
-export { sendify };
-```
-
-</CodeGroup>
-
----
-
-🎉 **Wow, look at you!** You actually set up Sendify. Gold star! ⭐ Or not—I'm not here to validate your life choices. Now go spam some notifications like the absolute legend you are.
+Continue with [Sending Notifications](/send-notification) or [Testing](/testing).
