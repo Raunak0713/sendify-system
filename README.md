@@ -25,3 +25,13 @@ The feed uses explicit recipient bearer sessions and omits cookies.
 | `/api/v1/recipient-session`, `/api/v1/create-order`, `/api/v1/verify-payment` | Dashboard session requests stay same-origin. |
 | `/api/v1/send-notifications` | Dashboard session requests stay same-origin. Server-side SDK callers supply a scoped send key. |
 | `/api/v1/webhook` | Server-to-server requests require the provider signature. |
+
+## Dashboard playground relay
+
+Set `NEXT_PUBLIC_SOCKET_SERVER_URL` before building the dashboard to the public relay
+origin backed by the same environment as Convex's `SOCKET_SERVER_URL`. For example,
+use the local relay's `http://localhost:5000` origin when testing locally. The
+dashboard requests scoped recipient sessions through its same-origin API and uses
+them to subscribe to the relay over WebSocket. Notification history remains available
+when the dashboard has no public relay URL or the live connection is interrupted.
+Keep `SOCKET_PUBLISHER_TOKEN` in Convex and the relay's server environment.

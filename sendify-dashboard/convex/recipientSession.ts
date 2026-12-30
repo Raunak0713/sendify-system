@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import { internalMutation, mutation, type QueryCtx } from "./_generated/server"
 import { getOwnedProject } from "./ownerIdentity"
+import { MAX_RECIPIENT_ID_LENGTH } from "../lib/constants"
 
 const SESSION_LIFETIME_MS = 60 * 60 * 1000
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/
@@ -30,7 +31,7 @@ export const createRecipientSession = mutation({
   returns: v.union(v.number(), v.null()),
   handler: async (ctx, args) => {
     if (!(await getOwnedProject(ctx, args.projectId))) return null
-    if (!args.developerUserId.trim() || args.developerUserId.length > 200 || !DIGEST_PATTERN.test(args.tokenDigest)) {
+    if (!args.developerUserId.trim() || args.developerUserId.length > MAX_RECIPIENT_ID_LENGTH || !DIGEST_PATTERN.test(args.tokenDigest)) {
       throw new ConvexError("INVALID_RECIPIENT_SESSION")
     }
     const existing = await ctx.db

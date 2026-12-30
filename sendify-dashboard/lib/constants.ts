@@ -69,6 +69,8 @@ export function calculatePrice(notifications: number): number {
   return lo
 }
 
+export const MAX_RECIPIENT_ID_LENGTH = 256
+
 // ─── Rate limiting ───────────────────────────────────
 export const RATE_LIMITS = {
   SEND_NOTIFICATIONS: { max: 20, windowMs: 60_000 },

@@ -8,10 +8,11 @@ import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-p
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { apiFailure } from "../../../../lib/api-logger"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { MAX_RECIPIENT_ID_LENGTH } from "../../../../lib/constants"
 
 const requestSchema = z.object({
   projectId: z.string().min(1).max(128),
-  developerUserId: z.string().min(1).max(200).refine((value) => value.trim().length > 0),
+  developerUserId: z.string().min(1).max(MAX_RECIPIENT_ID_LENGTH).refine((value) => value.trim().length > 0),
 })
 
 const responseHeaders = { "Cache-Control": "no-store" }

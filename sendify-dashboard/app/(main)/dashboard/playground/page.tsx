@@ -17,8 +17,10 @@ import {
 import { toast } from "sonner"
 import { toastStyles } from "../../../../lib/toast"
 import { sendNotificationSchema } from "../../../../lib/validations"
+import { MAX_RECIPIENT_ID_LENGTH } from "../../../../lib/constants"
 import { Skeleton } from "../../../../components/ui/skeleton"
-import { Bell, Rocket, Terminal, ArrowRight } from "lucide-react"
+import { Rocket, Terminal, ArrowRight } from "lucide-react"
+import { RecipientPreview } from "../../../../components/playground/recipient-preview"
 import type { Id } from "../../../../convex/_generated/dataModel"
 
 export default function PlaygroundPage() {
@@ -30,14 +32,13 @@ export default function PlaygroundPage() {
   const [buttonUrl, setButtonUrl] = useState("")
   const [testUserId, setTestUserId] = useState("test-user-001")
   const [isSending, setIsSending] = useState(false)
-  const [sentCount, setSentCount] = useState(0)
+  const [accepted, setAccepted] = useState<{ projectId: string; recipientId: string; notificationId: string }>()
 
   const selectedProjectName = projects?.find((p) => p._id === projectId)?.name
   const recipientId = testUserId.trim()
-  const preview = useQuery(api.notification.getPlaygroundNotifications, projectId && recipientId
-    ? { projectId: projectId as Id<"projects">, developerUserId: recipientId }
-    : "skip"
-  )
+  const acceptedId = accepted?.projectId === projectId && accepted.recipientId === recipientId
+    ? accepted.notificationId
+    : undefined
 
   const handleSend = async () => {
     if (!projectId) {
@@ -67,9 +68,10 @@ export default function PlaygroundPage() {
         }),
       })
       const data = await res.json()
-      if (!data.success) throw new Error(data.error || "Failed to send")
-      setSentCount((c) => c + 1)
-      toast.success("Test notification sent! 🚀", toastStyles.success)
+      if (!res.ok || data?.success !== true || typeof data.notificationId !== "string" || !data.notificationId) {
+        throw new Error(data?.error || "Failed to confirm notification acceptance")
+      }
+      setAccepted({ projectId, recipientId, notificationId: data.notificationId })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send", toastStyles.error)
     } finally {
@@ -204,7 +206,7 @@ export default function PlaygroundPage() {
                   <Input
                     id="playground-recipient"
                     aria-describedby="playground-recipient-help"
-                    maxLength={256}
+                    maxLength={MAX_RECIPIENT_ID_LENGTH}
                     value={testUserId}
                     onChange={(e) => setTestUserId(e.target.value)}
                     placeholder="developer-user-id"
@@ -246,29 +248,16 @@ export default function PlaygroundPage() {
 
               <div className="flex-1 flex flex-col items-center pt-8 overflow-visible">
                 {projectId && recipientId ? (
-                  <details className="w-full max-w-sm rounded-xl border border-white/10 p-4">
-                    <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-                      <Bell size={16} aria-hidden="true" />
-                      Notifications for {recipientId}
-                    </summary>
-                    {preview === undefined ? (
-                      <p className="mt-4 text-sm text-[#9A9A9A]">Loading notifications…</p>
-                    ) : preview.length === 0 ? (
-                      <p className="mt-4 text-sm text-[#9A9A9A]">No notifications yet.</p>
-                    ) : (
-                      <ul className="mt-4 space-y-3">
-                        {preview.map((item) => <li key={item._id} className="break-words text-sm">{item.content}</li>)}
-                      </ul>
-                    )}
-                  </details>
+                  <RecipientPreview
+                    key={JSON.stringify([projectId, recipientId])}
+                    projectId={projectId as Id<"projects">}
+                    recipientId={recipientId}
+                    acceptedId={acceptedId}
+                    socketUrl={process.env.NEXT_PUBLIC_SOCKET_SERVER_URL}
+                  />
                 ) : (
                   <p className="text-sm text-[#9A9A9A]">
                     {projectId ? "Enter a test user ID to preview notifications." : "Select a project to preview notifications."}
-                  </p>
-                )}
-                {sentCount > 0 && (
-                  <p className="text-xs text-[#9A9A9A]/60 mt-2 text-center">
-                    {sentCount} test notification{sentCount !== 1 ? "s" : ""} sent
                   </p>
                 )}
               </div>
