@@ -1,20 +1,24 @@
 "use client"
 
-import { useState, useCallback } from "react"
+import { useRef, useState } from "react"
 
 export function useCopyToClipboard() {
-  const [copied, setCopied] = useState<string | null>(null)
+  const [status, setStatus] = useState<"idle" | "pending" | "copied" | "failed">("idle")
+  const copyInProgress = useRef(false)
 
-  const copy = useCallback(async (text: string, label?: string) => {
+  async function copy(text: string) {
+    if (copyInProgress.current) return
+    copyInProgress.current = true
+    setStatus("pending")
     try {
       await navigator.clipboard.writeText(text)
-      setCopied(label || text)
-      setTimeout(() => setCopied(null), 2000)
-      return true
+      setStatus("copied")
     } catch {
-      return false
+      setStatus("failed")
+    } finally {
+      copyInProgress.current = false
     }
-  }, [])
+  }
 
-  return { copy, copied }
+  return { copy, status }
 }

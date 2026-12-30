@@ -10,9 +10,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from ".
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../../../components/ui/dialog"
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../../components/ui/popover"
 import {
-  Eye,
   Trash2,
-  Copy,
   Rocket,
   BookOpen,
   FileCode,
@@ -29,6 +27,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Id } from "../../../../../convex/_generated/dataModel"
 import { toastStyles } from "../../../../../lib/toast"
 import { sendNotificationSchema, updateProjectNameSchema } from "../../../../../lib/validations"
+import { CredentialField } from "../../../../../components/CredentialField"
 import { ProjectSendKey } from "../../../../../components/ProjectSendKey"
 import { ProjectSetup } from "../../../../../components/ProjectSetup"
 import { NotificationHistory } from "../../../../../components/NotificationHistory"
@@ -54,7 +53,6 @@ function ProjectDetails() {
   const deleteProject = useMutation(api.project.deleteProject)
   const deleteMember = useMutation(api.member.deleteMember)
 
-  const [projectIdVisible, setProjectIdVisible] = useState(false)
   const projectName = projectData?.project?.name ?? ""
   const [newName, setNewName] = useState(projectName)
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false)
@@ -171,11 +169,6 @@ function ProjectDetails() {
     }
   }
 
-  const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard.writeText(text)
-    toast.success(`${label} copied`, toastStyles.success)
-  }
-
   // ── Loading state ─────────────────────────────────
 
   if (projectData === undefined) {
@@ -279,12 +272,11 @@ function ProjectDetails() {
           <div className="space-y-4">
             <ProjectSendKey key={project._id} projectId={project._id} {...sendKey} />
             <CredentialField
+              key={`project-id-${project._id}`}
               icon={<FileCode className="w-4 h-4 text-[#FFA500]" />}
-              label="PROJECT ID"
+              label="Project ID"
               value={project._id}
-              visible={projectIdVisible}
-              onToggle={() => setProjectIdVisible(!projectIdVisible)}
-              onCopy={() => copyToClipboard(project._id, "Project ID")}
+              description="Public project identifier."
             />
           </div>
         </div>
@@ -648,54 +640,6 @@ function ProjectDetails() {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
-
-// ── Credential field sub-component ─────────────────
-
-function CredentialField({
-  icon,
-  label,
-  value,
-  visible,
-  onToggle,
-  onCopy,
-}: {
-  icon: React.ReactNode
-  label: string
-  value: string
-  visible: boolean
-  onToggle: () => void
-  onCopy: () => void
-}) {
-  return (
-    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-      <div className="flex items-center gap-2 min-w-[110px]">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#FF4D00]/10 to-[#FFC700]/10 flex items-center justify-center">
-          {icon}
-        </div>
-        <span className="text-sm font-medium text-white/70">{label}</span>
-      </div>
-      <div className="relative flex-1 w-full">
-        <div className="bg-[#0F0F11] border border-white/5 rounded-xl px-4 py-2.5 text-sm font-mono text-white/80 flex items-center justify-between">
-          <span className="truncate">{visible ? value : "•".repeat(Math.min(value.length, 30))}</span>
-          <div className="flex items-center gap-1.5 shrink-0 ml-3">
-            <button
-              onClick={onToggle}
-              className="p-1.5 rounded-lg hover:bg-white/5 text-[#9A9A9A] hover:text-white transition-all"
-            >
-              <Eye size={15} />
-            </button>
-            <button
-              onClick={onCopy}
-              className="p-1.5 rounded-lg hover:bg-white/5 text-[#9A9A9A] hover:text-white transition-all"
-            >
-              <Copy size={15} />
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   )
 }

@@ -119,7 +119,7 @@ it("takes a new project directly to setup and confirms the test in its scoped in
     projectId, developerUserId: "unrelated-recipient",
   })).resolves.toEqual([])
   details.rerender(<ProjectPage />)
-  expect(screen.getByRole("status")).toHaveTextContent("Test notification appeared in the preview.")
+  expect(screen.getByText("Test notification appeared in the preview.")).toHaveAttribute("role", "status")
   expect(screen.getByRole("listitem")).toHaveTextContent(content)
   expect(await backend.run(({ db }) => db.get(ownerId))).toMatchObject({ notificationSent: 1 })
   const realMember = `${developerUserId}-other`
