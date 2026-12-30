@@ -1,39 +1,56 @@
 import { internalMutation, mutation, query } from "./_generated/server";
+import type { QueryCtx } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
-import { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireOwnedProject, requireSubject } from "./projectAuthority";
 
+async function getRecipientScope(ctx: QueryCtx, suppliedProjectId: string) {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) throw new ConvexError("Unauthorized");
+
+  const projectId = ctx.db.normalizeId("projects", suppliedProjectId);
+  if (!projectId || !(await ctx.db.get(projectId))) return null;
+
+  const members = await ctx.db
+    .query("members")
+    .withIndex("by_project_and_recipient", (q) =>
+      q.eq("projectId", projectId).eq("developerUserId", identity.subject),
+    )
+    .collect();
+
+  return { projectId, recipientSubject: identity.subject, members };
+}
+
 export const getNotifications = query({
-  args: {
-    developerUserId: v.string(),
-  },
-  handler: async (ctx, args) => {
-    const member = await ctx.db
-      .query("members")
-      .filter((q) => q.eq(q.field("developerUserId"), args.developerUserId))
-      .first();
+  args: { projectId: v.string() },
+  handler: async (ctx, { projectId }) => {
+    const scope = await getRecipientScope(ctx, projectId);
+    if (!scope) return [];
 
-    if (!member) return [];
+    const notifications = new Map<Id<"notifications">, Doc<"notifications">>();
+    for (const member of scope.members) {
+      const links = await ctx.db
+        .query("notificationMembers")
+        .withIndex("by_member", (q) => q.eq("memberId", member._id))
+        .collect();
 
-    const notificationLinks = await ctx.db
-      .query("notificationMembers")
-      .filter((q) => q.eq(q.field("memberId"), member._id))
-      .collect();
-
-    const notificationIds = notificationLinks.map((link) => link.notificationId);
-
-    if (notificationIds.length === 0) return []; 
-
-    const notifications = [];
-    for (const notificationId of notificationIds) {
-      const notification = await ctx.db.get(notificationId as Id<"notifications">);
-      if (notification) notifications.push(notification);
+      for (const link of links) {
+        // Old links lack a trusted binding between the external identifier and the signed-in recipient.
+        if (link.recipientSubject !== scope.recipientSubject || notifications.has(link.notificationId)) continue;
+        const notification = await ctx.db.get(link.notificationId);
+        if (notification?.projectId === scope.projectId) {
+          notifications.set(notification._id, notification);
+        }
+      }
     }
 
-    return notifications;
+    return [...notifications.values()]
+      .sort((a, b) => b._creationTime - a._creationTime)
+      .map(({ _id, _creationTime, projectId, content, buttonText, buttonUrl }) => ({
+        _id, _creationTime, projectId, content, buttonText, buttonUrl,
+      }));
   },
 });
-
 
 export const deleteUserNotifications = mutation({
   args: {

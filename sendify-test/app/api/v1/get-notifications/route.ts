@@ -1,20 +1,34 @@
-import { api } from "@/convex/_generated/api";
 import { fetchQuery } from "convex/nextjs";
-import { NextRequest, NextResponse } from "next/server";
+import { ConvexError } from "convex/values";
+import { NextResponse } from "next/server";
+import { api } from "../../../../convex/_generated/api";
+import { getConvexSessionToken } from "../../../../lib/convex-session";
 
-export async function POST(req: NextRequest) {
+const headers = { "Cache-Control": "no-store" };
+
+export async function POST(request: Request) {
   try {
-    const { developerUserId } = await req.json();
-
-    if (!developerUserId) {
-      return NextResponse.json({ success: false, error: "developerUserId is required" }, { status: 400 });
+    const token = await getConvexSessionToken();
+    if (!token) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers });
     }
 
-    const notifications = await fetchQuery(api.member.getNotifications, { developerUserId });
+    const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (contentType !== "application/json") {
+      return NextResponse.json({ success: false, error: "Expected application/json" }, { status: 415, headers });
+    }
 
-    return NextResponse.json({ success: true, notifications: notifications || [] }); // ✅ Always return an array
+    const body = await request.json().catch(() => null);
+    if (typeof body?.projectId !== "string" || !body.projectId) {
+      return NextResponse.json({ success: false, error: "projectId is required" }, { status: 400, headers });
+    }
+
+    const notifications = await fetchQuery(api.member.getNotifications, { projectId: body.projectId }, { token });
+    return NextResponse.json({ success: true, notifications }, { headers });
   } catch (error) {
-    console.error("Error in API:", error);
-    return NextResponse.json({ success: false, error: "Internal Server Error" }, { status: 500 });
+    if (error instanceof ConvexError && error.data === "Unauthorized") {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers });
+    }
+    return NextResponse.json({ success: false, error: "Unable to load notifications" }, { status: 500, headers });
   }
 }

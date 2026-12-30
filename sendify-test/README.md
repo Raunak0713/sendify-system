@@ -2,7 +2,18 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Getting Started
 
-First, run the development server:
+Use an isolated Convex deployment and Clerk instance with synthetic accounts and data. Set
+`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, and `CLERK_SECRET_KEY` for those
+instances, configure the Clerk `convex` JWT template and its matching Convex auth issuer, and set
+`DEMO_FEED_PROJECT_ID` to the fixture project ID to enable the inbox at `/`. A demo recipient
+signs in with their own Clerk account. The Clerk user ID is the recipient identifier for
+project-scoped fixture sends.
+
+A signed-in owner can send to the fixture project through `POST /api/v1/send-notifications`
+with a JSON body containing `projectId`, `userIds`, and `content`. Use the test Clerk accounts'
+user IDs in `userIds`.
+
+Run the development server:
 
 ```bash
 npm run dev

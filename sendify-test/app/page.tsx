@@ -1,16 +1,13 @@
-"use client"
-import HeroSection from "@/components/HeroSection";
-import Navbar from "@/components/Navbar";
-import { NotificationFeed } from "sendify";
+import { NotificationFeed } from "./NotificationFeed";
 
-const page = () => {
+export const dynamic = "force-dynamic";
+
+export default function Page() {
+  const projectId = process.env.DEMO_FEED_PROJECT_ID;
+
   return (
-    <div className="h-screen md:overflow-hidden">
-      {/* <Navbar />
-      <HeroSection /> */}
-      <NotificationFeed userId="nq" />
-    </div>
+    <main className="min-h-screen p-6 text-white">
+      {projectId ? <NotificationFeed projectId={projectId} /> : <p>The demo inbox is not configured.</p>}
+    </main>
   );
-};
-
-export default page
+}
