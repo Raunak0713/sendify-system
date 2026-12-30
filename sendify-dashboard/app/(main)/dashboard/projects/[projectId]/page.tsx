@@ -60,6 +60,7 @@ function ProjectDetails() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [composerTarget, setComposerTarget] = useState<ComposerTarget | null>(null)
   const composerOpener = useRef<HTMLButtonElement>(null)
+  const [bulkAcceptance, setBulkAcceptance] = useState<{ projectId: string; count: number } | null>(null)
 
   // Sync local name state when project data loads
   useEffect(() => {
@@ -282,6 +283,7 @@ function ProjectDetails() {
                     size="sm"
                     type="button"
                     aria-haspopup="dialog"
+                    aria-describedby={bulkAcceptance?.projectId === projectId ? "project-bulk-send-status" : undefined}
                     onClick={(event) => openComposer({ kind: "bulk" }, event.currentTarget)}
                     className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-8 text-xs transition-all"
                   >
@@ -290,6 +292,14 @@ function ProjectDetails() {
                   </Button>
                 </div>
               )}
+              <div id="project-bulk-send-status" role="status">
+                {bulkAcceptance?.projectId === projectId && (
+                  <p className="px-5 py-2 text-sm text-emerald-400">
+                    Notification accepted and queued for {bulkAcceptance.count} {bulkAcceptance.count === 1 ? "member" : "members"}.
+                    See History for this notification.
+                  </p>
+                )}
+              </div>
               {members && members.length > 0 ? (
                 <div className="overflow-x-auto">
                 <Table>
@@ -411,9 +421,11 @@ function ProjectDetails() {
       <ProjectNotificationComposer
         key={projectId}
         projectId={projectId}
+        projectName={project.name}
         target={composerTarget}
         memberIds={members.map((member) => member.developerUserId)}
         onClose={() => setComposerTarget(null)}
+        onBulkAccepted={(count) => setBulkAcceptance({ projectId, count })}
         restoreFocus={() => composerOpener.current?.focus()}
       />
 

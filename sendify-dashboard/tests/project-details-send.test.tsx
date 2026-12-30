@@ -139,7 +139,7 @@ it("takes a new project directly to setup and confirms the test in its scoped in
 
 it.each([
   { kind: "individual", open: /Send notification to /, submit: "Send Notification", recipientCount: 1 },
-  { kind: "bulk", open: "Send to All", submit: "Send to All", recipientCount: 2 },
+  { kind: "bulk", open: "Send to All", submit: "Send to 50", recipientCount: 50 },
 ])("uses durable acceptance and reuses a lost $kind send from the project details page", async ({
   kind, open, submit, recipientCount,
 }) => {
@@ -150,16 +150,17 @@ it.each([
     name: "Project details fixture", email: "project-details@example.test", profileImg: "",
   })
   const { projectId } = await owner.mutation(api.project.createProject, { name: "Project details fixture" })
-  const recipients = ["details-first", "details-second"]
+  const recipients = Array.from({ length: Math.max(2, recipientCount) }, (_, i) => `details-member-${i}`)
+  const roster = kind === "bulk" ? [...recipients, recipients[0]!] : recipients
   await backend.run(async ({ db }) => {
-    for (const developerUserId of recipients) await db.insert("members", { projectId, developerUserId })
+    for (const developerUserId of roster) await db.insert("members", { projectId, developerUserId })
   })
 
   const content = `Project details ${kind} notification`
   let project = await owner.query(api.project.getProjectById, { projectId })
   const member = project?.members[0]
-  if (!project || !member || project.members.length !== 2) throw new Error("Project fixture needs two members")
-  const expectedRecipients = recipientCount === 1 ? [member.developerUserId] : project.members.map((row) => row.developerUserId)
+  if (!project || !member || project.members.length !== roster.length) throw new Error("Project fixture is missing members")
+  const expectedRecipients = recipientCount === 1 ? [member.developerUserId] : recipients
   let history = await owner.query(api.notification.getNotificationsByProject, { projectId })
   vi.mocked(useParams).mockReturnValue({ projectId })
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
@@ -204,14 +205,37 @@ it.each([
     ? within(screen.getByRole("row", { name: new RegExp(member.developerUserId) }))
     : screen
   await user.click(controls.getByRole("button", { name: open }))
-  const composer = within(screen.getByRole("dialog"))
-  fireEvent.change(composer.getByPlaceholderText("Type your message..."), { target: { value: content } })
+  let composer = within(screen.getByRole("dialog"))
+  fireEvent.change(composer.getByRole("textbox", { name: "Message" }), { target: { value: content } })
+  if (kind === "bulk") {
+    await user.click(composer.getByRole("button", { name: "Review send" }))
+    expect(screen.getByRole("dialog", { name: "Review bulk send" })).toHaveAccessibleDescription("Project: Project details fixture. Recipients: 50.")
+    expect(composer.getByText("50 project members")).toBeVisible()
+    expect(composer.getByText("50 notifications")).toBeVisible()
+    expect(composer.getByText(content)).toBeVisible()
+    expect(requestKeys).toHaveLength(0)
+    const roster = project.members
+    project = { ...project, members: roster.filter((row) => row.developerUserId !== recipients[1]) }
+    rerender(<ProjectPage />)
+    expect(composer.getByRole("alert")).toHaveTextContent("Membership changed")
+    expect(composer.getByRole("button", { name: submit })).toBeDisabled()
+    project = { ...project, members: roster }
+    rerender(<ProjectPage />)
+    await user.click(composer.getByRole("button", { name: "Cancel" }))
+    await user.click(screen.getByRole("button", { name: open }))
+    composer = within(screen.getByRole("dialog"))
+    expect(composer.getByRole("textbox", { name: "Message" })).toHaveValue(content)
+    await user.click(composer.getByRole("button", { name: "Review send" }))
+    expect(requestKeys).toHaveLength(0)
+  }
   await user.click(composer.getByRole("button", { name: submit }))
   expect(await composer.findByRole("alert")).toHaveTextContent("Your draft is saved")
-  expect(composer.getByPlaceholderText("Type your message...")).toHaveValue(content)
   if (kind === "bulk") {
+    expect(composer.getByText(content)).toBeVisible()
     project = { ...project, members: [...project.members].reverse() }
     rerender(<ProjectPage />)
+  } else {
+    expect(composer.getByRole("textbox", { name: "Message" })).toHaveValue(content)
   }
   await user.click(composer.getByRole("button", { name: submit }))
   await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification queued for delivery", expect.anything()))
@@ -234,7 +258,9 @@ it.each([
   expect(history).toEqual([expect.objectContaining({ _id: notificationId, content, recipientCount })])
   expect(await backend.run(({ db }) => db.get(ownerId))).toMatchObject({ notificationSent: recipientCount })
 
-  if (kind === "bulk") await user.keyboard("{Escape}")
+  if (kind === "bulk") {
+    expect(screen.getByText(/Notification accepted and queued for 50 members\./).closest("[role=status]")).toBeVisible()
+  }
   await user.click(screen.getByRole("tab", { name: "History" }))
   expect(replace).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=history`, { scroll: false })
   vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams("tab=history"))
