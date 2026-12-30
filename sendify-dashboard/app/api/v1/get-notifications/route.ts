@@ -1,6 +1,7 @@
 import { fetchAction } from "convex/nextjs"
 import { NextResponse } from "next/server"
 import { api } from "../../../../convex/_generated/api"
+import { apiFailure } from "../../../../lib/api-logger"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { recipientPreflight, recipientResponse } from "../../../../lib/browser-api-policy"
 import { getRecipientBearerToken } from "../../../../lib/recipient-session"
@@ -39,8 +40,6 @@ async function handlePost(request: Request) {
     }
     return NextResponse.json({ success: true, notifications }, { headers: responseHeaders })
   } catch {
-    return NextResponse.json({ success: false, error: "Unable to load notifications" }, {
-      status: 500, headers: responseHeaders,
-    })
+    return apiFailure("get-notifications", "RECIPIENT_HISTORY_UNAVAILABLE", "Unable to load notifications", 500, responseHeaders)
   }
 }

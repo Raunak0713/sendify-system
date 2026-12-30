@@ -6,6 +6,7 @@ import { api } from "../../../../convex/_generated/api"
 import type { Id } from "../../../../convex/_generated/dataModel"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
+import { apiFailure } from "../../../../lib/api-logger"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 
 const requestSchema = z.object({
@@ -57,8 +58,6 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ success: true, recipientSession, expiresAt }, { headers: responseHeaders })
   } catch {
-    return NextResponse.json({
-      success: false, error: "Unable to create a recipient session",
-    }, { status: 500, headers: responseHeaders })
+    return apiFailure("recipient-session", "RECIPIENT_SESSION_UNAVAILABLE", "Unable to create a recipient session", 500, responseHeaders)
   }
 }

@@ -1,24 +1,17 @@
-/**
- * Lightweight API request/response logger.
- * Wraps route handlers with timing and structured logging.
- */
-
+import { randomUUID } from "node:crypto"
+import { NextResponse } from "next/server"
 import { logger } from "./logger"
 
-export function withLogging<T>(
-  handlerName: string,
-  handler: () => Promise<T>,
-): Promise<T> {
+export async function withLogging<T>(operation: string, handler: () => Promise<T>): Promise<T> {
   const start = Date.now()
-  return handler()
-    .then((result) => {
-      const duration = Date.now() - start
-      logger.info(`${handlerName} — ${duration}ms`)
-      return result
-    })
-    .catch((error) => {
-      const duration = Date.now() - start
-      logger.error(`${handlerName} failed after ${duration}ms: ${error instanceof Error ? error.message : error}`)
-      throw error
-    })
+  const result = await handler()
+  logger.info({ operation, durationMs: Date.now() - start })
+  return result
+}
+
+/** Report only application-owned fields. Never pass upstream data. */
+export function apiFailure(operation: string, code: string, error: string, status: number, headers?: HeadersInit) {
+  const requestId = randomUUID()
+  logger.error({ operation, code, requestId, status })
+  return NextResponse.json({ success: false, error, code, requestId }, { status, headers })
 }

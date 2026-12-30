@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { fetchAction } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
-import { withLogging } from "../../../../lib/api-logger"
+import { apiFailure, withLogging } from "../../../../lib/api-logger"
 import {
   razorpayWebhook,
   readRazorpayWebhookPayment,
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     return await withLogging("POST /api/v1/webhook", async () => {
       const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET
       if (!webhookSecret) {
-        return NextResponse.json({ success: false, error: "Webhook unavailable" }, { status: 503 })
+        return apiFailure("webhook", "BILLING_WEBHOOK_UNAVAILABLE", "Webhook unavailable", 503)
       }
 
       const rawBody = Buffer.from(await req.arrayBuffer())
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
 
       const fulfillmentToken = process.env.BILLING_FULFILLMENT_TOKEN
       if (!fulfillmentToken) {
-        return NextResponse.json({ success: false, error: "Webhook unavailable" }, { status: 503 })
+        return apiFailure("webhook", "BILLING_WEBHOOK_UNAVAILABLE", "Webhook unavailable", 503)
       }
 
       const result = await fetchAction(api.billing.applyProviderSignal, {
@@ -65,12 +65,12 @@ export async function POST(req: NextRequest) {
         amountRefunded: payment.amount_refunded,
       }).catch(() => null)
       if (!result) {
-        return NextResponse.json({ success: false, error: "Webhook unavailable" }, { status: 503 })
+        return apiFailure("webhook", "BILLING_WEBHOOK_UNAVAILABLE", "Webhook unavailable", 503)
       }
 
       return NextResponse.json({ success: true })
     })
   } catch {
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return apiFailure("webhook", "BILLING_WEBHOOK_FAILED", "Internal server error", 500)
   }
 }

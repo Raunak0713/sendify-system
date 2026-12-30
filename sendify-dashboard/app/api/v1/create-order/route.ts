@@ -6,7 +6,7 @@ import { api } from "../../../../convex/_generated/api"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
-import { withLogging } from "../../../../lib/api-logger"
+import { apiFailure, withLogging } from "../../../../lib/api-logger"
 
 const ordersEndpoint = "https://api.razorpay.com/v1/orders"
 const orderInput = z.strictObject({
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
       const keySecret = process.env.RAZORPAY_KEY_SECRET
       const fulfillmentToken = process.env.BILLING_FULFILLMENT_TOKEN
       if (!keyId || !keySecret || !fulfillmentToken) {
-        return NextResponse.json({ success: false, error: "Billing is unavailable" }, { status: 503 })
+        return apiFailure("create-order", "BILLING_UNAVAILABLE", "Billing is unavailable", 503)
       }
 
       const options = { token: session.token }
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
               : await recoverProviderOrder(receipt, authorization)
           }
           if (!order || order.amount !== amount || order.currency !== currency || order.receipt !== receipt) {
-            return NextResponse.json({ success: false, error: "Payment provider order could not be confirmed" }, { status: 502 })
+            return apiFailure("create-order", "PROVIDER_ORDER_UNCONFIRMED", "Payment provider order could not be confirmed", 502)
           }
           const saved = await fetchMutation(api.billing.attachProviderOrder, {
             fulfillmentToken,
@@ -113,11 +113,11 @@ export async function POST(req: NextRequest) {
             receipt: order.receipt,
           }, options)
           if (!saved) {
-            return NextResponse.json({ success: false, error: "Payment provider order could not be saved" }, { status: 502 })
+            return apiFailure("create-order", "PROVIDER_ORDER_SAVE_FAILED", "Payment provider order could not be saved", 502)
           }
           orderId = order.id
         } catch {
-          return NextResponse.json({ success: false, error: "Payment provider order could not be confirmed" }, { status: 502 })
+          return apiFailure("create-order", "PROVIDER_ORDER_UNCONFIRMED", "Payment provider order could not be confirmed", 502)
         }
       }
 
@@ -131,6 +131,6 @@ export async function POST(req: NextRequest) {
       })
     })
   } catch {
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return apiFailure("create-order", "ORDER_CREATION_FAILED", "Internal server error", 500)
   }
 }

@@ -52,9 +52,15 @@ jobs:
         run: |
           test -d "$SENDIFY_TEST_PACKAGE"
           npm test -- tests/packed-sdk-send.integration.test.ts
-      - name: Verify project details sends and retries
+      - name: Verify first project setup, recipient history, and send retries
         working-directory: sendify-dashboard
         run: npm test -- tests/project-details-send.test.tsx
+      - name: Verify onboarding and notification validation
+        working-directory: sendify-dashboard
+        run: npm test -- tests/onboarding.test.ts tests/owner-project-authority.test.ts tests/notification-validation.test.tsx tests/notification-send-limits.test.ts
+      - name: Verify dependency error redaction
+        working-directory: sendify-dashboard
+        run: npm test -- tests/api-error-redaction.test.ts
       - name: Verify durable send acceptance and relay recovery
         working-directory: sendify-dashboard
         run: npm test -- tests/notification-delivery.integration.test.ts

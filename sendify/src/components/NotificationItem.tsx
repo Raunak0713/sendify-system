@@ -12,12 +12,30 @@ type NotificationItemProps = {
   onDelete: (id: string) => void
 }
 
+// Older notifications may predate the write-side action validation.
+function getNotificationAction({ buttonText, buttonUrl }: NotificationPayload) {
+  if (typeof buttonText !== "string" || typeof buttonUrl !== "string") return null
+  const label = buttonText.trim()
+  const href = buttonUrl.trim()
+  if (!label || label.length > 64 || !href || href.length > 512 ||
+      !/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(href) || /[\s\\]/.test(href)) {
+    return null
+  }
+  try {
+    const url = new URL(href)
+    return url.hostname && !url.username && !url.password ? { href, label } : null
+  } catch {
+    return null
+  }
+}
+
 export function NotificationItem({
   notification,
   theme,
   onDelete,
 }: NotificationItemProps) {
   const styles = createStyles(theme)
+  const action = getNotificationAction(notification)
 
   return (
     <motion.div
@@ -102,9 +120,9 @@ export function NotificationItem({
           <XIcon size={18} />
         </motion.button>
       </div>
-      {notification.buttonText && notification.buttonUrl && (
+      {action && (
         <motion.a
-          href={notification.buttonUrl}
+          href={action.href}
           target="_blank"
           rel="noopener noreferrer"
           style={{
@@ -127,7 +145,7 @@ export function NotificationItem({
           whileTap={{ scale: 0.97 }}
           transition={{ duration: 0.2 }}
         >
-          {notification.buttonText}
+          {action.label}
         </motion.a>
       )}
     </motion.div>

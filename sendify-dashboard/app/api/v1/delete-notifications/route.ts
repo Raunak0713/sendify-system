@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { fetchMutation } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
+import { apiFailure } from "../../../../lib/api-logger"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { recipientPreflight, recipientResponse } from "../../../../lib/browser-api-policy"
 import { getRecipientBearerToken } from "../../../../lib/recipient-session"
@@ -47,6 +48,6 @@ async function handlePost(req: NextRequest) {
 
     return NextResponse.json({ success: true, message: "Notification dismissed" })
   } catch {
-    return NextResponse.json({ success: false, error: "Dismissal failed" }, { status: 500 })
+    return apiFailure("delete-notifications", "RECIPIENT_DISMISSAL_UNAVAILABLE", "Dismissal failed", 500)
   }
 }

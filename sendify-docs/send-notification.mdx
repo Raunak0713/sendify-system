@@ -21,3 +21,11 @@ export async function notifyAuction(recipientIds: string[], auctionId: string) {
 ```
 
 The send response reports acceptance and can include a notification ID. To display notifications for a signed-in account, follow the [authenticated feed setup](/component). The account ID routes notifications within the project. A verified recipient session authorizes history, dismissal, and live subscriptions.
+
+## Send limits and action links
+
+Each request can target up to 100 recipients. Keep each recipient ID within 256 characters and the notification text within 280 characters. The HTTP endpoint accepts a JSON body up to 160 KiB and returns HTTP 413 for a larger payload.
+
+The send budget allows 20 new send attempts per minute across server instances. Replaying a previously accepted request with the same idempotency key does not use the send budget again. SDK sends share the budget for their project, and dashboard sends share the budget for their owner account. An HTTP 429 response includes a `Retry-After` header with the number of seconds to wait before resubmitting.
+
+You can omit both action arguments for a plain notification. To include an action, supply button text up to 64 characters and an absolute HTTP or HTTPS URL up to 512 characters together. Use a URL without embedded credentials and encode any spaces in the destination.

@@ -8,7 +8,7 @@ import { getOwnedProject } from "./ownerIdentity"
 import { getScopedRecipientNotifications, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
 import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../lib/validations"
 import { getNotificationBalance } from "../lib/notification-balance"
-import { NOTIFICATIONS_PER_CREDIT } from "../lib/constants"
+import { NOTIFICATIONS_PER_CREDIT, RATE_LIMITS } from "../lib/constants"
 
 import { notificationFields } from "./notificationFields"
 
@@ -91,14 +91,17 @@ const acceptedSend = v.object({
   notificationId: v.id("notifications"),
 })
 
-const sendFailure = v.object({
+const sendFailure = v.union(v.object({
   error: v.union(
     v.literal("UNAUTHORIZED"),
     v.literal("INVALID_SEND"),
     v.literal("SEND_LIMIT"),
     v.literal("IDEMPOTENCY_CONFLICT"),
   ),
-})
+}), v.object({
+  error: v.literal("RATE_LIMIT"),
+  retryAfterSeconds: v.number(),
+}))
 
 type SendFailure = typeof sendFailure.type
 
@@ -152,7 +155,21 @@ export const createNotifications = internalMutation({
   },
   returns: v.union(sendFailure, acceptedSend),
   handler: async (ctx, args): Promise<SendFailure | typeof acceptedSend.type> => {
-    const projectId = ctx.db.normalizeId("projects", args.projectId)
+    const parsed = sendNotificationsApiSchema.safeParse({
+      projectId: args.projectId,
+      userIds: args.members,
+      content: args.content,
+      buttonText: args.buttonText,
+      buttonUrl: args.buttonUrl,
+    })
+    if (!parsed.success ||
+        (args.apiKey !== undefined && (!args.apiKey || args.apiKey.length > 256)) ||
+        (args.idempotencyKey !== undefined && !sendIdempotencyKeySchema.safeParse(args.idempotencyKey).success)) {
+      return { error: "INVALID_SEND" }
+    }
+
+    const { userIds, content, buttonText, buttonUrl } = parsed.data
+    const projectId = ctx.db.normalizeId("projects", parsed.data.projectId)
     const project = projectId ? await ctx.db.get(projectId) : null
     if (!project) return { error: "UNAUTHORIZED" }
 
@@ -166,7 +183,7 @@ export const createNotifications = internalMutation({
 
     let requestDigest: string | undefined
     if (args.idempotencyKey !== undefined) {
-      const intent = JSON.stringify([project._id, args.members, args.content, args.buttonText, args.buttonUrl])
+      const intent = JSON.stringify([project._id, userIds, content, buttonText, buttonUrl])
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(intent))
       requestDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
 
@@ -181,8 +198,24 @@ export const createNotifications = internalMutation({
       }
     }
 
+    const principal = args.apiKey === undefined ? owner : project
+    const now = Date.now()
+    const { max, windowMs } = RATE_LIMITS.SEND_NOTIFICATIONS
+    const previousBudget = principal.notificationSendBudget
+    const activeBudget = previousBudget && previousBudget.resetAt > now ? previousBudget : undefined
+    if (activeBudget && activeBudget.count >= max) {
+      return { error: "RATE_LIMIT", retryAfterSeconds: Math.ceil((activeBudget.resetAt - now) / 1_000) }
+    }
+
+    await ctx.db.patch(principal._id, {
+      notificationSendBudget: {
+        count: (activeBudget?.count ?? 0) + 1,
+        resetAt: activeBudget?.resetAt ?? now + windowMs,
+      },
+    })
+
     const { charged, remaining } = getNotificationBalance(owner)
-    const notificationsToSend = args.members.length
+    const notificationsToSend = userIds.length
 
     if (notificationsToSend > remaining) {
       return { error: "SEND_LIMIT" }
@@ -196,7 +229,7 @@ export const createNotifications = internalMutation({
     }
 
     const memberIds: Id<"members">[] = []
-    for (const devUserId of args.members) {
+    for (const devUserId of userIds) {
       const member = await recipientMembers(ctx, project._id, devUserId).first()
 
       if (!member) {
@@ -212,9 +245,9 @@ export const createNotifications = internalMutation({
 
     const notificationId = await ctx.db.insert("notifications", {
       projectId: project._id,
-      content: args.content,
-      buttonText: args.buttonText,
-      buttonUrl: args.buttonUrl,
+      content,
+      buttonText,
+      buttonUrl,
     })
 
     for (const memberId of memberIds) {
@@ -237,7 +270,7 @@ export const createNotifications = internalMutation({
     const outboxId = await ctx.db.insert("notificationOutbox", {
       projectId: project._id,
       notificationId,
-      userIds: args.members,
+      userIds,
       idempotencyKey: args.idempotencyKey,
       requestDigest,
       attempts: 0,

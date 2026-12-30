@@ -4,7 +4,7 @@ import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { fetchAction, fetchQuery } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
-import { withLogging } from "../../../../lib/api-logger"
+import { apiFailure, withLogging } from "../../../../lib/api-logger"
 import {
   fetchRazorpayPayment,
   razorpayCheckoutCallback,
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
       const keySecret = process.env.RAZORPAY_KEY_SECRET
       const fulfillmentToken = process.env.BILLING_FULFILLMENT_TOKEN
       if (!keyId || !keySecret || !fulfillmentToken) {
-        return NextResponse.json({ success: false, error: "Payment verification unavailable" }, { status: 503 })
+        return apiFailure("verify-payment", "PAYMENT_VERIFICATION_UNAVAILABLE", "Payment verification unavailable", 503)
       }
 
       const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = callback.data
@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
 
       const payment = await fetchRazorpayPayment(razorpay_payment_id, keyId, keySecret).catch(() => null)
       if (!payment) {
-        return NextResponse.json({ success: false, error: "Payment status temporarily unavailable" }, { status: 502 })
+        return apiFailure("verify-payment", "PROVIDER_PAYMENT_UNAVAILABLE", "Payment status temporarily unavailable", 502)
       }
 
       if (
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
         amountRefunded: payment.amount_refunded,
       }).catch(() => null)
       if (!result) {
-        return NextResponse.json({ success: false, error: "Payment verification unavailable" }, { status: 503 })
+        return apiFailure("verify-payment", "PAYMENT_VERIFICATION_UNAVAILABLE", "Payment verification unavailable", 503)
       }
 
       switch (result.outcome) {
@@ -116,6 +116,6 @@ export async function POST(req: NextRequest) {
       }
     })
   } catch {
-    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 })
+    return apiFailure("verify-payment", "PAYMENT_VERIFICATION_FAILED", "Internal server error", 500)
   }
 }

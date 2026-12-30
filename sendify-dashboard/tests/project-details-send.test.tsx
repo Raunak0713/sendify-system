@@ -2,17 +2,22 @@
 
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { auth } from "@clerk/nextjs/server"
-import { fetchAction } from "convex/nextjs"
+import { webcrypto } from "node:crypto"
+import { NotificationFeed } from "../../sendify/src/client"
+import { auth, currentUser } from "@clerk/nextjs/server"
+import { fetchAction, fetchMutation, fetchQuery } from "convex/nextjs"
 import { useMutation, useQuery } from "convex/react"
 import { getFunctionName } from "convex/server"
 import { convexTest } from "convex-test"
-import { ReadonlyURLSearchParams, useParams, useSearchParams } from "next/navigation"
+import { redirect, ReadonlyURLSearchParams, useParams, useSearchParams } from "next/navigation"
 import { NextRequest } from "next/server"
 import { toast } from "sonner"
 import { afterEach, expect, it, vi } from "vitest"
 import ProjectPage from "../app/(main)/dashboard/projects/[projectId]/page"
 import ProjectsPage from "../app/(main)/dashboard/projects/page"
+import OnboardingPage from "../app/(main)/onboarding/page"
+import { POST as recipientHistory } from "../app/api/v1/get-notifications/route"
+import { POST as issueSession } from "../app/api/v1/recipient-session/route"
 import { POST as send } from "../app/api/v1/send-notifications/route"
 import { api } from "../convex/_generated/api"
 import type { Id } from "../convex/_generated/dataModel"
@@ -20,15 +25,17 @@ import schema from "../convex/schema"
 
 const { push, replace } = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 
-vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }))
-vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn() }))
+vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn(), currentUser: vi.fn() }))
+vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn(), fetchMutation: vi.fn(), fetchQuery: vi.fn() }))
 vi.mock("convex/react", () => ({ useQuery: vi.fn(), useMutation: vi.fn(), useAction: vi.fn() }))
 vi.mock("next/navigation", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/navigation")>(),
+  redirect: vi.fn(),
   useParams: vi.fn(),
   useRouter: () => ({ push, replace }),
   useSearchParams: vi.fn(() => new URLSearchParams()),
 }))
+vi.mock("../../sendify/src/hooks/useNotificationSocket", () => ({ useNotificationSocket: () => () => {} }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 const modules = import.meta.glob("../convex/**/*.ts")
@@ -40,13 +47,28 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-it("takes a new project directly to setup and confirms the test in its scoped inbox", async () => {
+it("onboards an owner, opens project setup, and receives a retried test in a separate SDK feed", async () => {
   const backend = convexTest(schema, modules)
   const subject = "project-setup-fixture-owner"
   const owner = backend.withIdentity({ subject })
-  const ownerId = await owner.mutation(api.owner.createOwner, {
-    name: "Setup fixture", email: "setup@example.test", profileImg: "",
-  })
+  vi.stubGlobal("crypto", webcrypto)
+  vi.mocked(auth).mockResolvedValue({
+    userId: subject, getToken: async () => "fixture-clerk-token",
+  } as Awaited<ReturnType<typeof auth>>)
+  vi.mocked(currentUser).mockResolvedValue({
+    id: subject, firstName: "Setup fixture", emailAddresses: [{ emailAddress: "setup@example.test" }], imageUrl: "",
+  } as Awaited<ReturnType<typeof currentUser>>)
+  vi.mocked(fetchQuery).mockImplementation((ref, args = {}, options?: { token?: string }) =>
+    (options?.token === "fixture-clerk-token" ? owner : backend).query(ref, args),
+  )
+  vi.mocked(fetchMutation).mockImplementation((ref, args = {}, options?: { token?: string }) =>
+    (options?.token === "fixture-clerk-token" ? owner : backend).mutation(ref, args),
+  )
+  vi.mocked(redirect).mockImplementation((path) => { throw new Error(path) })
+  expect(await backend.run(({ db }) => db.query("owners").collect())).toHaveLength(0)
+  await expect(OnboardingPage()).rejects.toThrow("/dashboard/projects")
+  const [createdOwner] = await backend.run(({ db }) => db.query("owners").collect())
+  const ownerId = createdOwner!._id
   const projects = await owner.query(api.project.getAllProjects, {})
   expect(projects).toEqual([])
 
@@ -79,26 +101,43 @@ it("takes a new project directly to setup and confirms the test in its scoped in
     return preview
   })
 
-  vi.mocked(auth).mockResolvedValue({
-    userId: subject,
-    getToken: async () => "fixture-clerk-token",
-  } as Awaited<ReturnType<typeof auth>>)
-  vi.mocked(fetchAction).mockImplementation((reference, args = {}, options?: { token?: string }) =>
-    (options?.token === "fixture-clerk-token" ? owner : backend).action(reference, args),
-  )
+  let unavailable = true
+  vi.mocked(fetchAction).mockImplementation((ref, args = {}, options?: { token?: string }) => {
+    if (unavailable && getFunctionName(ref) === getFunctionName(api.notification.sendNotifications)) {
+      return Promise.reject(new Error("Synthetic dependency outage"))
+    }
+    return (options?.token === "fixture-clerk-token" ? owner : backend).action(ref, args)
+  })
   vi.stubEnv("SOCKET_SERVER_URL", relayUrl)
   vi.stubEnv("SOCKET_PUBLISHER_TOKEN", "fixture-project-setup-publisher")
   let acceptedId: Id<"notifications"> | undefined
+  const requestKeys: Array<string | null> = []
+  const dashboardOrigin = "https://dashboard.example.test"
+  const hostOrigin = "https://host.example.test"
+  vi.stubEnv("SENDIFY_EMBED_ORIGINS", hostOrigin)
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (url === `${relayUrl}/send-notification`) return new Response(null, { status: 204 })
+    if (url === `${dashboardOrigin}/api/v1/get-notifications`) {
+      expect(init.credentials).toBe("omit")
+      const headers = new Headers(init.headers)
+      headers.set("Origin", hostOrigin)
+      const response = await recipientHistory(new Request(url, { ...init, headers, signal: undefined }))
+      expect(response.headers.get("Access-Control-Allow-Origin")).toBe(hostOrigin)
+      return response
+    }
     expect(url).toBe("/api/v1/send-notifications")
     const request = new NextRequest("https://dashboard.example.test/api/v1/send-notifications", {
       ...init, signal: init.signal ?? undefined,
     })
     expect(await request.clone().json()).toMatchObject({ projectId, userIds: [developerUserId] })
-    expect(request.headers.get("Idempotency-Key")).toEqual(expect.any(String))
+    requestKeys.push(request.headers.get("Idempotency-Key"))
     const response = await send(request)
     const body = await response.clone().json()
+    if (unavailable) {
+      expect(response.status).toBe(500)
+      expect(body).toMatchObject({ success: false, code: "SEND_ACCEPTANCE_UNAVAILABLE" })
+      return response
+    }
     expect(body).toMatchObject({ success: true, projectId, delivery: "queued" })
     acceptedId = body.notificationId
     return response
@@ -110,6 +149,11 @@ it("takes a new project directly to setup and confirms the test in its scoped in
   expect(screen.getByRole("button", { name: "Create send key" })).toBeVisible()
   expect(screen.getByText("No test notifications yet.")).toBeVisible()
   await user.click(screen.getByRole("button", { name: "Send test notification" }))
+  expect(await screen.findByRole("alert")).toHaveTextContent("Failed to accept notification")
+  expect(await backend.run(({ db }) => db.query("notifications").collect())).toEqual([])
+  unavailable = false
+  await user.click(screen.getByRole("button", { name: "Send test notification" }))
+  expect(requestKeys).toEqual([expect.any(String), requestKeys[0]])
   expect(await screen.findByText("Test accepted. Waiting for it to appear in the preview…")).toBeVisible()
 
   const content = "Your Sendify test notification arrived."
@@ -134,8 +178,23 @@ it("takes a new project directly to setup and confirms the test in its scoped in
   expect(screen.getByRole("listitem")).toHaveTextContent(content)
   await user.click(screen.getByRole("tab", { name: "General" }))
   expect(replace).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=general`, { scroll: false })
+  // Mount the recipient SDK in its own React root and exercise its authenticated history request.
+  const getRecipientSession = async () => {
+    const response = await issueSession(new Request(`${dashboardOrigin}/api/v1/recipient-session`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(previewArgs),
+    }))
+    expect(response.status).toBe(200)
+    return response.json()
+  }
+  const host = render(<NotificationFeed
+    userId={developerUserId} projectId={projectId} baseUrl={dashboardOrigin} getRecipientSession={getRecipientSession}
+  />)
+  const feed = within(host.container)
+  await user.click(feed.getByRole("button", { name: /^Notifications/ }))
+  expect(await feed.findAllByText(content)).toHaveLength(1)
+  host.unmount()
   await backend.finishInProgressScheduledFunctions()
-})
+}, 15_000)
 
 it.each([
   { kind: "individual", open: /Send notification to /, submit: "Send Notification", recipientCount: 1 },

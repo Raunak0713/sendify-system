@@ -1,6 +1,11 @@
 import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 
+const notificationSendBudget = v.optional(v.object({
+  count: v.number(),
+  resetAt: v.number(),
+}))
+
 export default defineSchema({
   owners: defineTable({
     name: v.string(),
@@ -12,6 +17,7 @@ export default defineSchema({
     totalCredits: v.number(),
     remainingCredits: v.number(),
     notificationSent: v.number(),
+    notificationSendBudget,
     totalPurchasedNotifications: v.optional(v.number()),
     razorpayPaymentId: v.optional(v.string()),
   }).index("by_clerk_id", ["clerkId"]),
@@ -62,6 +68,7 @@ export default defineSchema({
     APIKEY: v.optional(v.string()),
     sendKeyHash: v.optional(v.string()),
     sendKeyVersion: v.optional(v.number()),
+    notificationSendBudget,
   }).index("by_owner", ["ownerId"]),
 
   notifications: defineTable({

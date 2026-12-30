@@ -5,8 +5,6 @@
  * process — it does not persist across cold starts.
  */
 
-import { RATE_LIMITS } from "./constants"
-
 interface Entry {
   count: number
   resetAt: number

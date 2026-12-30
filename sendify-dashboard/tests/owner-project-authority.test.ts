@@ -35,6 +35,24 @@ describe("verified dashboard ownership", () => {
     expect(stored?.clerkId).toBe("fixture-alice")
   })
 
+  it("returns a single owner and preserves its starting quota across concurrent first requests", async () => {
+    const t = convexTest(schema, modules)
+    const alice = t.withIdentity({ subject: "fixture-concurrent-alice" })
+
+    const [first, second] = await Promise.all([
+      alice.mutation(api.owner.createOwner, profile),
+      alice.mutation(api.owner.createOwner, { ...profile, name: "Second request" }),
+    ])
+    expect(first).toBe(second)
+
+    const owners = await t.run(({ db }) => db.query("owners").collect())
+    expect(owners).toHaveLength(1)
+    expect(owners[0]).toMatchObject({
+      _id: first, clerkId: "fixture-concurrent-alice", maxProjects: 3,
+      totalCredits: 5, remainingCredits: 5, notificationSent: 0, totalNotifications: 500,
+    })
+  })
+
   it("keeps owner project operations inside the verified owner scope", async () => {
     const t = convexTest(schema, modules)
     const alice = t.withIdentity({ subject: "fixture-alice" })
