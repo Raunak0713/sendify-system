@@ -2,6 +2,7 @@
 
 import { convexTest } from "convex-test"
 import type { ConvexReactClient } from "convex/react"
+import { convexToJson } from "convex/values"
 import { NextRequest } from "next/server"
 import { afterEach, expect, it, vi } from "vitest"
 import { POST as send } from "../../sendify-test/app/api/v1/send-notifications/route"
@@ -67,7 +68,7 @@ it.each([undefined, "https://convex.fixture.test/wrong", "wss://convex.fixture.t
   },
 )
 
-it("uses the same configured Convex origin for REST sends and inbox subscriptions", async () => {
+it("delivers the REST acceptance ID in the same deployment’s reactive inbox update and durable history", async () => {
   const deployment = "https://convex.fixture.test"
   vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", deployment)
   const backend = convexTest(schema, modules)
@@ -86,22 +87,33 @@ it("uses the same configured Convex origin for REST sends and inbox subscription
   })
   vi.stubGlobal("fetch", fixtureFetch)
 
-  const opened: URL[] = []
+  const opened: FixtureSocket[] = []
+  const querySets: {
+    baseVersion: number
+    newVersion: number
+    modifications: { type: string; queryId: number; udfPath: string; args: unknown[] }[]
+  }[] = []
   class FixtureSocket {
     onopen?: () => void
     onclose?: () => void
-    constructor(address: string) {
-      opened.push(new URL(address))
+    onmessage?: (event: { data: string }) => void
+    constructor(public readonly address: string) {
+      opened.push(this)
       queueMicrotask(() => this.onopen?.())
     }
-    send() {}
+    send(data: string) {
+      const message = JSON.parse(data)
+      if (message.type === "ModifyQuerySet") querySets.push(message)
+    }
     close() { this.onclose?.() }
   }
   vi.stubGlobal("WebSocket", FixtureSocket)
   await import("../../sendify-test/providers/ConvexClerkProvider")
   expect(connect).toHaveBeenCalledTimes(1)
   const client = connect.mock.calls[0][0]
-  const unsubscribe = client.watchQuery(api.member.getNotifications, { projectId }).onUpdate(() => {})
+  const inbox = client.watchQuery(api.member.getNotifications, { projectId })
+  const update = vi.fn()
+  const unsubscribe = inbox.onUpdate(update)
 
   try {
     const response = await send(new NextRequest("http://localhost/api/v1/send-notifications", {
@@ -111,10 +123,25 @@ it("uses the same configured Convex origin for REST sends and inbox subscription
     }))
     expect(response.status).toBe(200)
     const { notificationId } = await response.json()
-    expect(await recipient.query(api.member.getNotifications, { projectId }))
-      .toMatchObject([{ _id: notificationId, projectId, content: input.content }])
     expect(fixtureFetch).toHaveBeenCalledTimes(1)
-    expect(opened.map(url => url.origin)).toEqual(["wss://convex.fixture.test"])
+    expect(opened.map(socket => new URL(socket.address).origin)).toEqual(["wss://convex.fixture.test"])
+    expect(querySets).toHaveLength(1)
+    const { baseVersion, newVersion, modifications } = querySets[0]
+    expect(modifications).toMatchObject([{ type: "Add", udfPath: "member:getNotifications", args: [{ projectId }] }])
+
+    const rows = await recipient.query(api.member.getNotifications, { projectId })
+    expect(rows).toMatchObject([{ _id: notificationId, projectId, content: input.content }])
+    opened[0].onmessage?.({
+      data: JSON.stringify({
+        type: "Transition",
+        startVersion: { querySet: baseVersion, ts: "AAAAAAAAAAA=", identity: 0 },
+        endVersion: { querySet: newVersion, ts: "AQAAAAAAAAA=", identity: 0 },
+        modifications: [{ type: "QueryUpdated", queryId: modifications[0].queryId, value: convexToJson(rows), logLines: [], journal: null }],
+      }),
+    })
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(inbox.localQueryResult()).toEqual(rows)
+    expect(await recipient.query(api.member.getNotifications, { projectId })).toEqual(rows)
   } finally {
     unsubscribe()
     await client.close()

@@ -87,7 +87,10 @@ it("renders the accepted notification in the mounted inbox and dismisses that sa
   const { notificationId } = await response.json()
   await act(refreshInbox)
   expect(inbox).toMatchObject([{ _id: notificationId }])
-  expect(screen.getByText(content)).toBeTruthy()
+  expect(screen.getAllByText(content)).toHaveLength(1)
+  await act(refreshInbox)
+  expect(inbox).toMatchObject([{ _id: notificationId }])
+  expect(screen.getAllByText(content)).toHaveLength(1)
 
   fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }))
   await waitFor(() => expect(screen.queryByText(content)).toBeNull())
