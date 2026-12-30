@@ -15,8 +15,10 @@ export function newProjectSendKey(): string {
 
 export async function matchesProjectSendKey(project: Doc<"projects">, candidate: string): Promise<boolean> {
   const expected = project.sendKeyHash ?? (project.APIKEY === undefined ? null : await hashProjectSendKey(project.APIKEY))
-  if (expected === null) return false
+  return expected !== null && matchesKeyDigest(expected, candidate)
+}
 
+export async function matchesKeyDigest(expected: string, candidate: string): Promise<boolean> {
   const received = await hashProjectSendKey(candidate)
   let difference = 0
   for (let index = 0; index < received.length; index++) {

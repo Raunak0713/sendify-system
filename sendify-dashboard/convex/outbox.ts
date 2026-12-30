@@ -1,10 +1,52 @@
 import { v } from "convex/values"
 import { internal } from "./_generated/api"
-import { internalAction, internalMutation } from "./_generated/server"
+import { action, internalAction, internalMutation, internalQuery } from "./_generated/server"
+import { hashProjectSendKey, matchesKeyDigest } from "./projectSendKey"
 
 const publishDeadline = 5_000
 const claimDuration = 30_000
 const recoveryBatchSize = 100
+
+const publicationArgs = v.object({
+  outboxId: v.string(),
+  attempt: v.number(),
+  projectId: v.string(),
+  notificationId: v.string(),
+  userIds: v.array(v.string()),
+  content: v.string(),
+  buttonText: v.optional(v.string()),
+  buttonUrl: v.optional(v.string()),
+})
+
+export const authorizePublication = action({
+  args: { publisherToken: v.string(), publication: publicationArgs },
+  returns: v.boolean(),
+  handler: async (ctx, { publisherToken, publication }): Promise<boolean> => {
+    const expected = process.env.SOCKET_PUBLISHER_TOKEN
+    if (!expected || !(await matchesKeyDigest(await hashProjectSendKey(expected), publisherToken))) return false
+
+    return ctx.runQuery(internal.outbox.isClaimedPublication, { publication, now: Date.now() })
+  },
+})
+
+export const isClaimedPublication = internalQuery({
+  args: { publication: publicationArgs, now: v.number() },
+  returns: v.boolean(),
+  handler: async (ctx, { publication, now }) => {
+    const outboxId = ctx.db.normalizeId("notificationOutbox", publication.outboxId)
+    const entry = outboxId ? await ctx.db.get(outboxId) : null
+    if (!entry || entry.attempts !== publication.attempt || entry.publishedAt !== undefined ||
+        entry.claimExpiresAt === undefined || entry.claimExpiresAt <= now ||
+        entry.projectId !== publication.projectId || entry.notificationId !== publication.notificationId ||
+        !entry.userIds || entry.userIds.length !== publication.userIds.length ||
+        !entry.userIds.every((userId, index) => userId === publication.userIds[index])) return false
+
+    const notification = await ctx.db.get(entry.notificationId)
+    return notification !== null && notification.projectId === publication.projectId &&
+      notification.content === publication.content && notification.buttonText === publication.buttonText &&
+      notification.buttonUrl === publication.buttonUrl
+  },
+})
 
 export const claim = internalMutation({
   args: { outboxId: v.id("notificationOutbox") },
@@ -20,7 +62,8 @@ export const claim = internalMutation({
     }
 
     const attempt = entry.attempts + 1
-    await ctx.db.patch(outboxId, { attempts: attempt, nextAttemptAt: now + claimDuration })
+    const claimExpiresAt = now + claimDuration
+    await ctx.db.patch(outboxId, { attempts: attempt, nextAttemptAt: claimExpiresAt, claimExpiresAt })
     return {
       attempt,
       payload: {
@@ -46,6 +89,7 @@ export const complete = internalMutation({
       await ctx.db.patch(outboxId, {
         publishedAt: Date.now(),
         nextAttemptAt: undefined,
+        claimExpiresAt: undefined,
         userIds: undefined,
       })
       return null
@@ -53,7 +97,7 @@ export const complete = internalMutation({
 
     const retryDelay = Math.min(60_000, 1_000 * 2 ** Math.min(attempt - 1, 6))
     const nextAttemptAt = Date.now() + retryDelay
-    await ctx.db.patch(outboxId, { nextAttemptAt })
+    await ctx.db.patch(outboxId, { nextAttemptAt, claimExpiresAt: undefined })
     await ctx.scheduler.runAt(nextAttemptAt, internal.outbox.dispatch, { outboxId })
     return null
   },
@@ -95,7 +139,7 @@ export const dispatch = internalAction({
             "Content-Type": "application/json",
             Authorization: `Bearer ${publisherToken}`,
           },
-          body: JSON.stringify(claimed.payload),
+          body: JSON.stringify({ ...claimed.payload, outboxId, attempt: claimed.attempt }),
         })
         published = response.ok
       } catch {

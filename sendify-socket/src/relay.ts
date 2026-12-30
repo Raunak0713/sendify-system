@@ -9,10 +9,22 @@ export type RecipientScope = {
   expiresAt: number
 }
 
+export type Publication = {
+  outboxId: string
+  attempt: number
+  projectId: string
+  notificationId: string
+  userIds: string[]
+  content: string
+  buttonText?: string
+  buttonUrl?: string
+}
+
 type RelayOptions = {
   publisherToken: string
   frontendOrigin: string
   resolveRecipient: (token: string) => Promise<RecipientScope | null>
+  authorizePublication: (publication: Publication) => Promise<boolean>
 }
 
 function roomFor(projectId: string, developerUserId: string) {
@@ -25,7 +37,7 @@ function publisherAuthorized(header: string | undefined, publisherToken: string)
   return supplied.length === expected.length && timingSafeEqual(supplied, expected)
 }
 
-export function createRelay({ publisherToken, frontendOrigin, resolveRecipient }: RelayOptions) {
+export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, authorizePublication }: RelayOptions) {
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
 
   const app = express()
@@ -70,9 +82,11 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient }
       next()
     },
     express.json({ limit: "200kb" }),
-    (req, res) => {
-      const { projectId, notificationId, userIds, content, buttonText, buttonUrl } = req.body ?? {}
-      if (typeof projectId !== "string" || !projectId ||
+    async (req, res) => {
+      const { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl } = req.body ?? {}
+      if (typeof outboxId !== "string" || !outboxId ||
+          typeof attempt !== "number" || !Number.isSafeInteger(attempt) || attempt < 1 ||
+          typeof projectId !== "string" || !projectId ||
           typeof notificationId !== "string" || !notificationId ||
           typeof content !== "string" ||
           !Array.isArray(userIds) || !userIds.length || userIds.length > 100 ||
@@ -80,6 +94,17 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient }
           (buttonText !== undefined && typeof buttonText !== "string") ||
           (buttonUrl !== undefined && typeof buttonUrl !== "string")) {
         res.status(400).json({ error: "Invalid publication" })
+        return
+      }
+
+      try {
+        const publication = { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl }
+        if (!(await authorizePublication(publication))) {
+          res.status(403).json({ error: "Publication not authorized" })
+          return
+        }
+      } catch {
+        res.status(503).json({ error: "Publication authorization unavailable" })
         return
       }
 

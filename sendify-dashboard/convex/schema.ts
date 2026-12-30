@@ -79,6 +79,7 @@ export default defineSchema({
     requestDigest: v.optional(v.string()),
     attempts: v.number(),
     nextAttemptAt: v.optional(v.number()),
+    claimExpiresAt: v.optional(v.number()),
     publishedAt: v.optional(v.number()),
   })
     .index("by_project_and_intent", ["projectId", "idempotencyKey"])

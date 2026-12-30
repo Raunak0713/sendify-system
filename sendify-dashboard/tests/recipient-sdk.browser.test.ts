@@ -20,7 +20,7 @@ import { createRelay } from "../../sendify-socket/src/relay"
 import { POST as dismiss } from "../app/api/v1/delete-notifications/route"
 import { POST as history } from "../app/api/v1/get-notifications/route"
 import { POST as issue } from "../app/api/v1/recipient-session/route"
-import { api } from "../convex/_generated/api"
+import { api, internal } from "../convex/_generated/api"
 import type { Id } from "../convex/_generated/dataModel"
 import schema from "../convex/schema"
 
@@ -185,10 +185,13 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
     publisherToken: fixturePublisherKey,
     resolveRecipient: (recipientSessionToken) =>
       backend.action(api.notification.resolveRelayRecipientSession, { recipientSessionToken }),
+    authorizePublication: (publication) =>
+      backend.action(api.outbox.authorizePublication, { publisherToken: fixturePublisherKey, publication }),
   })
   relay.io.on("connection", (socket) => joined.push(socket.id))
 
   try {
+    vi.stubEnv("SOCKET_PUBLISHER_TOKEN", fixturePublisherKey)
     relayUrl = await listen(relay.server)
     await writeFile(entry, `
       import { createElement } from "react"
@@ -259,12 +262,18 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
 
     const visible = (text: string) => evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`)
     async function publish(project: Id<"projects">, notificationId: Id<"notifications">, content: string) {
+      const outboxId = await backend.run(({ db }) => db.insert("notificationOutbox", {
+        projectId: project, notificationId, userIds: [fixtureRecipient], attempts: 0, nextAttemptAt: Date.now(),
+      }))
+      const claim = await backend.mutation(internal.outbox.claim, { outboxId })
+      if (!claim) throw new Error("The fixture publication was not claimed")
       const response = await fetch(`${relayUrl}/send-notification`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${fixturePublisherKey}` },
-        body: JSON.stringify({ projectId: project, notificationId, content, userIds: [fixtureRecipient] }),
+        body: JSON.stringify({ ...claim.payload, content, outboxId, attempt: claim.attempt }),
       })
       expect(response.status).toBe(200)
+      await backend.mutation(internal.outbox.complete, { outboxId, attempt: claim.attempt, published: true })
     }
 
     await open("initial")
@@ -325,5 +334,6 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
     await rm(entryDirectory, { recursive: true, force: true })
     await rm(work, { recursive: true, force: true })
     vi.resetAllMocks()
+    vi.unstubAllEnvs()
   }
 }, 45_000)

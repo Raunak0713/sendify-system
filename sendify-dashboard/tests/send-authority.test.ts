@@ -71,6 +71,8 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
   const relay = createRelay({
     publisherToken,
     frontendOrigin: "*",
+    authorizePublication: (publication) =>
+      t.action(api.outbox.authorizePublication, { publisherToken, publication }),
     resolveRecipient: (recipientSessionToken) =>
       t.action(api.notification.resolveRelayRecipientSession, { recipientSessionToken }),
   })
