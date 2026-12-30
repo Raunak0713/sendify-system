@@ -1,34 +1,10 @@
 import { fetchQuery } from "convex/nextjs";
-import { ConvexError } from "convex/values";
-import { NextResponse } from "next/server";
 import { api } from "../../../../convex/_generated/api";
-import { getConvexSessionToken } from "../../../../lib/convex-session";
+import { demoApiError, demoApiSuccess, isDemoId, withDemoSession } from "../../../../lib/demo-api";
 
-const headers = { "Cache-Control": "no-store" };
+export const POST = withDemoSession("Unable to load notifications", async ({ projectId }, token) => {
+  if (!isDemoId(projectId)) return demoApiError("INVALID_REQUEST", "projectId is required");
 
-export async function POST(request: Request) {
-  try {
-    const token = await getConvexSessionToken();
-    if (!token) {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers });
-    }
-
-    const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-    if (contentType !== "application/json") {
-      return NextResponse.json({ success: false, error: "Expected application/json" }, { status: 415, headers });
-    }
-
-    const body = await request.json().catch(() => null);
-    if (typeof body?.projectId !== "string" || !body.projectId) {
-      return NextResponse.json({ success: false, error: "projectId is required" }, { status: 400, headers });
-    }
-
-    const notifications = await fetchQuery(api.member.getNotifications, { projectId: body.projectId }, { token });
-    return NextResponse.json({ success: true, notifications }, { headers });
-  } catch (error) {
-    if (error instanceof ConvexError && error.data === "Unauthorized") {
-      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers });
-    }
-    return NextResponse.json({ success: false, error: "Unable to load notifications" }, { status: 500, headers });
-  }
-}
+  const notifications = await fetchQuery(api.member.getNotifications, { projectId }, { token });
+  return demoApiSuccess({ notifications });
+});
