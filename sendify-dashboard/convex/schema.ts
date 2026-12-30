@@ -116,7 +116,9 @@ export default defineSchema({
   members: defineTable({
     projectId: v.id("projects"),
     developerUserId: v.string(),
+    lastNotificationAt: v.optional(v.number()),
   })
+    .index("by_last_notification", ["lastNotificationAt"])
     .index("by_project_and_recipient", ["projectId", "developerUserId"])
     .index("by_projectId", ["projectId"]),
 
@@ -139,6 +141,10 @@ export default defineSchema({
     .index("by_notification_and_member", ["notificationId", "memberId"])
     .index("by_member", ["memberId"])
     .index("by_project", ["projectId"]),
+
+  retentionProgress: defineTable({
+    orphanCursor: v.union(v.string(), v.null()),
+  }),
 
   notificationDismissalAudits: defineTable({
     projectId: v.id("projects"),

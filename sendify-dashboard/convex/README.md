@@ -88,3 +88,14 @@ function handleButtonPress() {
 Use the Convex CLI to push your functions to a deployment. See everything
 the Convex CLI can do by running `npx convex -h` in your project root
 directory. To learn more, launch the docs with `npx convex docs`.
+
+## Notification retention
+
+The notification retention job runs every minute and commits bounded batches.
+
+- Project memberships expire after 30 days without an accepted notification. Removing a member revokes its history immediately and schedules bounded removal of its inbox links.
+- Notification payloads expire 90 days after acceptance. Payloads remain available in project history during that period even if every inbox link is dismissed or removed. Expiry does not refund quota.
+- Inbox links end when their membership or payload expires. The job saves its orphan scan cursor so it can resume reconciliation of links with missing references.
+- Outbox and dismissal audit records follow the project lifecycle. Outbox records retain the idempotency receipt after payload expiry. Terminal delivery processing removes the queued recipient IDs. Recipient session tokens expire independently after one hour.
+
+The first retention passes initialize activity for legacy memberships from the latest indexed inbox link or membership creation time. Cleanup processes records strictly older than each cutoff. The `notification_retention` and `removed_member_retention` function logs report aggregate counts per batch.

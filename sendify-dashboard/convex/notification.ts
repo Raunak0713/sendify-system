@@ -283,9 +283,11 @@ export const createNotifications = internalMutation({
         const newMemberId = await ctx.db.insert("members", {
           developerUserId: devUserId,
           projectId: project._id,
+          lastNotificationAt: now,
         })
         memberIds.push(newMemberId)
       } else {
+        await ctx.db.patch(member._id, { lastNotificationAt: now })
         memberIds.push(member._id)
       }
     }

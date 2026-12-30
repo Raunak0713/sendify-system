@@ -23,6 +23,7 @@ import type * as owner from "../owner.js";
 import type * as project from "../project.js";
 import type * as projectDeletion from "../projectDeletion.js";
 import type * as recipientSession from "../recipientSession.js";
+import type * as retention from "../retention.js";
 
 /**
  * A utility for referencing Convex functions in your app's API.
@@ -43,6 +44,7 @@ declare const fullApi: ApiFromModules<{
   project: typeof project;
   projectDeletion: typeof projectDeletion;
   recipientSession: typeof recipientSession;
+  retention: typeof retention;
 }>;
 export declare const api: FilterApi<
   typeof fullApi,

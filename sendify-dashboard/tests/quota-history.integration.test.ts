@@ -100,8 +100,8 @@ it("expires links older than the cutoff while retaining history at the boundary 
   })
   await expect(reconcile()).resolves.toMatchObject({ verified: 1, quarantined: 1 })
   await expect(reconcile()).resolves.toMatchObject({ verified: 0, quarantined: 0 })
-  await backend.mutation(internal.member.deleteInactiveUsers, {})
-  await backend.mutation(internal.member.deleteInactiveUsers, {})
+  await backend.mutation(internal.retention.sweep, {})
+  await backend.mutation(internal.retention.sweep, {})
 
   await backend.run(async ({ db }) => {
     expect(await db.get(expired.memberId)).toBeNull()

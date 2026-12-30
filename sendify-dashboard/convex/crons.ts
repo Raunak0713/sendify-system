@@ -3,7 +3,7 @@ import { internal } from "./_generated/api"
 
 const crons = cronJobs()
 
-crons.interval("delete inactive users", { hours: 720 }, internal.member.deleteInactiveUsers)
+crons.interval("apply notification retention", { minutes: 1 }, internal.retention.sweep)
 
 crons.interval("recover notification dispatch", { minutes: 1 }, internal.outbox.recoverPending)
 

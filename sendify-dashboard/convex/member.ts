@@ -1,4 +1,4 @@
-import { action, internalMutation, internalQuery, mutation } from "./_generated/server"
+import { action, internalQuery, mutation } from "./_generated/server"
 import { internal } from "./_generated/api"
 import { ConvexError, v } from "convex/values"
 import type { Doc } from "./_generated/dataModel"
@@ -92,37 +92,6 @@ export const deleteUserNotifications = mutation({
   },
 })
 
-export const deleteInactiveUsers = internalMutation({
-  handler: async (ctx) => {
-    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
-    const cutoff = Date.now() - THIRTY_DAYS_MS
-
-    const members = await ctx.db.query("members").collect()
-
-    for (const member of members) {
-      const recentNotification = await ctx.db
-        .query("notificationMembers")
-        .withIndex("by_member", (q) => q.eq("memberId", member._id))
-        .order("desc")
-        .first()
-
-      if (!recentNotification || recentNotification._creationTime < cutoff) {
-        const notificationMembersToDelete = await ctx.db
-          .query("notificationMembers")
-          .withIndex("by_member", (q) => q.eq("memberId", member._id))
-          .collect()
-
-        for (const notificationMember of notificationMembersToDelete) {
-          await ctx.db.delete(notificationMember._id)
-        }
-
-        // Delete the member
-        await ctx.db.delete(member._id)
-      }
-    }
-  },
-})
-
 export const deleteMember = mutation({
   args: {
     id: v.id("members"),
@@ -133,5 +102,6 @@ export const deleteMember = mutation({
     if (!(await getOwnedProject(ctx, member.projectId))) throw new Error("Access denied")
 
     await ctx.db.delete(args.id)
+    await ctx.scheduler.runAfter(0, internal.retention.purgeRemovedMemberLinks, { memberId: args.id })
   },
 })
