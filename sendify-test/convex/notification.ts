@@ -1,47 +1,60 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation } from "./_generated/server";
-import { Id } from "./_generated/dataModel";
+import { parseDemoSendInput } from "./demoSendInput";
+import { requireOwnedProject } from "./projectAuthority";
+
+const dailyRecipientLimit = 50;
+const millisecondsPerDay = 86_400_000;
 
 export const createNotifications = mutation({
   args: {
-    members: v.array(v.string()),
+    projectId: v.string(),
+    userIds: v.array(v.string()),
     content: v.string(),
     buttonText: v.optional(v.string()),
     buttonUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const projectId = "j9766ejvrqcmmsn5hbnearpc497baxrb" as Id<"projects">;
+    const send = parseDemoSendInput(args);
+    if (!send) throw new ConvexError({ code: "INVALID_SEND" });
 
-    const memberIds: Id<"members">[] = [];
-    for (const devUserId of args.members) {
-      let member = await ctx.db
-        .query("members")
-        .filter((q) => q.eq(q.field("developerUserId"), devUserId))
-        .first();
+    const projectId = ctx.db.normalizeId("projects", send.projectId);
+    if (!projectId) throw new ConvexError({ code: "FORBIDDEN" });
+    const project = await requireOwnedProject(ctx, projectId);
 
-      if (!member) {
-        const newMemberId = await ctx.db.insert("members", {
-          developerUserId: devUserId,
-          projectId: projectId,
-        });
-        memberIds.push(newMemberId);
-      } else {
-        memberIds.push(member._id);
-      }
+    const day = Math.floor(Date.now() / millisecondsPerDay);
+    const quota = await ctx.db
+      .query("demoSendQuotas")
+      .withIndex("by_owner", (q) => q.eq("ownerId", project.ownerId))
+      .unique();
+    const recipientsSent = (quota?.day === day ? quota.recipientsSent : 0) + send.userIds.length;
+    if (recipientsSent > dailyRecipientLimit) {
+      throw new ConvexError({ code: "SEND_LIMIT" });
+    }
+    if (quota) {
+      await ctx.db.patch(quota._id, { day, recipientsSent });
+    } else {
+      await ctx.db.insert("demoSendQuotas", { ownerId: project.ownerId, day, recipientsSent });
     }
 
     const notificationId = await ctx.db.insert("notifications", {
       projectId,
-      content: args.content,
-      buttonText: args.buttonText,
-      buttonUrl: args.buttonUrl,
+      senderOwnerId: project.ownerId,
+      content: send.content,
+      buttonText: send.buttonText,
+      buttonUrl: send.buttonUrl,
     });
 
-    for (const memberId of memberIds) {
-      await ctx.db.insert("notificationMembers", {
-        notificationId,
-        memberId,
-      });
+    for (const developerUserId of send.userIds) {
+      const member = await ctx.db
+        .query("members")
+        .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+        .filter((q) => q.eq(q.field("developerUserId"), developerUserId))
+        .first();
+      const memberId = member?._id ?? await ctx.db.insert("members", { projectId, developerUserId });
+      await ctx.db.insert("notificationMembers", { notificationId, memberId });
     }
+
+    return { notificationId };
   },
 });

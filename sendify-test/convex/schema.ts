@@ -16,8 +16,15 @@ export default defineSchema({
     APIKEY: v.optional(v.string()),
   }).index("by_owner", ["ownerId"]),
 
+  demoSendQuotas: defineTable({
+    ownerId: v.id("owners"),
+    day: v.number(),
+    recipientsSent: v.number(),
+  }).index("by_owner", ["ownerId"]),
+
   notifications: defineTable({
     projectId: v.id("projects"),
+    senderOwnerId: v.optional(v.id("owners")),
     content: v.string(),
     buttonText: v.optional(v.string()),
     buttonUrl: v.optional(v.string()),
