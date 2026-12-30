@@ -1,49 +1,68 @@
 ---
-title: "Component"
-description: "Everything you need to know about Sendify’s component (because reading docs is fun, right?)."
+title: "Notification feed"
+description: "Connect the notification feed to your application's authenticated recipient sessions."
 ---
 
-## The Essentials
+## Choose the project and identify the recipient
 
-Alright, listen up. Sendify is all about making real-time notifications stupidly simple. To achieve that, we give you **one** main component: `NotificationFeed`. That’s it. No fluff, no nonsense.
+Use one stable, opaque application account ID per recipient within a project. Use that ID as the send recipient and as the feed's `userId`. The project ID scopes the inbox and the recipient ID identifies a row within it. The feed's props serve as UI scope. Sendify authorizes history, dismissal, and live subscriptions with a short-lived recipient session scoped to both IDs.
 
-## `NotificationFeed`
+Keep the project's send key on your server. It authorizes sends for that project. Your application's authentication and authorization checks determine which users can trigger a send and which recipient session your server can return.
 
-This bad boy does all the heavy lifting. It fetches notifications, listens for real-time updates, and makes you look like a genius.
+## Issue a recipient session on your server
 
-## How to Use It
+Expose a same-origin `POST /api/sendify/session` route in your application. For each request:
 
-## First, do you even have your API keys set up?
+1. Check the application's signed-in session and verify that the account can use the configured project. Derive the recipient ID from that session or from your account database.
+2. Have your trusted backend issue a session for that project and recipient. The Sendify dashboard's `POST /api/v1/recipient-session` accepts `{ projectId, developerUserId }` and requires authenticated Sendify project-owner access. Use a project-owner integration on your server. Keep that identity and the send key out of the browser.
+3. Return only `{ recipientSession, expiresAt }` with `Cache-Control: no-store`. Return HTTP 401 for a signed-out caller and HTTP 403 for an account outside the project. The browser sends no recipient or project override to your route.
 
-If not, what are you even doing here? Go back and actually follow the [installation guide](https://docs.sendify.100xbuild.com/installation). I’ll wait. (But seriously, you need them for this to work, genius.)
+If you operate the Sendify backend yourself, an authenticated project-owner backend can also issue sessions through the owner-checked Convex mutation `recipientSession:createRecipientSession`. The [testing guide](/testing) includes a synthetic fixture for that setup. In a customer-facing application, authenticate customers in your app and keep the project-owner session with the trusted backend that issues their scoped recipient sessions.
 
-## Now, let’s use `NotificationFeed` like a pro.
+## Mount the feed
 
-```tsx
-import { NotificationFeed } from "sendify/client";
+Render this client component for a signed-in account. Supply the scoped project and recipient from your authenticated app. Unmount the feed when the user signs out. If you run your own Sendify deployment, set both the API and relay URLs for that deployment.
 
-const Page = () => {
-  return (
-    <div>
-      <NotificationFeed userId="unique-user-id" />
-    </div>
-  );
+```tsx components/inbox.tsx
+"use client";
+
+import { NotificationFeed, type RecipientSessionProvider } from "sendify/client";
+
+const getRecipientSession: RecipientSessionProvider = async () => {
+  const response = await fetch("/api/sendify/session", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) return null;
+
+  const { recipientSession, expiresAt } = await response.json();
+  if (typeof recipientSession !== "string" || typeof expiresAt !== "number") return null;
+  return { recipientSession, expiresAt };
 };
 
-export default Page;
+export function Inbox({
+  projectId,
+  recipientId,
+  baseUrl,
+  socketUrl,
+}: {
+  projectId: string;
+  recipientId: string;
+  baseUrl?: string;
+  socketUrl?: string;
+}) {
+  return (
+    <NotificationFeed
+      key={JSON.stringify([projectId, recipientId])}
+      projectId={projectId}
+      userId={recipientId}
+      getRecipientSession={getRecipientSession}
+      baseUrl={baseUrl}
+      socketUrl={socketUrl}
+    />
+  );
+}
 ```
 
-## About `userId` (a.k.a. The Most Important Thing Here)
-
-Listen up, because this is crucial. The `userId` **MUST BE UNIQUE** per user. That means:
-
-- An **email**? Sure.
-- A **database ID**? Perfect.
-- A completely random string you pulled out of thin air? Sure, as long as it's actually unique per user. Don't make it weird.
-- The same `userId` for all users? Absolutely not. Don’t do that. Ever.
-
-If you mess this up, your users will start seeing each other’s notifications. Unless you’re building a chaotic social experiment, that’s probably **not** what you want.
-
-## That’s It.
-
-You now know how to use Sendify’s one and only component. No unnecessary bloat, no overcomplicated nonsense—just clean, real-time notifications. Now go forth and notify the world. 🚀
+The SDK calls the provider for the session it presents to the history and dismissal APIs and to the relay. It handles session expiry and refresh. Keep the callback stable while the account and project stay the same.
