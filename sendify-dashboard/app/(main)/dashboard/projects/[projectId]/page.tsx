@@ -7,7 +7,7 @@ import { Button } from "../../../../../components/ui/button"
 import { Input } from "../../../../../components/ui/input"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../../../../components/ui/tabs"
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "../../../../../components/ui/table"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../../../components/ui/dialog"
+import { DestructiveActionDialog } from "../../../../../components/DestructiveActionDialog"
 import {
   Trash2,
   Rocket,
@@ -55,9 +55,11 @@ function ProjectDetails() {
   const projectName = projectData?.project?.name ?? ""
   const [newName, setNewName] = useState(projectName)
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false)
-  const [memberToDelete, setMemberToDelete] = useState<Id<"members"> | null>(null)
+  const [memberToDelete, setMemberToDelete] = useState<{ id: Id<"members">; userId: string } | null>(null)
+  const deleteProjectTrigger = useRef<HTMLButtonElement>(null)
+  const removeMemberTrigger = useRef<HTMLButtonElement>(null)
+  const membersTab = useRef<HTMLButtonElement>(null)
   const [isUpdating, setIsUpdating] = useState(false)
-  const [isDeleting, setIsDeleting] = useState(false)
   const [composerTarget, setComposerTarget] = useState<ComposerTarget | null>(null)
   const composerOpener = useRef<HTMLButtonElement>(null)
   const [bulkAcceptance, setBulkAcceptance] = useState<{ projectId: string; count: number } | null>(null)
@@ -83,29 +85,6 @@ function ProjectDetails() {
       toast.error("Failed to update project name", toastStyles.error)
     } finally {
       setIsUpdating(false)
-    }
-  }
-
-  const handleDeleteProject = async () => {
-    setIsDeleting(true)
-    try {
-      await deleteProject({ id: projectId })
-      toast.success("Project deleted", toastStyles.success)
-      router.push("/dashboard/projects")
-    } catch {
-      toast.error("Failed to delete project", toastStyles.error)
-      setIsDeleting(false)
-      setOpenDeleteDialog(false)
-    }
-  }
-
-  const handleDeleteMember = async (memberId: Id<"members">) => {
-    try {
-      await deleteMember({ id: memberId })
-      toast.success("Member removed", toastStyles.success)
-      setMemberToDelete(null)
-    } catch {
-      toast.error("Failed to remove member", toastStyles.error)
     }
   }
 
@@ -245,6 +224,7 @@ function ProjectDetails() {
               Setup
             </TabsTrigger>
             <TabsTrigger
+              ref={membersTab}
               value="members"
               className="flex items-center gap-2 data-[state=active]:bg-gradient-to-r data-[state=active]:from-[#FF4D00]/20 data-[state=active]:to-[#FFC700]/20 data-[state=active]:text-white rounded-lg px-4 py-2 text-sm"
             >
@@ -339,7 +319,12 @@ function ProjectDetails() {
                         </TableCell>
                         <TableCell className="text-center">
                           <button
-                            onClick={() => setMemberToDelete(member._id)}
+                            type="button"
+                            aria-label={`Remove member ${member.developerUserId}`}
+                            onClick={(event) => {
+                              removeMemberTrigger.current = event.currentTarget
+                              setMemberToDelete({ id: member._id, userId: member.developerUserId })
+                            }}
                             className="p-2 rounded-lg text-[#9A9A9A] hover:text-red-400 hover:bg-red-500/10 transition-all"
                           >
                             <Trash2 size={14} />
@@ -395,15 +380,16 @@ function ProjectDetails() {
                     <div>
                       <p className="font-medium text-white text-sm">Delete Project</p>
                       <p className="text-xs text-[#9A9A9A] mt-0.5">
-                        This action cannot be undone. All data will be permanently removed.
+                        Permanently deletes this project and invalidates its send credentials.
                       </p>
                     </div>
                     <Button
+                      ref={deleteProjectTrigger}
                       onClick={() => setOpenDeleteDialog(true)}
                       className="bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-full px-4 h-9 text-sm border border-red-500/20"
                     >
                       <Trash2 size={14} className="mr-1.5" />
-                      Delete
+                      Delete project
                     </Button>
                   </div>
                 </div>
@@ -429,70 +415,40 @@ function ProjectDetails() {
         restoreFocus={() => composerOpener.current?.focus()}
       />
 
-      {/* Member delete confirmation */}
-      <Dialog open={!!memberToDelete} onOpenChange={(open) => !open && setMemberToDelete(null)}>
-        <DialogContent className="bg-[#1A1A1D] border border-white/10 rounded-2xl shadow-2xl max-w-sm">
-          <div className="flex flex-col items-center text-center p-2">
-            <div className="w-14 h-14 rounded-2xl bg-red-500/10 flex items-center justify-center mb-4">
-              <AlertTriangle className="w-7 h-7 text-red-500" />
-            </div>
-            <DialogHeader>
-              <DialogTitle className="text-xl font-bold text-white">Remove Member</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm text-[#9A9A9A] mt-2 mb-6 max-w-sm">
-              Are you sure? The member will no longer receive notifications from this project.
-            </p>
-            <DialogFooter className="flex gap-3 w-full">
-              <Button
-                onClick={() => setMemberToDelete(null)}
-                variant="ghost"
-                className="flex-1 text-[#9A9A9A] hover:text-white rounded-full h-10"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={() => memberToDelete && handleDeleteMember(memberToDelete)}
-                className="flex-1 bg-red-500 hover:bg-red-600 text-white rounded-full h-10"
-              >
-                Remove
-              </Button>
-            </DialogFooter>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DestructiveActionDialog
+        open={!!memberToDelete}
+        title={`Remove member ${memberToDelete?.userId ?? ""}?`}
+        description={`This removes the member from ${project.name}’s roster. Sending to this user ID again will recreate the member.`}
+        actionLabel="Remove member"
+        pendingLabel="Removing member…"
+        failureMessage="Could not remove the member. Try again or cancel."
+        onConfirm={() => memberToDelete ? deleteMember({ id: memberToDelete.id }) : Promise.reject()}
+        onClose={() => setMemberToDelete(null)}
+        onSuccess={() => toast.success("Member removed", toastStyles.success)}
+        restoreFocus={(confirmed) => {
+          const trigger = removeMemberTrigger.current
+          if (!confirmed && trigger?.isConnected) trigger.focus()
+          else membersTab.current?.focus()
+        }}
+      />
 
-      {/* Project delete confirmation */}
-      <Dialog open={openDeleteDialog} onOpenChange={setOpenDeleteDialog}>
-        <DialogContent className="bg-[#1A1A1D] border border-white/10 rounded-2xl shadow-2xl max-w-md">
-          <div className="flex flex-col items-center text-center p-2">
-            <div className="w-14 h-14 rounded-2xl bg-red-500/10 flex items-center justify-center mb-4">
-              <AlertTriangle className="w-7 h-7 text-red-500" />
-            </div>
-            <DialogHeader>
-              <DialogTitle className="text-xl font-bold text-white">Delete Project</DialogTitle>
-            </DialogHeader>
-            <p className="text-sm text-[#9A9A9A] mt-2 mb-6 max-w-sm">
-              Are you sure? This will permanently delete the project, all members, notifications, and associated data.
-            </p>
-            <DialogFooter className="flex gap-3 w-full">
-              <Button
-                onClick={() => setOpenDeleteDialog(false)}
-                variant="ghost"
-                className="flex-1 text-[#9A9A9A] hover:text-white rounded-full h-10"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleDeleteProject}
-                disabled={isDeleting}
-                className="flex-1 bg-red-500 hover:bg-red-600 text-white rounded-full h-10"
-              >
-                {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm Delete"}
-              </Button>
-            </DialogFooter>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <DestructiveActionDialog
+        open={openDeleteDialog}
+        title={`Delete project ${project.name}?`}
+        description="This permanently deletes the project, its members, notification history, and queued notifications. Its send credentials will stop working."
+        actionLabel="Delete project"
+        pendingLabel="Deleting project…"
+        failureMessage="Could not delete the project. Try again or cancel."
+        onConfirm={() => deleteProject({ id: projectId })}
+        onClose={() => setOpenDeleteDialog(false)}
+        onSuccess={() => {
+          toast.success("Project deleted", toastStyles.success)
+          router.replace("/dashboard/projects#project-list-heading")
+        }}
+        restoreFocus={(confirmed) => {
+          if (!confirmed) deleteProjectTrigger.current?.focus()
+        }}
+      />
     </div>
   )
 }

@@ -60,7 +60,7 @@ export default function ProjectsPage() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10 animate-fade-in">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white">
+            <h1 id="project-list-heading" tabIndex={-1} className="text-3xl font-bold tracking-tight text-white">
               Your Projects
             </h1>
             <p className="text-[#9A9A9A] mt-1">Manage and organize your projects</p>
