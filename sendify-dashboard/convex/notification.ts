@@ -168,7 +168,9 @@ export const createNotifications = internalMutation({
       return { error: "INVALID_SEND" }
     }
 
-    const { userIds, content, buttonText, buttonUrl } = parsed.data
+    const { userIds: requestedUserIds, content, buttonText, buttonUrl } = parsed.data
+    // External IDs are opaque within a project. Preserve spelling and whitespace.
+    const userIds = [...new Set(requestedUserIds)]
     const projectId = ctx.db.normalizeId("projects", parsed.data.projectId)
     const project = projectId ? await ctx.db.get(projectId) : null
     if (!project) return { error: "UNAUTHORIZED" }
@@ -183,9 +185,12 @@ export const createNotifications = internalMutation({
 
     let requestDigest: string | undefined
     if (args.idempotencyKey !== undefined) {
-      const intent = JSON.stringify([project._id, userIds, content, buttonText, buttonUrl])
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(intent))
-      requestDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+      const digestFor = async (recipients: string[]) => {
+        const intent = JSON.stringify([project._id, recipients, content, buttonText, buttonUrl])
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(intent))
+        return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+      }
+      requestDigest = await digestFor(userIds)
 
       const previous = await ctx.db.query("notificationOutbox")
         .withIndex("by_project_and_intent", (q) =>
@@ -193,7 +198,11 @@ export const createNotifications = internalMutation({
         )
         .unique()
       if (previous) {
-        if (previous.requestDigest !== requestDigest) return { error: "IDEMPOTENCY_CONFLICT" }
+        if (
+          previous.requestDigest !== requestDigest &&
+          // Previously accepted duplicate sends used the original list in their digest.
+          (requestedUserIds.length === userIds.length || previous.requestDigest !== await digestFor(requestedUserIds))
+        ) return { error: "IDEMPOTENCY_CONFLICT" }
         return { projectId: project._id, notificationId: previous.notificationId }
       }
     }

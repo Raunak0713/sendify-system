@@ -48,6 +48,7 @@ export const updateProjectNameSchema = z.object({
 // ─── API payloads (server-side) ──────────────────────
 export const sendIdempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 
+// Cap the submitted array before the writer deduplicates exact external IDs.
 export const MAX_SEND_RECIPIENTS = 100
 
 export const sendNotificationsApiSchema = z.object({

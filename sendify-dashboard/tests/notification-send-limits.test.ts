@@ -138,3 +138,58 @@ it("enforces the canonical action policy before an internal writer can debit quo
     }
   })
 })
+
+it("charges and queues one delivery per exact project-scoped recipient through each writer", async () => {
+  const { backend, owner, ownerId, payload, projectId } = await setup()
+  const { projectId: neighbor } = await owner.mutation(api.project.createProject, { name: "Neighbor" })
+  const recipients = ["Case", "case", " Case "]
+  const userIds = ["Case", "case", "Case", " Case ", "case"]
+  await backend.run(async ({ db }) => {
+    await db.patch(ownerId, { totalPurchasedNotifications: 9, totalCredits: 0, remainingCredits: 0 })
+    await db.insert("members", { projectId: neighbor, developerUserId: "Case" })
+  })
+  vi.mocked(fetchAction).mockImplementation((reference, args = {}) => backend.action(reference, args))
+
+  const send = (ids: string[]) => POST(new NextRequest(endpoint, {
+    method: "POST",
+    headers: {
+      "X-API-Key": sendKey,
+      "X-Project-ID": projectId,
+      "Idempotency-Key": "duplicate-recipients",
+    },
+    body: JSON.stringify({ ...payload, userIds: ids }),
+  }))
+  const response = await send(userIds)
+  expect(response.status).toBe(200)
+  const { notificationId } = await response.json()
+  expect(await (await send(recipients)).json()).toMatchObject({ notificationId })
+  expect((await send(["Case", "Case"])).status).toBe(409)
+
+  const direct = await owner.action(api.notification.sendNotifications, { ...payload, userIds })
+  expect(direct).toMatchObject({ delivery: "queued" })
+  expect(await backend.mutation(internal.notification.createNotifications, {
+    projectId,
+    members: userIds,
+    content: payload.content,
+    subject: "send-limits-owner",
+  })).toMatchObject({ projectId })
+
+  await backend.run(async ({ db }) => {
+    expect((await db.get(ownerId))?.notificationSent).toBe(9)
+    const rows = await db.query("notifications").collect()
+    expect(rows).toHaveLength(3)
+    const outbox = await db.query("notificationOutbox").collect()
+    expect(outbox.map((entry) => entry.userIds)).toEqual([recipients, recipients, recipients])
+    for (const row of rows) {
+      const links = await db.query("notificationMembers")
+        .withIndex("by_notification", (q) => q.eq("notificationId", row._id)).collect()
+      expect(links).toHaveLength(3)
+      const members = await Promise.all(links.map((link) => db.get(link.memberId)))
+      expect(members.map((member) => [member?.projectId, member?.developerUserId]))
+        .toEqual(recipients.map((recipient) => [projectId, recipient]))
+    }
+    const scopedMembers = await db.query("members")
+      .withIndex("by_projectId", (q) => q.eq("projectId", projectId)).collect()
+    expect(scopedMembers.map((member) => member.developerUserId)).toEqual(recipients)
+  })
+})
