@@ -41,3 +41,69 @@ jobs:
           }
           console.log(`Installed reviewed Next.js ${actual}`)
           NODE
+
+  dashboard-validation:
+    name: Dashboard ${{ matrix.gate }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: [lint, typecheck, test, build]
+    defaults:
+      run:
+        working-directory: sendify-dashboard
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            sendify/package-lock.json
+            sendify-socket/package-lock.json
+            sendify-dashboard/package-lock.json
+      - name: Install dashboard dependencies from the lockfile
+        run: npm ci --legacy-peer-deps
+      # Dashboard tests import the local SDK and relay. Next also type-checks these tests.
+      - name: Install SDK dependencies from the lockfile
+        if: matrix.gate != 'lint'
+        working-directory: sendify
+        run: npm ci --legacy-peer-deps
+      - name: Install relay dependencies from the lockfile
+        if: matrix.gate != 'lint'
+        working-directory: sendify-socket
+        run: npm ci --legacy-peer-deps
+      - name: Run dashboard ${{ matrix.gate }}
+        if: matrix.gate != 'build'
+        run: npm run ${{ matrix.gate }}
+      - name: Build and smoke test the production dashboard
+        if: matrix.gate == 'build'
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_Y2xlcmsuZGVtby5pbnZhbGlkJA
+          CLERK_SECRET_KEY: sk_test_fixture-only
+          NEXT_PUBLIC_CLERK_SIGN_IN_URL: /sign-in
+          NEXT_PUBLIC_CLERK_SIGN_UP_URL: /sign-up
+          NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:3210
+          NEXT_PUBLIC_APP_URL: http://localhost:3100
+          RAZORPAY_KEY_ID: rzp_test_fixture
+          RAZORPAY_KEY_SECRET: fixture-only
+          RAZORPAY_WEBHOOK_SECRET: fixture-only
+          SENDIFY_API_KEY: fixture-only
+          NEXT_PUBLIC_SENDIFY_PROJECT_ID: fixture-project
+        run: |
+          npm run build
+          ./node_modules/.bin/next start --hostname localhost --port 3100 > "$RUNNER_TEMP/dashboard.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          if ! curl --fail --silent --show-error --retry 15 --retry-connrefused \
+              --retry-delay 1 http://localhost:3100/ -o "$RUNNER_TEMP/dashboard.html"; then
+            cat "$RUNNER_TEMP/dashboard.log"
+            exit 1
+          fi
+          grep -q '<title>Sendify.*Real-time Notifications' "$RUNNER_TEMP/dashboard.html"
