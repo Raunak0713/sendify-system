@@ -11,6 +11,7 @@ import { io as connect, type Socket } from "socket.io-client"
 import { afterEach, expect, it, vi } from "vitest"
 import { Sendify as SourceSDK } from "../../sendify/src/Sendify"
 import { createRelay } from "../../sendify-socket/src/relay"
+import { POST as readHistory } from "../app/api/v1/get-notifications/route"
 import { POST } from "../app/api/v1/send-notifications/route"
 import { api } from "../convex/_generated/api"
 import schema from "../convex/schema"
@@ -21,6 +22,7 @@ vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn() }))
 const modules = import.meta.glob("../convex/**/*.ts")
 const userId = "synthetic-shared-recipient"
 const key = "fixture-project-send-key"
+const otherKey = "fixture-other-project-send-key"
 const publisherToken = "fixture-publisher-token"
 
 afterEach(() => {
@@ -46,7 +48,7 @@ function nextDelivery(socket: Socket) {
   })
 }
 
-it("accepts a scoped external SDK send and a verified owner send, with matching stored IDs and live tenant scope", async () => {
+it("accepts scoped SDK and owner sends and isolates live delivery and history across projects", async () => {
   const t = convexTest(schema, modules)
   const owner = t.withIdentity({ subject: "send-fixture-owner" })
   const otherOwner = t.withIdentity({ subject: "send-fixture-other" })
@@ -55,7 +57,10 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
   await otherOwner.mutation(api.owner.createOwner, profile)
   const { projectId } = await owner.mutation(api.project.createProject, { name: "Target" })
   const { projectId: otherProject } = await otherOwner.mutation(api.project.createProject, { name: "Other" })
-  await t.run((ctx) => ctx.db.patch(projectId, { APIKEY: key }))
+  await t.run(async ({ db }) => {
+    await db.patch(projectId, { APIKEY: key })
+    await db.patch(otherProject, { APIKEY: otherKey })
+  })
 
   const recipientToken = Buffer.alloc(32, 11).toString("base64url")
   const otherToken = Buffer.alloc(32, 12).toString("base64url")
@@ -98,10 +103,15 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
     )
 
     const recipient = connectRecipient(relayAddress, recipientToken)
+    const secondTab = connectRecipient(relayAddress, recipientToken)
     const otherRecipient = connectRecipient(relayAddress, otherToken)
-    sockets.push(recipient.socket, otherRecipient.socket)
-    await Promise.all([recipient.connected, otherRecipient.connected])
+    sockets.push(recipient.socket, secondTab.socket, otherRecipient.socket)
+    await Promise.all([recipient.connected, secondTab.connected, otherRecipient.connected])
+    const recipientDelivery = vi.fn()
+    const secondTabDelivery = vi.fn()
     const otherDelivery = vi.fn()
+    recipient.socket.on("new-notification", recipientDelivery)
+    secondTab.socket.on("new-notification", secondTabDelivery)
     otherRecipient.socket.on("new-notification", otherDelivery)
 
     const externalSDK = process.env.SENDIFY_TEST_PACKAGE
@@ -109,6 +119,7 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
       : SourceSDK
     const sdk = new externalSDK(key, projectId, { baseUrl: host })
     const sdkDelivery = nextDelivery(recipient.socket)
+    const sdkSecondTabDelivery = nextDelivery(secondTab.socket)
     const sendOptions = { idempotencyKey: "external-fixture-intent" }
     const sent = await sdk.sendNotifications([userId], "External SDK fixture", undefined, undefined, sendOptions)
     expect(sent).toMatchObject({ success: true, projectId, delivery: "queued" })
@@ -122,6 +133,9 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
     await expect(sdkDelivery).resolves.toEqual({
       notificationId: sent.notificationId, content: "External SDK fixture",
     })
+    await expect(sdkSecondTabDelivery).resolves.toEqual({
+      notificationId: sent.notificationId, content: "External SDK fixture",
+    })
 
     const wrongProjectSDK = new externalSDK(key, otherProject, { baseUrl: host })
     await expect(wrongProjectSDK.sendNotifications([userId], "Wrong scope")).rejects.toThrow(/401/)
@@ -133,21 +147,57 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
       getToken: async () => "fixture-clerk-token",
     } as Awaited<ReturnType<typeof auth>>)
     const dashboardDelivery = nextDelivery(recipient.socket)
+    const dashboardSecondTabDelivery = nextDelivery(secondTab.socket)
     const dashboard = await POST(new NextRequest(`${host}/api/v1/send-notifications`, {
       method: "POST",
       body: JSON.stringify({ projectId, userIds: [userId], content: "Verified dashboard fixture" }),
     }))
     expect(dashboard.status).toBe(200)
     const dashboardResult = await dashboard.json()
-    await expect(dashboardDelivery).resolves.toEqual({
+    const expectedDashboardDelivery = {
       notificationId: dashboardResult.notificationId, content: "Verified dashboard fixture",
-    })
-    expect(otherDelivery).not.toHaveBeenCalled()
+    }
+    await expect(dashboardDelivery).resolves.toEqual(expectedDashboardDelivery)
+    await expect(dashboardSecondTabDelivery).resolves.toEqual(expectedDashboardDelivery)
+
+    const otherSDK = new externalSDK(otherKey, otherProject, { baseUrl: host })
+    const otherSdkDelivery = nextDelivery(otherRecipient.socket)
+    const otherSent = await otherSDK.sendNotifications([userId], "Other project fixture")
+    const expectedOtherDelivery = { notificationId: otherSent.notificationId, content: "Other project fixture" }
+    await expect(otherSdkDelivery).resolves.toEqual(expectedOtherDelivery)
+
+    // Drain earlier packets on all three connections before asserting absence of crossover.
+    const drained = sockets.map((socket) =>
+      new Promise<void>((resolve) => socket.once("fixture-delivery-barrier", resolve)),
+    )
+    relay.io.emit("fixture-delivery-barrier")
+    await Promise.all(drained)
+    const expectedPrimaryDeliveries = [
+      [{ notificationId: sent.notificationId, content: "External SDK fixture" }],
+      [expectedDashboardDelivery],
+    ]
+    expect(recipientDelivery.mock.calls).toEqual(expectedPrimaryDeliveries)
+    expect(secondTabDelivery.mock.calls).toEqual(expectedPrimaryDeliveries)
+    expect(otherDelivery.mock.calls).toEqual([[expectedOtherDelivery]])
+
+    async function historyIds(token: string) {
+      const response = await readHistory(new Request(`${host}/api/v1/get-notifications`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}` },
+      }))
+      expect(response.status).toBe(200)
+      const { notifications } = await response.json()
+      return notifications.map(({ _id }: { _id: string }) => _id).sort()
+    }
+    await expect(historyIds(recipientToken)).resolves.toEqual([sent.notificationId, dashboardResult.notificationId].sort())
+    await expect(historyIds(otherToken)).resolves.toEqual([otherSent.notificationId])
 
     await t.run(async (ctx) => {
       const saved = await ctx.db.query("notifications").collect()
-      expect(saved.map((row) => row._id)).toEqual([sent.notificationId, dashboardResult.notificationId])
-      expect(saved.every((row) => row.projectId === projectId)).toBe(true)
+      expect(saved.map((row) => [row._id, row.projectId])).toEqual([
+        [sent.notificationId, projectId],
+        [dashboardResult.notificationId, projectId],
+        [otherSent.notificationId, otherProject],
+      ])
       expect((await ctx.db.get(ownerId))?.notificationSent).toBe(2)
     })
 
@@ -161,7 +211,7 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
     await t.finishInProgressScheduledFunctions()
     await t.run(async (ctx) => {
       const outbox = await ctx.db.query("notificationOutbox").collect()
-      expect(outbox).toHaveLength(2)
+      expect(outbox).toHaveLength(3)
       for (const entry of outbox) {
         expect(entry.publishedAt).toBeTypeOf("number")
         expect(entry).not.toHaveProperty("userIds")
@@ -172,7 +222,9 @@ it("accepts a scoped external SDK send and a verified owner send, with matching 
     ).resolves.toMatchObject({ notificationId: sent.notificationId })
 
     await owner.mutation(api.project.deleteProject, { id: projectId })
-    await expect(t.run((ctx) => ctx.db.query("notificationOutbox").collect())).resolves.toEqual([])
+    await expect(t.run((ctx) => ctx.db.query("notificationOutbox").collect())).resolves.toEqual([
+      expect.objectContaining({ notificationId: otherSent.notificationId, projectId: otherProject }),
+    ])
   } finally {
     for (const socket of sockets) socket.disconnect()
     await relay.io.close()
