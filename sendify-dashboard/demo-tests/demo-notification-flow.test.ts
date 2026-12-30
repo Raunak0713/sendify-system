@@ -34,3 +34,49 @@ it("shows accepted sends in the intended inbox and persists one recipient's dism
   const peerHistory = await peer.query(api.member.getNotifications, { projectId: alpha })
   expect(peerHistory.map(({ _id }) => _id)).toContain(first.notificationId)
 })
+
+it("provisions distinct fresh fixture projects and rejects a missing project before writing", async () => {
+  const previousProjectId = await verifyFreshFixture()
+  const freshProjectId = await verifyFreshFixture(previousProjectId)
+  expect(freshProjectId).not.toBe(previousProjectId)
+})
+
+async function verifyFreshFixture(previousProjectId?: string) {
+  const backend = convexTest(schema, modules)
+  const owner = backend.withIdentity({ subject: "fixture-owner" })
+  const recipient = backend.withIdentity({ subject: "fixture-recipient" })
+  await owner.mutation(api.owner.createOwner, { name: "Fixture", email: "owner@example.test", profileImg: "" })
+  const project = await owner.mutation(api.project.createProject, { name: "Fixture inbox" })
+  let projectId = project.projectId
+
+  // The in-memory test allocator can repeat IDs across fresh databases.
+  if (projectId === previousProjectId) {
+    await owner.mutation(api.project.deleteProject, { id: projectId })
+    const replacement = await owner.mutation(api.project.createProject, { name: "Fixture inbox" })
+    projectId = replacement.projectId
+  }
+
+  const send = (targetProjectId: string) => owner.mutation(api.notification.createNotifications, {
+    projectId: targetProjectId,
+    userIds: ["fixture-recipient"],
+    content: "Fixture message",
+  })
+
+  if (previousProjectId) {
+    await expect(send(previousProjectId)).rejects.toThrow("FORBIDDEN")
+    expect(await backend.run(async ({ db }) => ({
+      notifications: await db.query("notifications").collect(),
+      members: await db.query("members").collect(),
+      links: await db.query("notificationMembers").collect(),
+      quotas: await db.query("demoSendQuotas").collect(),
+    }))).toEqual({ notifications: [], members: [], links: [], quotas: [] })
+  }
+
+  const { notificationId } = await send(projectId)
+  const inbox = await recipient.query(api.member.getNotifications, { projectId })
+  expect(inbox).toMatchObject([{ _id: notificationId, projectId, content: "Fixture message" }])
+
+  const members = await backend.run(({ db }) => db.query("members").collect())
+  expect(members).toMatchObject([{ projectId, developerUserId: "fixture-recipient" }])
+  return projectId
+}
