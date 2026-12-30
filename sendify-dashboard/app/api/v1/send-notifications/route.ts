@@ -1,11 +1,15 @@
 import { fetchAction } from "convex/nextjs"
 import { type NextRequest, NextResponse } from "next/server"
 import { api } from "../../../../convex/_generated/api"
+import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../../../../lib/validations"
 
 export async function POST(req: NextRequest) {
+  const crossOrigin = rejectCrossOriginDashboardRequest(req)
+  if (crossOrigin) return crossOrigin
+
   const body = await req.json().catch(() => null)
   const parsed = sendNotificationsApiSchema.safeParse(body)
   if (!parsed.success) {

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { api } from "../../../../convex/_generated/api"
 import type { Id } from "../../../../convex/_generated/dataModel"
+import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 
@@ -15,6 +16,9 @@ const requestSchema = z.object({
 const responseHeaders = { "Cache-Control": "no-store" }
 
 export async function POST(request: Request) {
+  const crossOrigin = rejectCrossOriginDashboardRequest(request)
+  if (crossOrigin) return crossOrigin
+
   try {
     const session = await getDashboardConvexSession()
     if (!session) {

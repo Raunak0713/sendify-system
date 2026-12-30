@@ -2,11 +2,20 @@ import { NextRequest, NextResponse } from "next/server"
 import { fetchMutation } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { recipientPreflight, recipientResponse } from "../../../../lib/browser-api-policy"
 import { getRecipientBearerToken } from "../../../../lib/recipient-session"
 import { deleteNotificationsApiSchema } from "../../../../lib/validations"
 import type { Id } from "../../../../convex/_generated/dataModel"
 
-export async function POST(req: NextRequest) {
+export function OPTIONS(request: Request) {
+  return recipientPreflight(request, ["Authorization", "Content-Type"])
+}
+
+export function POST(request: NextRequest) {
+  return recipientResponse(request, () => handlePost(request))
+}
+
+async function handlePost(req: NextRequest) {
   const recipientSessionToken = getRecipientBearerToken(req)
   if (!recipientSessionToken) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })

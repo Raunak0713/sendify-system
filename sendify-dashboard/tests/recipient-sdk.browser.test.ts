@@ -17,8 +17,8 @@ import { convexTest } from "convex-test"
 import { NextRequest } from "next/server"
 import { expect, it, vi } from "vitest"
 import { createRelay } from "../../sendify-socket/src/relay"
-import { POST as dismiss } from "../app/api/v1/delete-notifications/route"
-import { POST as history } from "../app/api/v1/get-notifications/route"
+import { OPTIONS as preflightDismissal, POST as dismiss } from "../app/api/v1/delete-notifications/route"
+import { OPTIONS as preflightHistory, POST as history } from "../app/api/v1/get-notifications/route"
 import { POST as issue } from "../app/api/v1/recipient-session/route"
 import { api, internal } from "../convex/_generated/api"
 import type { Id } from "../convex/_generated/dataModel"
@@ -106,6 +106,7 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
 
   const issuedTokens: string[] = []
   const browserRequests: { path: string; authorization?: string; cookie?: string; sendKey?: string | string[]; body: string }[] = []
+  const preflights: { path: string; status: number; origin: string | null; credentials: string | null }[] = []
   let hostUrl = ""
   let dashboardUrl = ""
   let relayUrl = ""
@@ -150,14 +151,21 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
     res.writeHead(200, { "Content-Type": "text/html" }).end('<div id="root"></div><script src="/app.js" defer></script>')
   })
   const dashboard = fixtureServer(async (req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", hostUrl)
-    res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type")
-    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS")
+    const path = req.url ?? "/"
     if (req.method === "OPTIONS") {
-      res.writeHead(204).end()
+      const request = new NextRequest(`${dashboardUrl}${path}`, {
+        method: "OPTIONS", headers: req.headers as Record<string, string>,
+      })
+      const result = (path.endsWith("/get-notifications") ? preflightHistory : preflightDismissal)(request)
+      preflights.push({
+        path,
+        status: result.status,
+        origin: result.headers.get("Access-Control-Allow-Origin"),
+        credentials: result.headers.get("Access-Control-Allow-Credentials"),
+      })
+      await forward(res, result)
       return
     }
-    const path = req.url ?? "/"
     const body = await requestBody(req)
     browserRequests.push({
       path, body, authorization: req.headers.authorization, cookie: req.headers.cookie, sendKey: req.headers["x-api-key"],
@@ -192,6 +200,7 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
 
   try {
     vi.stubEnv("SOCKET_PUBLISHER_TOKEN", fixturePublisherKey)
+    vi.stubEnv("SENDIFY_EMBED_ORIGINS", hostUrl)
     relayUrl = await listen(relay.server)
     await writeFile(entry, `
       import { createElement } from "react"
@@ -313,6 +322,11 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
     await until("the expired subscription to close", () => !relay.io.sockets.sockets.has(joinedSocket(3)))
     expect(await visible("Live after reconnect")).toBe(false)
 
+    for (const endpoint of ["get-notifications", "delete-notifications"]) {
+      expect(preflights).toContainEqual({
+        path: `/api/v1/${endpoint}`, status: 204, origin: hostUrl, credentials: null,
+      })
+    }
     expect(browserRequests.some(({ path }) => path.endsWith("/delete-notifications"))).toBe(true)
     for (const record of browserRequests) {
       expect(record.cookie).toBeUndefined()

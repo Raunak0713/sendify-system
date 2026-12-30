@@ -6,14 +6,16 @@ import { fetchAction, fetchMutation } from "convex/nextjs"
 import { convexTest } from "convex-test"
 import { NextRequest } from "next/server"
 import { afterEach, expect, it, vi } from "vitest"
-import { POST as dismiss } from "../app/api/v1/delete-notifications/route"
-import { POST as history } from "../app/api/v1/get-notifications/route"
+import { OPTIONS as preflightDismissal, POST as dismiss } from "../app/api/v1/delete-notifications/route"
+import { OPTIONS as preflightHistory, POST as history } from "../app/api/v1/get-notifications/route"
 import { POST as issueSession } from "../app/api/v1/recipient-session/route"
 import { POST as send } from "../app/api/v1/send-notifications/route"
 import { api } from "../convex/_generated/api"
 import type { Id } from "../convex/_generated/dataModel"
 import schema from "../convex/schema"
 import { getDashboardConvexSession } from "../lib/convex-auth"
+import { POST as createOrder } from "../app/api/v1/create-order/route"
+import { POST as verifyPayment } from "../app/api/v1/verify-payment/route"
 
 vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn(), fetchMutation: vi.fn() }))
 vi.mock("../lib/convex-auth", () => ({ getDashboardConvexSession: vi.fn() }))
@@ -248,4 +250,112 @@ it("scopes session issuance, history, and dismissal to permitted owners and reci
   expect((await storedState()).dismissalAudits).toEqual([
     expect.objectContaining({ projectId: alpha, memberId: alphaMemberId, removedCount: 0 }),
   ])
+})
+
+it("limits browser preflight and recipient access to configured origins and authorized sessions", async () => {
+  const allowedOrigin = "https://embed.example.test"
+  const unapprovedOrigin = "https://unapproved.example.test"
+  const dashboardOrigin = "https://authorization.example.test"
+  vi.stubEnv("SENDIFY_EMBED_ORIGINS", ` ${allowedOrigin}, http://localhost:3001 , *, https://not-an-origin.example.test/app`)
+  const { backend, alpha, signInAs, storedState } = await setup()
+  const notificationId = await backend.run(async ({ db }) => {
+    const memberId = await db.insert("members", { projectId: alpha, developerUserId: recipient })
+    const notificationId = await db.insert("notifications", { projectId: alpha, content: "Browser history" })
+    await db.insert("notificationMembers", { projectId: alpha, memberId, notificationId })
+    return notificationId
+  })
+  const sessionBody = { projectId: alpha, developerUserId: recipient }
+  signInAs("alice")
+  const issued = await issueSession(request("recipient-session", sessionBody, { Origin: dashboardOrigin }))
+  expect(issued.status).toBe(200)
+  expect(issued.headers.has("Access-Control-Allow-Origin")).toBe(false)
+  const { recipientSession } = await issued.json()
+
+  for (const [endpoint, preflight, post, body, headers] of [
+    ["get-notifications", preflightHistory, history, {}, "Authorization"],
+    ["delete-notifications", preflightDismissal, dismiss, { notificationId }, "Authorization, Content-Type"],
+  ] as const) {
+    const options = (origin: string, method = "POST", requested = headers.toLowerCase()) =>
+      preflight(new Request(`${dashboardOrigin}/api/v1/${endpoint}`, {
+        method: "OPTIONS",
+        headers: {
+          Origin: origin,
+          "Access-Control-Request-Method": method,
+          "Access-Control-Request-Headers": requested,
+        },
+      }))
+
+    const approved = options(allowedOrigin)
+    expect(approved.status).toBe(204)
+    expect(approved.headers.get("Access-Control-Allow-Origin")).toBe(allowedOrigin)
+    expect(approved.headers.get("Access-Control-Allow-Methods")).toBe("POST")
+    expect(approved.headers.get("Access-Control-Allow-Headers")).toBe(headers)
+    expect(approved.headers.get("Vary")).toBe("Origin, Access-Control-Request-Method, Access-Control-Request-Headers")
+    expect(approved.headers.has("Access-Control-Allow-Credentials")).toBe(false)
+
+    for (const denied of [
+      options(unapprovedOrigin),
+      options("null"),
+      options("https://not-an-origin.example.test"),
+      options(allowedOrigin, "DELETE"),
+      options(allowedOrigin, "POST", "X-Api-Key"),
+    ]) {
+      expect(denied.status).toBe(403)
+      expect(denied.headers.has("Access-Control-Allow-Origin")).toBe(false)
+    }
+
+    function browserRequest(origin: string, authorization?: string) {
+      const headers = new Headers({ Origin: origin })
+      if (authorization) headers.set("Authorization", authorization)
+      const hasBody = endpoint === "delete-notifications"
+      if (hasBody) headers.set("Content-Type", "application/json")
+      return new NextRequest(`${dashboardOrigin}/api/v1/${endpoint}`, {
+        method: "POST", headers, body: hasBody ? JSON.stringify(body) : undefined,
+      })
+    }
+    const baseline = await storedState()
+    const blocked = await post(browserRequest(unapprovedOrigin, bearer(recipientSession).Authorization))
+    expect(blocked.status).toBe(403)
+    expect(blocked.headers.has("Access-Control-Allow-Origin")).toBe(false)
+
+    for (const token of [undefined, invalidRecipientToken]) {
+      const unauthorized = await post(browserRequest(allowedOrigin, token && bearer(token).Authorization))
+      expect(unauthorized.status).toBe(401)
+      expect(unauthorized.headers.get("Access-Control-Allow-Origin")).toBe(allowedOrigin)
+      expect(unauthorized.headers.has("Access-Control-Allow-Credentials")).toBe(false)
+    }
+    expect(await storedState()).toEqual(baseline)
+
+    const response = await post(browserRequest(allowedOrigin, bearer(recipientSession).Authorization))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(allowedOrigin)
+    expect(response.headers.get("Vary")).toBe("Origin")
+    expect(response.headers.has("Access-Control-Allow-Credentials")).toBe(false)
+    const result = await response.json()
+    if (endpoint === "get-notifications") {
+      expect(result.notifications).toMatchObject([{ _id: notificationId }])
+    } else {
+      expect(result).toEqual({ success: true, message: "Notification dismissed" })
+      expect((await storedState()).links).toHaveLength(0)
+    }
+  }
+})
+
+it("rejects cross-origin requests before dashboard session or mutation handling", async () => {
+  const origin = "https://embed.example.test"
+  vi.stubEnv("SENDIFY_EMBED_ORIGINS", origin)
+  for (const [endpoint, handler] of [
+    ["recipient-session", issueSession],
+    ["send-notifications", send],
+    ["create-order", createOrder],
+    ["verify-payment", verifyPayment],
+  ] as const) {
+    const denied = await handler(request(endpoint, {}, { Origin: origin }))
+    expect(denied.status).toBe(403)
+    expect(denied.headers.has("Access-Control-Allow-Origin")).toBe(false)
+    expect(denied.headers.has("Access-Control-Allow-Credentials")).toBe(false)
+  }
+  expect(getDashboardConvexSession).not.toHaveBeenCalled()
+  expect(fetchMutation).not.toHaveBeenCalled()
+  expect(fetchAction).not.toHaveBeenCalled()
 })

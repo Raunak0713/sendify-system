@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { fetchAction, fetchQuery } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
@@ -19,6 +20,9 @@ function pendingPayment() {
 }
 
 export async function POST(req: NextRequest) {
+  const crossOrigin = rejectCrossOriginDashboardRequest(req)
+  if (crossOrigin) return crossOrigin
+
   try {
     return await withLogging("POST /api/v1/verify-payment", async () => {
       const session = await getDashboardConvexSession()

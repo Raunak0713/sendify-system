@@ -2,11 +2,20 @@ import { fetchAction } from "convex/nextjs"
 import { NextResponse } from "next/server"
 import { api } from "../../../../convex/_generated/api"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { recipientPreflight, recipientResponse } from "../../../../lib/browser-api-policy"
 import { getRecipientBearerToken } from "../../../../lib/recipient-session"
 
 const responseHeaders = { "Cache-Control": "no-store" }
 
-export async function POST(request: Request) {
+export function OPTIONS(request: Request) {
+  return recipientPreflight(request, ["Authorization"])
+}
+
+export function POST(request: Request) {
+  return recipientResponse(request, () => handlePost(request))
+}
+
+async function handlePost(request: Request) {
   const recipientSessionToken = getRecipientBearerToken(request)
   if (!recipientSessionToken) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers: responseHeaders })

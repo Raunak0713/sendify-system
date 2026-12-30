@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { fetchMutation } from "convex/nextjs"
 import { z } from "zod"
 import { api } from "../../../../convex/_generated/api"
+import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { withLogging } from "../../../../lib/api-logger"
@@ -39,6 +40,9 @@ async function recoverProviderOrder(receipt: string, authorization: string) {
 }
 
 export async function POST(req: NextRequest) {
+  const crossOrigin = rejectCrossOriginDashboardRequest(req)
+  if (crossOrigin) return crossOrigin
+
   try {
     return await withLogging("POST /api/v1/create-order", async () => {
       const session = await getDashboardConvexSession()
