@@ -81,7 +81,7 @@ export async function startRelay() {
     vi.unstubAllEnvs()
   }
 
-  return { backend, relay, project, session, client, job, claim, publish, close }
+  return { backend, relay, relayUrl, project, session, client, job, claim, publish, close }
 }
 
 export function connect(socket: Socket) {

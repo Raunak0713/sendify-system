@@ -205,6 +205,107 @@ it("keeps a lost acceptance durable through a relay outage and resumes without a
   expect(await historyIds()).toEqual([storedId])
 })
 
+it.each([302, 403])("records a permanent HTTP %s rejection without another debit or relay attempt", async (status) => {
+  const { backend, relay, request, historyIds, outboxState } = await setup()
+  relay.mockResolvedValue(new Response(null, { status, headers: { Location: "https://redirect.example.test" } }))
+
+  const response = await request("permanent-relay-failure")
+  const { notificationId } = await response.json()
+  expect(response.status).toBe(200)
+
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  expect(relay).toHaveBeenCalledTimes(1)
+  expect(relay.mock.calls[0]?.[1]?.redirect).toBe("manual")
+
+  const state = await outboxState()
+  const [entry] = state.dispatches
+  assert(entry)
+  expect(entry).toMatchObject({
+    notificationId, attempts: 1, failure: { at: expect.any(Number), reason: "relay_response", status },
+  })
+  expect(entry.nextAttemptAt).toBeUndefined()
+  expect(entry.claimExpiresAt).toBeUndefined()
+  expect(entry.userIds).toBeUndefined()
+  expect(entry.publishedAt).toBeUndefined()
+
+  const repeated = await request("permanent-relay-failure")
+  expect(await repeated.json()).toMatchObject({ notificationId })
+  await vi.advanceTimersByTimeAsync(60_000)
+  await backend.mutation(internal.outbox.recoverPending, {})
+  await backend.action(internal.outbox.dispatch, { outboxId: entry._id })
+  expect(await outboxState()).toEqual(state)
+  expect(relay).toHaveBeenCalledTimes(1)
+  expect(await historyIds()).toEqual([notificationId])
+})
+
+it("retries transient relay responses with jitter and stops at five attempts", async () => {
+  const { backend, relay, request, outboxState } = await setup()
+  relay.mockResolvedValueOnce(new Response(null, { status: 408 }))
+  relay.mockResolvedValueOnce(new Response(null, { status: 429 }))
+  relay.mockResolvedValue(new Response(null, { status: 503 }))
+
+  const response = await request("retry-budget")
+  const { notificationId } = await response.json()
+  expect(response.status).toBe(200)
+
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  for (let attempt = 1; attempt < 5; attempt++) {
+    const [entry] = (await outboxState()).dispatches
+    assert(entry?.nextAttemptAt !== undefined)
+    const wait = entry.nextAttemptAt - Date.now()
+    const backoff = 1_000 * 2 ** (attempt - 1)
+    expect(wait).toBeGreaterThanOrEqual(backoff)
+    expect(wait).toBeLessThan(2 * backoff)
+    expect(entry.attempts).toBe(attempt)
+
+    await vi.advanceTimersByTimeAsync(wait)
+    await backend.finishInProgressScheduledFunctions()
+  }
+
+  expect(relay).toHaveBeenCalledTimes(5)
+  const state = await outboxState()
+  const [entry] = state.dispatches
+  assert(entry)
+  expect(entry).toMatchObject({
+    notificationId, attempts: 5, failure: { at: expect.any(Number), reason: "relay_response", status: 503 },
+  })
+  expect(entry.nextAttemptAt).toBeUndefined()
+  expect(entry.claimExpiresAt).toBeUndefined()
+  expect(entry.userIds).toBeUndefined()
+
+  await vi.advanceTimersByTimeAsync(60_000)
+  await backend.mutation(internal.outbox.recoverPending, {})
+  await backend.action(internal.outbox.dispatch, { outboxId: entry._id })
+  expect(relay).toHaveBeenCalledTimes(5)
+  expect(await outboxState()).toEqual(state)
+  expect(state.quota?.notificationSent).toBe(100)
+})
+
+it("records an exhausted lease without giving an abandoned worker another dispatch", async () => {
+  const { backend, relay, request, outboxState } = await setup()
+  await request("expired-final-attempt")
+  const [entry] = (await outboxState()).dispatches
+  assert(entry)
+
+  await backend.run(({ db }) => db.patch(entry._id, { attempts: 4 }))
+  await expect(backend.mutation(internal.outbox.claim, { outboxId: entry._id })).resolves.toMatchObject({ attempt: 5 })
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  const [lastClaim] = (await outboxState()).dispatches
+  assert(lastClaim?.claimExpiresAt !== undefined)
+  vi.setSystemTime(lastClaim.claimExpiresAt)
+
+  await backend.mutation(internal.outbox.complete, { outboxId: entry._id, attempt: 5, published: true })
+  await backend.action(internal.outbox.dispatch, { outboxId: entry._id })
+  expect(relay).not.toHaveBeenCalled()
+  const [failed] = (await outboxState()).dispatches
+  expect(failed).toMatchObject({ attempts: 5, failure: { at: Date.now(), reason: "lease_expired" } })
+  expect(failed?.nextAttemptAt).toBeUndefined()
+  expect(failed?.publishedAt).toBeUndefined()
+})
+
 it("recovers an abandoned worker claim after the lease expires", async () => {
   const { backend, relay, request, bringRelayOnline, outboxState, historyIds } = await setup()
   bringRelayOnline()

@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { api, internal } from "../convex/_generated/api"
 import { connect, startRelay } from "./relay-fixture"
 
@@ -33,9 +33,6 @@ it("only fans out a matching, actively claimed publication from the configured p
 
     await backend.run(({ db }) => db.patch(outboxId, { claimExpiresAt: Date.now() - 1 }))
     expect((await publish(first)).status).toBe(403)
-    await backend.mutation(internal.outbox.complete, { outboxId, attempt: first.attempt, published: false })
-    expect((await publish(first)).status).toBe(403)
-
     await backend.run(({ db }) => db.patch(outboxId, { nextAttemptAt: Date.now() - 1 }))
     const retry = await claim(outboxId)
     expect(retry).toMatchObject({ notificationId: first.notificationId, attempt: 2 })
@@ -50,6 +47,44 @@ it("only fans out a matching, actively claimed publication from the configured p
     await backend.mutation(internal.outbox.complete, { outboxId, attempt: retry.attempt, published: true })
     expect((await publish(retry)).status).toBe(403)
     expect(deliveries).toEqual([{ notificationId: first.notificationId, content: first.content }])
+  } finally {
+    await fixture.close()
+  }
+})
+
+it("acknowledges a recovered publication without offering the same notification twice", async () => {
+  const fixture = await startRelay()
+  const { backend, relay, relayUrl, project, session, client, job, claim, publish } = fixture
+  vi.stubEnv("SOCKET_SERVER_URL", relayUrl)
+  try {
+    const { projectId } = await project("Replay project")
+    const recipient = "replay-recipient"
+    const { token } = await session(projectId, recipient, 27)
+    const socket = client({ recipientSession: token })
+    const deliveries: unknown[] = []
+    socket.on("new-notification", (delivery) => deliveries.push(delivery))
+    await connect(socket)
+
+    const outboxId = await job(projectId, recipient, "Offer once")
+    const first = await claim(outboxId)
+    const firstDelivery = new Promise((resolve) => socket.once("new-notification", resolve))
+    expect((await publish(first)).status).toBe(200)
+    await firstDelivery
+
+    // Simulate a stopped worker after the relay offered the notification but before completion.
+    const expiredAt = Date.now() - 1
+    await backend.run(({ db }) => db.patch(outboxId, { claimExpiresAt: expiredAt, nextAttemptAt: expiredAt }))
+    await backend.action(internal.outbox.dispatch, { outboxId })
+    await backend.mutation(internal.outbox.complete, { outboxId, attempt: first.attempt, published: false })
+
+    const barrierReceived = new Promise((resolve) => socket.once("fixture-replay-barrier", resolve))
+    relay.io.emit("fixture-replay-barrier")
+    await barrierReceived
+    expect(deliveries).toEqual([{ notificationId: first.notificationId, content: first.content }])
+    const published = await backend.run(({ db }) => db.get(outboxId))
+    expect(published).toMatchObject({ attempts: 2, publishedAt: expect.any(Number) })
+    expect(published?.nextAttemptAt).toBeUndefined()
+    expect(published?.failure).toBeUndefined()
   } finally {
     await fixture.close()
   }

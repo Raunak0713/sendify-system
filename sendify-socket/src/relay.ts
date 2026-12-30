@@ -40,6 +40,11 @@ function publisherAuthorized(header: string | undefined, publisherToken: string)
 export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, authorizePublication }: RelayOptions) {
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
 
+  // The worker can retry after fanout if it misses the relay response.
+  const recentlyPublished = new Map<string, number>()
+  const replayWindow = 10 * 60_000
+  const maxRecentPublications = 50_000
+
   const app = express()
   const server = createServer(app)
   const io = new Server(server, {
@@ -109,6 +114,20 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
       }
 
       const now = Date.now()
+      for (const [id, expiresAt] of recentlyPublished) {
+        if (expiresAt > now) break
+        recentlyPublished.delete(id)
+      }
+      if (recentlyPublished.has(notificationId)) {
+        res.status(200).json({ message: "Notification published", notificationId })
+        return
+      }
+      if (recentlyPublished.size >= maxRecentPublications) {
+        const oldest = recentlyPublished.keys().next().value
+        if (oldest !== undefined) recentlyPublished.delete(oldest)
+      }
+      recentlyPublished.set(notificationId, now + replayWindow)
+
       for (const userId of new Set<string>(userIds)) {
         const room = io.sockets.adapter.rooms.get(roomFor(projectId, userId))
         for (const socketId of room ?? []) {

@@ -88,6 +88,11 @@ export default defineSchema({
     nextAttemptAt: v.optional(v.number()),
     claimExpiresAt: v.optional(v.number()),
     publishedAt: v.optional(v.number()),
+    failure: v.optional(v.object({
+      at: v.number(),
+      reason: v.string(),
+      status: v.optional(v.number()),
+    })),
   })
     .index("by_project_and_intent", ["projectId", "idempotencyKey"])
     .index("by_next_attempt", ["nextAttemptAt"]),

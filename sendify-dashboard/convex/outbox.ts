@@ -1,11 +1,35 @@
-import { v } from "convex/values"
+import { v, type Infer } from "convex/values"
 import { internal } from "./_generated/api"
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server"
 import { hashProjectSendKey, matchesKeyDigest } from "./projectSendKey"
 
 const publishDeadline = 5_000
 const claimDuration = 30_000
+const maxAttempts = 5
 const recoveryBatchSize = 100
+
+const relayFailure = v.object({
+  reason: v.union(
+    v.literal("relay_not_configured"),
+    v.literal("relay_timeout"),
+    v.literal("relay_unreachable"),
+    v.literal("relay_response"),
+  ),
+  status: v.optional(v.number()),
+})
+
+const releaseDelivery = {
+  nextAttemptAt: undefined,
+  claimExpiresAt: undefined,
+  userIds: undefined,
+}
+
+function canRetry(failure: Infer<typeof relayFailure>) {
+  if (failure.reason === "relay_timeout" || failure.reason === "relay_unreachable") return true
+  if (failure.reason !== "relay_response") return false
+  const status = failure.status ?? 0
+  return status === 408 || status === 429 || (status >= 500 && status < 600)
+}
 
 const publicationArgs = v.object({
   outboxId: v.string(),
@@ -35,7 +59,7 @@ export const isClaimedPublication = internalQuery({
   handler: async (ctx, { publication, now }) => {
     const outboxId = ctx.db.normalizeId("notificationOutbox", publication.outboxId)
     const entry = outboxId ? await ctx.db.get(outboxId) : null
-    if (!entry || entry.attempts !== publication.attempt || entry.publishedAt !== undefined ||
+    if (!entry || entry.attempts !== publication.attempt || entry.publishedAt !== undefined || entry.failure !== undefined ||
         entry.claimExpiresAt === undefined || entry.claimExpiresAt <= now ||
         entry.projectId !== publication.projectId || entry.notificationId !== publication.notificationId ||
         !entry.userIds || entry.userIds.length !== publication.userIds.length ||
@@ -53,11 +77,17 @@ export const claim = internalMutation({
   handler: async (ctx, { outboxId }) => {
     const entry = await ctx.db.get(outboxId)
     const now = Date.now()
-    if (entry?.nextAttemptAt === undefined || entry.nextAttemptAt > now) return null
+    if (entry?.nextAttemptAt === undefined || entry.nextAttemptAt > now ||
+        (entry.claimExpiresAt !== undefined && entry.claimExpiresAt > now)) return null
+
+    if (entry.attempts >= maxAttempts) {
+      await ctx.db.patch(outboxId, { ...releaseDelivery, failure: { at: now, reason: "lease_expired" } })
+      return null
+    }
 
     const notification = await ctx.db.get(entry.notificationId)
     if (!notification || entry.userIds === undefined) {
-      await ctx.db.delete(outboxId)
+      await ctx.db.patch(outboxId, { ...releaseDelivery, failure: { at: now, reason: "notification_unavailable" } })
       return null
     }
 
@@ -79,24 +109,32 @@ export const claim = internalMutation({
 })
 
 export const complete = internalMutation({
-  args: { outboxId: v.id("notificationOutbox"), attempt: v.number(), published: v.boolean() },
+  args: {
+    outboxId: v.id("notificationOutbox"),
+    attempt: v.number(),
+    published: v.boolean(),
+    failure: v.optional(relayFailure),
+  },
   returns: v.null(),
-  handler: async (ctx, { outboxId, attempt, published }) => {
+  handler: async (ctx, { outboxId, attempt, published, failure }) => {
     const entry = await ctx.db.get(outboxId)
-    if (entry?.nextAttemptAt === undefined || entry.attempts !== attempt) return null
+    const now = Date.now()
+    if (entry?.claimExpiresAt === undefined || entry.claimExpiresAt <= now || entry.attempts !== attempt) return null
 
     if (published) {
-      await ctx.db.patch(outboxId, {
-        publishedAt: Date.now(),
-        nextAttemptAt: undefined,
-        claimExpiresAt: undefined,
-        userIds: undefined,
-      })
+      await ctx.db.patch(outboxId, { ...releaseDelivery, publishedAt: now })
       return null
     }
 
-    const retryDelay = Math.min(60_000, 1_000 * 2 ** Math.min(attempt - 1, 6))
-    const nextAttemptAt = Date.now() + retryDelay
+    const disposition = failure ?? { reason: "relay_unreachable" as const }
+    if (attempt >= maxAttempts || !canRetry(disposition)) {
+      await ctx.db.patch(outboxId, { ...releaseDelivery, failure: { at: now, ...disposition } })
+      return null
+    }
+
+    const backoff = 1_000 * 2 ** (attempt - 1)
+    const retryDelay = backoff + Math.floor(Math.random() * backoff)
+    const nextAttemptAt = now + retryDelay
     await ctx.db.patch(outboxId, { nextAttemptAt, claimExpiresAt: undefined })
     await ctx.scheduler.runAt(nextAttemptAt, internal.outbox.dispatch, { outboxId })
     return null
@@ -126,30 +164,37 @@ export const dispatch = internalAction({
 
     const relayUrl = process.env.SOCKET_SERVER_URL
     const publisherToken = process.env.SOCKET_PUBLISHER_TOKEN
-    let published = false
-    if (relayUrl && publisherToken) {
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), publishDeadline)
-      try {
-        const response = await fetch(`${relayUrl.replace(/\/+$/, "")}/send-notification`, {
-          method: "POST",
-          redirect: "error",
-          signal: controller.signal,
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${publisherToken}`,
-          },
-          body: JSON.stringify({ ...claimed.payload, outboxId, attempt: claimed.attempt }),
-        })
-        published = response.ok
-      } catch {
-        // An uncertain relay outcome remains recoverable with the original notification ID.
-      } finally {
-        clearTimeout(timeout)
-      }
+    const attempt = claimed.attempt
+    if (!relayUrl || !publisherToken) {
+      return ctx.runMutation(internal.outbox.complete, {
+        outboxId, attempt, published: false, failure: { reason: "relay_not_configured" },
+      })
     }
 
-    await ctx.runMutation(internal.outbox.complete, { outboxId, attempt: claimed.attempt, published })
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), publishDeadline)
+    let failure: Infer<typeof relayFailure> | undefined
+    try {
+      const response = await fetch(`${relayUrl.replace(/\/+$/, "")}/send-notification`, {
+        method: "POST",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${publisherToken}`,
+        },
+        body: JSON.stringify({ ...claimed.payload, outboxId, attempt }),
+      })
+      if (!response.ok) failure = { reason: "relay_response", status: response.status }
+    } catch {
+      failure = { reason: controller.signal.aborted ? "relay_timeout" : "relay_unreachable" }
+    } finally {
+      clearTimeout(timeout)
+    }
+
+    await ctx.runMutation(internal.outbox.complete, {
+      outboxId, attempt, published: failure === undefined, failure,
+    })
     return null
   },
 })
