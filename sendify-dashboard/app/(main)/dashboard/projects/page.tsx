@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent, type MouseEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery, useMutation } from "convex/react"
@@ -24,8 +24,14 @@ export default function ProjectsPage() {
   const [isCreating, setIsCreating] = useState(false)
   const [nameError, setNameError] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
+  const dialogOpener = useRef<HTMLButtonElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const createInProgress = useRef(false)
+
+  const openCreateDialog = (event: MouseEvent<HTMLButtonElement>) => {
+    dialogOpener.current = event.currentTarget
+    setOpen(true)
+  }
 
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -48,6 +54,7 @@ export default function ProjectsPage() {
       router.push(`/dashboard/projects/${projectId}?tab=setup`)
     } catch {
       setCreateError("Could not create the project. Try again.")
+      nameInput.current?.focus()
     } finally {
       createInProgress.current = false
       setIsCreating(false)
@@ -66,7 +73,7 @@ export default function ProjectsPage() {
             <p className="text-[#9A9A9A] mt-1">Manage and organize your projects</p>
           </div>
           <Button
-            onClick={() => setOpen(true)}
+            onClick={openCreateDialog}
             className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-5 py-2.5 shadow-lg hover:shadow-[#FF4D00]/25 hover:scale-[1.02] active:scale-[0.98] transition-all h-auto"
           >
             <Plus size={18} className="mr-1.5" />
@@ -116,7 +123,7 @@ export default function ProjectsPage() {
               Create your first project to start sending notifications
             </p>
             <Button
-              onClick={() => setOpen(true)}
+              onClick={openCreateDialog}
               className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-6 py-2.5 shadow-lg hover:shadow-[#FF4D00]/25 hover:scale-[1.02] active:scale-[0.98] transition-all h-auto"
             >
               <Plus size={18} className="mr-1.5" />
@@ -130,7 +137,13 @@ export default function ProjectsPage() {
       <Dialog open={open} onOpenChange={(nextOpen) => {
         if (!createInProgress.current) setOpen(nextOpen)
       }}>
-        <DialogContent className="bg-[#1A1A1D] border border-white/10 rounded-2xl shadow-2xl max-w-md">
+        <DialogContent
+          className="bg-[#1A1A1D] border border-white/10 rounded-2xl shadow-2xl max-w-md"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            dialogOpener.current?.focus()
+          }}
+        >
           <DialogHeader>
             <div className="flex items-center gap-3 mb-1">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF4D00]/15 to-[#FFC700]/15 flex items-center justify-center">
@@ -161,12 +174,12 @@ export default function ProjectsPage() {
                 }}
                 aria-required="true"
                 aria-invalid={nameError ? true : undefined}
-                aria-describedby={nameError ? "project-name-error" : undefined}
+                aria-describedby={nameError ? "project-name-error" : createError ? "project-create-error" : undefined}
                 placeholder="My awesome app"
                 className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11 focus:ring-[#FF4D00]/50 focus:border-[#FF4D00]/50"
               />
               {nameError && <p id="project-name-error" role="alert" className="text-sm text-red-300">{nameError}</p>}
-              {createError && <p role="alert" className="text-sm text-red-300">{createError}</p>}
+              {createError && <p id="project-create-error" role="alert" className="text-sm text-red-300">{createError}</p>}
             </div>
 
             <DialogFooter className="gap-2 mt-4">

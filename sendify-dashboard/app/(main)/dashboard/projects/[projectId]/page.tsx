@@ -52,6 +52,8 @@ function ProjectDetails() {
   const deleteProject = useMutation(api.project.deleteProject)
   const deleteMember = useMutation(api.member.deleteMember)
 
+  const projectHeading = useRef<HTMLHeadingElement>(null)
+  const focusSetupOnArrival = useRef(activeTab === "setup")
   const projectName = projectData?.project?.name ?? ""
   const [newName, setNewName] = useState(projectName)
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false)
@@ -63,6 +65,14 @@ function ProjectDetails() {
   const [composerTarget, setComposerTarget] = useState<ComposerTarget | null>(null)
   const composerOpener = useRef<HTMLButtonElement>(null)
   const [bulkAcceptance, setBulkAcceptance] = useState<{ projectId: string; count: number } | null>(null)
+
+  useEffect(() => {
+    if (!focusSetupOnArrival.current || !projectData) return
+    focusSetupOnArrival.current = false
+    if (document.activeElement === document.body || document.activeElement?.id === "dashboard-content") {
+      projectHeading.current?.focus({ preventScroll: true })
+    }
+  }, [projectData])
 
   // Sync local name state when project data loads
   useEffect(() => {
@@ -175,7 +185,7 @@ function ProjectDetails() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 animate-fade-in">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white">
+            <h1 ref={projectHeading} tabIndex={-1} className="text-3xl font-bold tracking-tight text-white">
               {project.name}
             </h1>
             <p className="text-[#9A9A9A] mt-1 text-sm">Project settings and management</p>
