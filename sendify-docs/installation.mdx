@@ -34,7 +34,7 @@ Create a `lib` folder and depending on your sanity level add a `sendify.js` or `
 ```ts TS
 // lib/sendify.ts (because you like pain, I mean, Type Safety)
 
-import { Sendify } from "sendify";
+import { Sendify } from "sendify/server";
 
 const sendify = new Sendify(
   process.env.SENDIFY_API_KEY as string,
@@ -47,7 +47,7 @@ export { sendify };
 ```js JS
 // lib/sendify.js
 
-import { Sendify } from "sendify";
+import { Sendify } from "sendify/server";
 
 const sendify = new Sendify(
   process.env.SENDIFY_API_KEY,

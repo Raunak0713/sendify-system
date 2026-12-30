@@ -15,7 +15,7 @@ npm install sendify framer-motion lucide-react
 ### Server-side: Sending notifications
 
 ```ts
-import { Sendify } from "sendify"
+import { Sendify } from "sendify/server"
 
 const sendify = new Sendify("your-api-key", "your-project-id")
 
@@ -36,8 +36,8 @@ A successful send returns a `notificationId` and `delivery: "queued"` after the 
 "use client"
 
 import { useCallback } from "react"
-import { NotificationFeed } from "sendify"
-import type { RecipientSessionProvider } from "sendify"
+import { NotificationFeed } from "sendify/client"
+import type { RecipientSessionProvider } from "sendify/client"
 
 function App({ userId, projectId }: { userId: string; projectId: string }) {
   const getRecipientSession = useCallback<RecipientSessionProvider>(async () => {
