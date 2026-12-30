@@ -23,6 +23,7 @@ import type * as owner from "../owner.js";
 import type * as project from "../project.js";
 import type * as projectDeletion from "../projectDeletion.js";
 import type * as recipientSession from "../recipientSession.js";
+import type * as requestLimits from "../requestLimits.js";
 import type * as retention from "../retention.js";
 
 /**
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   project: typeof project;
   projectDeletion: typeof projectDeletion;
   recipientSession: typeof recipientSession;
+  requestLimits: typeof requestLimits;
   retention: typeof retention;
 }>;
 export declare const api: FilterApi<

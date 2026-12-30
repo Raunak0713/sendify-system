@@ -2,7 +2,7 @@
 /// <reference types="vite/client" />
 import { createHmac } from "node:crypto"
 import { auth } from "@clerk/nextjs/server"
-import { fetchAction, fetchQuery } from "convex/nextjs"
+import { fetchAction, fetchMutation, fetchQuery } from "convex/nextjs"
 import { convexTest } from "convex-test"
 import { NextRequest } from "next/server"
 import { afterEach, expect, it, vi } from "vitest"
@@ -13,7 +13,7 @@ import * as ownerApi from "../convex/owner"
 import schema from "../convex/schema"
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }))
-vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn(), fetchQuery: vi.fn() }))
+vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn(), fetchMutation: vi.fn(), fetchQuery: vi.fn() }))
 
 const modules = import.meta.glob("../convex/**/*.ts")
 const fulfillmentToken = "fixture-fulfillment-token-billing-authority"
@@ -117,6 +117,9 @@ async function setupBillingFixture() {
 
   vi.mocked(fetchQuery).mockImplementation((reference, args = {}, options?: { token?: string }) =>
     (options?.token === subject ? owner : options?.token === otherSubject ? otherOwner : t).query(reference, args),
+  )
+  vi.mocked(fetchMutation).mockImplementation((reference, args = {}, options?: { token?: string }) =>
+    (options?.token === subject ? owner : options?.token === otherSubject ? otherOwner : t).mutation(reference, args),
   )
   vi.mocked(fetchAction).mockImplementation((...[reference, args = {}]) => t.action(reference, args))
   const providerFetch = vi.fn(async (url: string, init: RequestInit) => {

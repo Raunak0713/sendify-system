@@ -4,26 +4,16 @@ import { api } from "../../../../convex/_generated/api"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { apiFailure } from "../../../../lib/api-logger"
-import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { checkRouteIngress, rateLimitResponse } from "../../../../lib/route-rate-limit"
 import { readSendRequestBody } from "../../../../lib/send-request-body"
 import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../../../../lib/validations"
-
-// Bound parser traffic independently of caller-supplied forwarding headers.
-const MAX_INGRESS_REQUESTS_PER_MINUTE = 3_000
-
-function rateLimited(retryAfterSeconds: number) {
-  return NextResponse.json(
-    { success: false, error: "Rate limit exceeded" },
-    { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
-  )
-}
 
 export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOriginDashboardRequest(req)
   if (crossOrigin) return crossOrigin
 
-  const ingress = checkRateLimit("send:ingress", MAX_INGRESS_REQUESTS_PER_MINUTE)
-  if (!ingress.allowed) return rateLimited(ingress.resetInSeconds)
+  const ingress = checkRouteIngress("send-notifications")
+  if (ingress) return ingress
 
   const requestBody = await readSendRequestBody(req)
   if (requestBody.tooLarge) {
@@ -64,7 +54,7 @@ export async function POST(req: NextRequest) {
     )
 
     if ("error" in result) {
-      if (result.error === "RATE_LIMIT") return rateLimited(result.retryAfterSeconds)
+      if (result.error === "RATE_LIMIT") return rateLimitResponse(result.retryAfterSeconds)
 
       switch (result.error) {
         case "UNAUTHORIZED":

@@ -135,7 +135,7 @@ async function removeBatch(
   const { projectId, deletionId } = deletion
   let remaining = batchSize
   const remove = async (ids: Id<"notificationOutbox" | "notificationDismissalAudits" | "recipientSessions" |
-    "notificationMembers" | "notifications" | "members">[]) => {
+    "notificationMembers" | "notifications" | "members" | "requestBudgets">[]) => {
     await Promise.all(ids.map((id) => ctx.db.delete(id)))
     remaining -= ids.length
   }
@@ -155,6 +155,12 @@ async function removeBatch(
   }
   if (remaining > 0) {
     await remove((await ctx.db.query("notificationMembers")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .take(remaining)).map(({ _id }) => _id))
+  }
+
+  if (remaining > 0) {
+    await remove((await ctx.db.query("requestBudgets")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .take(remaining)).map(({ _id }) => _id))
   }

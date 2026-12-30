@@ -99,3 +99,11 @@ The notification retention job runs every minute and commits bounded batches.
 - Outbox and dismissal audit records follow the project lifecycle. Outbox records retain the idempotency receipt after payload expiry. Terminal delivery processing removes the queued recipient IDs. Recipient session tokens expire independently after one hour.
 
 The first retention passes initialize activity for legacy memberships from the latest indexed inbox link or membership creation time. Cleanup processes records strictly older than each cutoff. The `notification_retention` and `removed_member_retention` function logs report aggregate counts per batch.
+
+## API rate budgets
+
+Each dashboard route applies a coarse process-local ingress cap before decoding its body or contacting Convex. The application ignores `Forwarded`, `X-Forwarded-For`, and other client-supplied addresses. An ingress proxy can provide deployment-wide traffic filtering using the connection address or forwarding headers that it replaces itself.
+
+All dashboard replicas must use the same Convex deployment. Authenticated requests share an atomic one-minute budget across replicas. Recipient operations use the verified recipient and project, so multiple sessions for the same recipient share the budget. Reads and dismissals have separate limits at 60 and 30 requests per minute. Session issuance is limited to 60 per owner and project. Order creation and verification each allow 10 per signed-in actor. Sends use 20 per principal and project and retain the owner-wide send ceiling. Replaying an accepted idempotency key does not spend another send allowance.
+
+Rate denials return HTTP 429 with an integer `Retry-After` in seconds. If Convex cannot check the budget, the route returns its dependency error before provider or notification work. Expired budget rows are deleted in bounded scheduled batches.

@@ -7,7 +7,7 @@ import type { Id } from "../../../../convex/_generated/dataModel"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { apiFailure } from "../../../../lib/api-logger"
-import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
 import { MAX_RECIPIENT_ID_LENGTH } from "../../../../lib/constants"
 
 const requestSchema = z.object({
@@ -21,6 +21,9 @@ export async function POST(request: Request) {
   const crossOrigin = rejectCrossOriginDashboardRequest(request)
   if (crossOrigin) return crossOrigin
 
+  const ingress = checkRouteIngress("recipient-session")
+  if (ingress) return ingress
+
   try {
     const session = await getDashboardConvexSession()
     if (!session) {
@@ -29,16 +32,6 @@ export async function POST(request: Request) {
 
     if (!request.headers.get("content-type")?.includes("application/json")) {
       return NextResponse.json({ success: false, error: "Expected JSON" }, { status: 415, headers: responseHeaders })
-    }
-
-    const allowed = checkRateLimit(`recipient-session:${session.userId}`, 60, 60_000)
-    if (!allowed.allowed) {
-      return NextResponse.json({
-        success: false, error: "Too many requests",
-      }, {
-        status: 429,
-        headers: { ...responseHeaders, "Retry-After": String(allowed.resetInSeconds) },
-      })
     }
 
     const body = requestSchema.safeParse(await request.json().catch(() => null))
@@ -58,7 +51,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: "Project not found" }, { status: 404, headers: responseHeaders })
     }
     return NextResponse.json({ success: true, recipientSession, expiresAt }, { headers: responseHeaders })
-  } catch {
-    return apiFailure("recipient-session", "RECIPIENT_SESSION_UNAVAILABLE", "Unable to create a recipient session", 500, responseHeaders)
+  } catch (error) {
+    return rateLimitErrorResponse(error) ?? apiFailure("recipient-session", "RECIPIENT_SESSION_UNAVAILABLE", "Unable to create a recipient session", 500, responseHeaders)
   }
 }

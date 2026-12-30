@@ -11,6 +11,7 @@ import { MAX_SEND_RECIPIENTS, sendIdempotencyKeySchema, sendNotificationsApiSche
 import { getNotificationBalance } from "../lib/notification-balance"
 import { NOTIFICATIONS_PER_CREDIT, RATE_LIMITS } from "../lib/constants"
 
+import { consumeBudget, enforceBudget } from "./requestLimits"
 import { notificationFields } from "./notificationFields"
 import { HISTORY_PAGE_SIZE } from "../lib/history-pagination"
 
@@ -254,6 +255,10 @@ export const createNotifications = internalMutation({
       return { error: "RATE_LIMIT", retryAfterSeconds: Math.ceil((activeBudget.resetAt - now) / 1_000) }
     }
 
+    // Preserve the owner-wide send ceiling and scope tenant admission to the verified caller and project.
+    const projectRetryAfter = await consumeBudget(ctx, "SEND_NOTIFICATIONS", principal._id, project._id)
+    if (projectRetryAfter !== null) return { error: "RATE_LIMIT", retryAfterSeconds: projectRetryAfter }
+
     await ctx.db.patch(principal._id, {
       notificationSendBudget: {
         count: (activeBudget?.count ?? 0) + 1,
@@ -341,6 +346,7 @@ export const deleteNotificationForMember = mutation({
   handler: async (ctx, args) => {
     const recipient = await getRecipientSession(ctx, args.recipientSessionToken)
     if (!recipient) return "unauthorized"
+    enforceBudget(await consumeBudget(ctx, "DELETE_NOTIFICATIONS", recipient.developerUserId, recipient.projectId))
 
     const notification = await ctx.db.get(args.notificationId)
     if (notification?.projectId !== recipient.projectId) return "dismissed"

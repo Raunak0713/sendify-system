@@ -76,6 +76,9 @@ export const RATE_LIMITS = {
   SEND_NOTIFICATIONS: { max: 20, windowMs: 60_000 },
   GET_NOTIFICATIONS: { max: 60, windowMs: 60_000 },
   DELETE_NOTIFICATIONS: { max: 30, windowMs: 60_000 },
+  CREATE_RECIPIENT_SESSION: { max: 60, windowMs: 60_000 },
+  CREATE_ORDER: { max: 10, windowMs: 60_000 },
+  VERIFY_PAYMENT: { max: 10, windowMs: 60_000 },
 } as const
 
 // ─── UI breakpoints ──────────────────────────────────

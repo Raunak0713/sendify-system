@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
+import { requestOperation } from "./requestLimitFields"
 
 const notificationSendBudget = v.optional(v.object({
   count: v.number(),
@@ -140,6 +141,17 @@ export default defineSchema({
     .index("by_notification", ["notificationId"])
     .index("by_notification_and_member", ["notificationId", "memberId"])
     .index("by_member", ["memberId"])
+    .index("by_project", ["projectId"]),
+
+  requestBudgets: defineTable({
+    operation: requestOperation,
+    projectId: v.optional(v.id("projects")),
+    actor: v.string(),
+    count: v.number(),
+    resetAt: v.number(),
+  })
+    .index("by_scope", ["operation", "actor", "projectId"])
+    .index("by_reset", ["resetAt"])
     .index("by_project", ["projectId"]),
 
   retentionProgress: defineTable({

@@ -5,7 +5,7 @@ import { z } from "zod"
 import { api } from "../../../../convex/_generated/api"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
-import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
 import { apiFailure, withLogging } from "../../../../lib/api-logger"
 
 const ordersEndpoint = "https://api.razorpay.com/v1/orders"
@@ -43,23 +43,23 @@ export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOriginDashboardRequest(req)
   if (crossOrigin) return crossOrigin
 
+  const ingress = checkRouteIngress("create-order")
+  if (ingress) return ingress
+
   try {
     return await withLogging("POST /api/v1/create-order", async () => {
       const session = await getDashboardConvexSession()
       if (!session) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
 
-      const rateCheck = checkRateLimit(`create-order:${session.userId}`, 10, 60_000)
-      if (!rateCheck.allowed) {
-        return NextResponse.json(
-          { success: false, error: "Too many requests. Try again later." },
-          { status: 429, headers: { "Retry-After": String(rateCheck.resetInSeconds) } },
-        )
-      }
-
       const input = orderInput.safeParse(await req.json().catch(() => null))
       if (!input.success) {
         return NextResponse.json({ success: false, error: "Invalid quote or checkout request ID" }, { status: 400 })
       }
+
+      const admitted = await fetchMutation(api.requestLimits.consumeBillingBudget, {
+        operation: "CREATE_ORDER",
+      }, { token: session.token })
+      if (!admitted) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
 
       const keyId = process.env.RAZORPAY_KEY_ID
       const keySecret = process.env.RAZORPAY_KEY_SECRET
@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
         keyId,
       })
     })
-  } catch {
-    return apiFailure("create-order", "ORDER_CREATION_FAILED", "Internal server error", 500)
+  } catch (error) {
+    return rateLimitErrorResponse(error) ?? apiFailure("create-order", "ORDER_CREATION_FAILED", "Internal server error", 500)
   }
 }

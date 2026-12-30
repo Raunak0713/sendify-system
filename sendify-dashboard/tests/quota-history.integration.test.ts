@@ -159,6 +159,9 @@ it("blocks access during bounded deletion, recovers an interrupted job, and leav
     const adjacentSession = await db.insert("recipientSessions", {
       projectId: neighbor, developerUserId: recipient, tokenDigest: "neighbor", expiresAt: now + 10_000_000,
     })
+    await db.insert("requestBudgets", {
+      operation: "GET_NOTIFICATIONS", projectId: neighbor, actor: recipient, count: 1, resetAt: now + 60_000,
+    })
     for (let i = 0; i < 50; i++) {
       await db.insert("notificationOutbox", {
         projectId, notificationId: remaining.notificationId, attempts: 0, userIds: [recipient],
@@ -248,7 +251,7 @@ it("blocks access during bounded deletion, recovers an interrupted job, and leav
   await vi.advanceTimersByTimeAsync(1)
   await backend.finishInProgressScheduledFunctions()
   const [completed] = await owner.query(api.projectDeletion.getRecent, {})
-  expect(completed).toMatchObject({ _id: paused!._id, recordsRemoved: 61, completedAt: expect.any(Number) })
+  expect(completed).toMatchObject({ _id: paused!._id, recordsRemoved: 62, completedAt: expect.any(Number) })
   expect(completed).not.toHaveProperty("lastError")
   expect(completed).not.toHaveProperty("projectName")
 
@@ -265,6 +268,8 @@ it("blocks access during bounded deletion, recovers an interrupted job, and leav
       .toEqual([expect.objectContaining({ _id: neighborOutbox, projectId: neighbor })])
     expect(await db.query("recipientSessions").collect())
       .toEqual([expect.objectContaining({ _id: adjacentSession, projectId: neighbor })])
+    expect(await db.query("requestBudgets").collect())
+      .toEqual([expect.objectContaining({ projectId: neighbor, actor: recipient })])
     expect(await db.query("notificationDismissalAudits").collect())
       .toEqual([expect.objectContaining({ _id: adjacentAudit, projectId: neighbor })])
   })

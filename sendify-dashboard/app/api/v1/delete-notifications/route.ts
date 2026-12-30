@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { fetchMutation } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
 import { apiFailure } from "../../../../lib/api-logger"
-import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
 import { recipientPreflight, recipientResponse } from "../../../../lib/browser-api-policy"
 import { getRecipientBearerToken } from "../../../../lib/recipient-session"
 import { deleteNotificationsApiSchema } from "../../../../lib/validations"
@@ -17,18 +17,12 @@ export function POST(request: NextRequest) {
 }
 
 async function handlePost(req: NextRequest) {
+  const ingress = checkRouteIngress("delete-notifications")
+  if (ingress) return ingress
+
   const recipientSessionToken = getRecipientBearerToken(req)
   if (!recipientSessionToken) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
-  }
-
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-  const { allowed, resetInSeconds } = checkRateLimit(`recipient-dismiss:${ip}`, 30, 60_000)
-  if (!allowed) {
-    return NextResponse.json(
-      { success: false, error: "Rate limit exceeded" },
-      { status: 429, headers: { "Retry-After": String(resetInSeconds) } },
-    )
   }
 
   const body = await req.json().catch(() => null)
@@ -47,7 +41,7 @@ async function handlePost(req: NextRequest) {
     }
 
     return NextResponse.json({ success: true, message: "Notification dismissed" })
-  } catch {
-    return apiFailure("delete-notifications", "RECIPIENT_DISMISSAL_UNAVAILABLE", "Dismissal failed", 500)
+  } catch (error) {
+    return rateLimitErrorResponse(error) ?? apiFailure("delete-notifications", "RECIPIENT_DISMISSAL_UNAVAILABLE", "Dismissal failed", 500)
   }
 }

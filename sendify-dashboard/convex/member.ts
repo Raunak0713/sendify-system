@@ -1,4 +1,4 @@
-import { action, internalQuery, mutation } from "./_generated/server"
+import { action, internalMutation, internalQuery, mutation, type ActionCtx } from "./_generated/server"
 import { internal } from "./_generated/api"
 import { ConvexError, v } from "convex/values"
 import type { Doc } from "./_generated/dataModel"
@@ -8,6 +8,7 @@ import { getRecipientSession } from "./recipientSession"
 import { getScopedRecipientNotificationPage, isRecipientLinkInProject } from "./recipientScope"
 
 import { HISTORY_PAGE_SIZE, isHistoryCursor } from "../lib/history-pagination"
+import { consumeBudget, enforceBudget } from "./requestLimits"
 
 const historyPage = v.object({
   page: v.array(notificationFields),
@@ -22,6 +23,7 @@ export const getNotifications = action({
   args: { recipientSessionToken: v.string() },
   returns: v.union(v.array(notificationFields), v.null()),
   handler: async (ctx, { recipientSessionToken }): Promise<Doc<"notifications">[] | null> => {
+    if (!(await admitRecipientRead(ctx, recipientSessionToken))) return null
     const history = await ctx.runQuery(internal.member.getRecipientHistory, {
       recipientSessionToken, now: Date.now(), cursor: null,
     })
@@ -32,9 +34,26 @@ export const getNotifications = action({
 export const getNotificationPage = action({
   args: { recipientSessionToken: v.string(), cursor: v.optional(v.string()) },
   returns: recipientHistoryPage,
-  handler: (ctx, { recipientSessionToken, cursor }): Promise<HistoryPage | null> => {
+  handler: async (ctx, { recipientSessionToken, cursor }): Promise<HistoryPage | null> => {
     if (cursor !== undefined && !isHistoryCursor(cursor)) throw new ConvexError("Invalid history cursor")
+    if (!(await admitRecipientRead(ctx, recipientSessionToken))) return null
     return ctx.runQuery(internal.member.getRecipientHistory, { recipientSessionToken, now: Date.now(), cursor: cursor ?? null })
+  },
+})
+
+async function admitRecipientRead(ctx: ActionCtx, recipientSessionToken: string): Promise<boolean> {
+  const decision = await ctx.runMutation(internal.member.consumeRecipientReadBudget, { recipientSessionToken })
+  if (typeof decision === "number") enforceBudget(decision)
+  return decision === true
+}
+
+export const consumeRecipientReadBudget = internalMutation({
+  args: { recipientSessionToken: v.string() },
+  returns: v.union(v.boolean(), v.number()),
+  handler: async (ctx, { recipientSessionToken }) => {
+    const recipient = await getRecipientSession(ctx, recipientSessionToken)
+    if (!recipient) return false
+    return await consumeBudget(ctx, "GET_NOTIFICATIONS", recipient.developerUserId, recipient.projectId) ?? true
   },
 })
 

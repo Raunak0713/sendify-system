@@ -1,9 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
-import { fetchAction, fetchQuery } from "convex/nextjs"
+import { fetchAction, fetchMutation, fetchQuery } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
-import { checkRateLimit } from "../../../../lib/rate-limiter"
+import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
 import { apiFailure, withLogging } from "../../../../lib/api-logger"
 import {
   fetchRazorpayPayment,
@@ -23,6 +23,9 @@ export async function POST(req: NextRequest) {
   const crossOrigin = rejectCrossOriginDashboardRequest(req)
   if (crossOrigin) return crossOrigin
 
+  const ingress = checkRouteIngress("verify-payment")
+  if (ingress) return ingress
+
   try {
     return await withLogging("POST /api/v1/verify-payment", async () => {
       const session = await getDashboardConvexSession()
@@ -30,18 +33,15 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
       }
 
-      const rateCheck = checkRateLimit(`verify-payment:${session.userId}`, 10, 60_000)
-      if (!rateCheck.allowed) {
-        return NextResponse.json(
-          { success: false, error: "Too many requests. Try again later." },
-          { status: 429, headers: { "Retry-After": String(rateCheck.resetInSeconds) } },
-        )
-      }
-
       const callback = razorpayCheckoutCallback.safeParse(await req.json().catch(() => null))
       if (!callback.success) {
         return NextResponse.json({ success: false, error: "Invalid payment callback" }, { status: 400 })
       }
+
+      const admitted = await fetchMutation(api.requestLimits.consumeBillingBudget, {
+        operation: "VERIFY_PAYMENT",
+      }, { token: session.token })
+      if (!admitted) return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 })
 
       const keyId = process.env.RAZORPAY_KEY_ID
       const keySecret = process.env.RAZORPAY_KEY_SECRET
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ success: false, error: "Payment does not match the order" }, { status: 409 })
       }
     })
-  } catch {
-    return apiFailure("verify-payment", "PAYMENT_VERIFICATION_FAILED", "Internal server error", 500)
+  } catch (error) {
+    return rateLimitErrorResponse(error) ?? apiFailure("verify-payment", "PAYMENT_VERIFICATION_FAILED", "Internal server error", 500)
   }
 }
