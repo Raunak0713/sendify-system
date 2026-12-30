@@ -1,0 +1,99 @@
+// @vitest-environment jsdom
+/// <reference types="vite/client" />
+
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { convexTest } from "convex-test"
+import { useSyncExternalStore } from "react"
+import { afterEach, expect, it, vi } from "vitest"
+import Page from "../../sendify-test/app/page"
+import { sendDemoSample } from "../../sendify-test/app/send-demo-sample"
+import { api } from "../../sendify-test/convex/_generated/api"
+import schema from "../../sendify-test/convex/schema"
+
+const { auth, fetchMutation, useQuery } = vi.hoisted(() => ({
+  auth: vi.fn(),
+  fetchMutation: vi.fn(),
+  useQuery: vi.fn(),
+}))
+vi.mock("convex/nextjs", () => ({ fetchMutation }))
+vi.mock("@clerk/nextjs/server", () => ({ auth }))
+vi.mock("@clerk/clerk-react", () => ({ useAuth: () => ({ userId: "fixture-owner" }) }))
+vi.mock("convex/react", () => ({
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useMutation: vi.fn(),
+  useQuery,
+}))
+
+const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllEnvs()
+  vi.resetAllMocks()
+})
+
+it("sends from the mounted owner's sample button and sees one durable inbox row after remount", async () => {
+  const deployment = "https://convex.fixture.test"
+  vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", deployment)
+  const backend = convexTest(schema, modules)
+  const owner = backend.withIdentity({ subject: "fixture-owner" })
+  await owner.mutation(api.owner.createOwner, { name: "Fixture", email: "owner@example.test", profileImg: "" })
+  const { projectId } = await owner.mutation(api.project.createProject, { name: "Fixture inbox" })
+  vi.stubEnv("DEMO_FEED_PROJECT_ID", projectId)
+  vi.stubEnv("DEMO_FEED_SAMPLE_RECIPIENT_ID", "fixture-owner")
+  auth.mockResolvedValue({ userId: "fixture-owner", getToken: async () => "fixture-owner-token" })
+
+  const readInbox = () => owner.query(api.member.getNotifications, { projectId })
+  const listeners = new Set<() => void>()
+  let inbox = await readInbox()
+  function subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  useQuery.mockImplementation((reference, args) => {
+    expect(reference).toEqual(api.member.getNotifications)
+    expect(args).toEqual({ projectId })
+    return useSyncExternalStore(subscribe, () => inbox)
+  })
+  fetchMutation.mockImplementation(async (reference, input, options) => {
+    expect(reference).toEqual(api.notification.createNotifications)
+    expect(options).toEqual({ token: "fixture-owner-token", url: deployment })
+    expect(input).toEqual({
+      projectId, userIds: ["fixture-owner"], content: "Your Sendify demo notification.",
+    })
+    const accepted = await owner.mutation(api.notification.createNotifications, input)
+    inbox = await readInbox()
+    listeners.forEach(listener => listener())
+    return accepted
+  })
+
+  const page = render(await Page())
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+  expect(screen.getByText("No notifications yet")).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+  fireEvent.click(screen.getByRole("button", { name: "Send a sample to my inbox" }))
+
+  const content = "Your Sendify demo notification."
+  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Sample accepted"))
+  const { notificationId } = await fetchMutation.mock.results[0].value
+  expect(screen.getByRole("status").textContent).toContain(notificationId)
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+  expect(screen.getAllByText(content)).toHaveLength(1)
+
+  page.unmount()
+  inbox = await readInbox()
+  expect(inbox).toMatchObject([{ _id: notificationId, content }])
+  render(await Page())
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+  expect(screen.getAllByText(content)).toHaveLength(1)
+})
+
+it("requires the configured recipient's session before requesting a send", async () => {
+  vi.stubEnv("DEMO_FEED_PROJECT_ID", "fixture-project")
+  vi.stubEnv("DEMO_FEED_SAMPLE_RECIPIENT_ID", "fixture-owner")
+  const getToken = vi.fn()
+  auth.mockResolvedValue({ userId: "other-recipient", getToken })
+  expect((await sendDemoSample()).message).toContain("Sign in as the configured demo owner")
+  expect(getToken).not.toHaveBeenCalled()
+  expect(fetchMutation).not.toHaveBeenCalled()
+})

@@ -11,6 +11,7 @@ Use a separate pair for each environment that needs isolation, including hosted 
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` | Demo Next.js app | Sign-in and the authenticated server session. Both keys must belong to the same fixture Clerk instance. |
 | `CLERK_JWT_ISSUER_DOMAIN` | Demo Convex deployment | The fixture Clerk issuer. Use the frontend API URL from the Clerk `convex` JWT template. |
 | `DEMO_FEED_PROJECT_ID` | Demo Next.js app | The fixture project shown by the inbox at `/`. |
+| `DEMO_FEED_SAMPLE_RECIPIENT_ID` | Demo Next.js app | The Clerk user ID of the synthetic project owner. Enables the sample button for this account at `/`. |
 
 The demo REST API is served by the Next.js app. Convex stores notifications and delivers updates to
 the browser over its own WebSocket connection at the configured Convex origin. Clerk supplies the
@@ -19,9 +20,17 @@ Set the Convex URL to the deployment origin, such as `https://your-demo.convex.c
 or invalid origin prevents both paths from contacting a backend.
 
 Sign in as a fixture owner, complete onboarding, and create a project from the dashboard. Use the
-returned project ID for `DEMO_FEED_PROJECT_ID` and when sending a fixture notification. Use a
-fixture recipient's Clerk user ID in `userIds`; sign in as that recipient to view the notification.
-See the [demo API contract](demo-api.md) for request and response details.
+returned project ID for `DEMO_FEED_PROJECT_ID`. Set `DEMO_FEED_SAMPLE_RECIPIENT_ID` to that
+same synthetic owner's Clerk user ID. Restart the app after changing either setting.
+
+While signed in as that owner, open `/` and click **Send a sample to my inbox**. The server uses
+the configured project and the owner's authenticated session to send the fixed sample to the
+owner's own inbox. Open the bell to see the notification and reload to see it in history.
+The sample uses the same owner authorization and daily limit as the demo send API. Leave the
+sample recipient setting unset to disable the button.
+
+To send a fixture notification to a different synthetic account, use that account's Clerk user ID
+in `userIds` and sign in as that recipient to view it. See the [demo API contract](demo-api.md).
 
 Run the development server:
 
