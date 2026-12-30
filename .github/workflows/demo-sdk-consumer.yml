@@ -1,0 +1,69 @@
+name: Demo SDK consumer
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    name: Demo SDK consumer (${{ matrix.artifact }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        artifact: [published, candidate]
+    env:
+      ARTIFACT: ${{ matrix.artifact }}
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:3210
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_Y2xlcmsuZGVtby5pbnZhbGlkJA
+      CLERK_SECRET_KEY: sk_test_fixture-only
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            sendify/package-lock.json
+            sendify-test/package-lock.json
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify-test
+      - name: Select and verify the exact artifact
+        run: |
+          artifact_dir="$(mktemp -d "$RUNNER_TEMP/demo-sdk.XXXXXX")"
+          if [[ "$ARTIFACT" == "candidate" ]]; then
+            archive="$(cd sendify && npm run build >&2 && npm pack --silent --pack-destination "$artifact_dir")"
+            npm --prefix sendify-test install --no-save --package-lock=false --legacy-peer-deps "$artifact_dir/$archive"
+          else
+            url="$(node -p 'require("./sendify-test/package-lock.json").packages["node_modules/sendify"].resolved')"
+            integrity="$(node -p 'require("./sendify-test/package-lock.json").packages["node_modules/sendify"].integrity')"
+            archive="$(npm pack --silent --pack-destination "$artifact_dir" "$url")"
+            actual_integrity="sha512-$(openssl dgst -sha512 -binary "$artifact_dir/$archive" | openssl base64 -A)"
+            test "$integrity" = "$actual_integrity"
+          fi
+
+          tar -xzf "$artifact_dir/$archive" -C "$artifact_dir"
+          diff -r "$artifact_dir/package" sendify-test/node_modules/sendify
+          printf '%s SDK ' "$ARTIFACT"
+          node -p 'require("./sendify-test/node_modules/sendify/package.json").version'
+          sha256sum "$artifact_dir/$archive"
+      - name: Type-check and build the demo consumer
+        working-directory: sendify-test
+        run: |
+          npm run typecheck
+          npm run build
+      - name: Run the server and client smoke checks
+        working-directory: sendify-test
+        run: |
+          npm run test:sdk-server
+          node scripts/smoke-sdk-client.mjs "$ARTIFACT"
