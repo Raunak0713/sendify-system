@@ -15,6 +15,8 @@ Use a separate pair for each environment that needs isolation, including hosted 
 The demo REST API is served by the Next.js app. Convex stores notifications and delivers updates to
 the browser over its own WebSocket connection at the configured Convex origin. Clerk supplies the
 session for both paths.
+Set the Convex URL to the deployment origin, such as `https://your-demo.convex.cloud`. A missing
+or invalid origin prevents both paths from contacting a backend.
 
 Sign in as a fixture owner, complete onboarding, and create a project from the dashboard. Use the
 returned project ID for `DEMO_FEED_PROJECT_ID` and when sending a fixture notification. Use a

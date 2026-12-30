@@ -29,6 +29,7 @@ vi.mock("@clerk/nextjs/server", () => ({
 const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
 
 afterEach(() => {
+  connect.mockClear()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.resetModules()
@@ -43,6 +44,28 @@ it("uses the deployment's own Clerk issuer without a shared fallback", async () 
   const { default: auth } = await import("../../sendify-test/convex/auth.config")
   expect(auth.providers).toEqual([{ domain: "https://clerk.fixture.test", applicationID: "convex" }])
 })
+
+it.each([undefined, "https://convex.fixture.test/wrong", "wss://convex.fixture.test"])(
+  "stops REST and realtime before contacting Convex when the origin is missing or invalid (%s)",
+  async deployment => {
+    vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", deployment)
+    const fetch = vi.fn()
+    const socket = vi.fn()
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("WebSocket", socket)
+
+    await expect(import("../../sendify-test/providers/ConvexClerkProvider")).rejects.toThrow("NEXT_PUBLIC_CONVEX_URL")
+    const response = await send(new NextRequest("http://localhost/api/v1/send-notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId: "fixture-project", userIds: ["fixture-recipient"], content: "Fixture message" }),
+    }))
+    expect(response.status).toBe(500)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(socket).not.toHaveBeenCalled()
+    expect(connect).not.toHaveBeenCalled()
+  },
+)
 
 it("uses the same configured Convex origin for REST sends and inbox subscriptions", async () => {
   const deployment = "https://convex.fixture.test"
