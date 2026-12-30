@@ -138,7 +138,7 @@ it("takes a new project directly to setup and confirms the test in its scoped in
 })
 
 it.each([
-  { kind: "individual", open: "Send", submit: "Send Notification", recipientCount: 1 },
+  { kind: "individual", open: /Send notification to /, submit: "Send Notification", recipientCount: 1 },
   { kind: "bulk", open: "Send to All", submit: "Send to All", recipientCount: 2 },
 ])("uses durable acceptance and reuses a lost $kind send from the project details page", async ({
   kind, open, submit, recipientCount,
@@ -204,16 +204,16 @@ it.each([
     ? within(screen.getByRole("row", { name: new RegExp(member.developerUserId) }))
     : screen
   await user.click(controls.getByRole("button", { name: open }))
-  const popover = within(screen.getByRole("dialog"))
-  fireEvent.change(popover.getByPlaceholderText("Type your message..."), { target: { value: content } })
-  await user.click(popover.getByRole("button", { name: submit }))
-  await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
-  expect(popover.getByPlaceholderText("Type your message...")).toHaveValue(content)
+  const composer = within(screen.getByRole("dialog"))
+  fireEvent.change(composer.getByPlaceholderText("Type your message..."), { target: { value: content } })
+  await user.click(composer.getByRole("button", { name: submit }))
+  expect(await composer.findByRole("alert")).toHaveTextContent("Your draft is saved")
+  expect(composer.getByPlaceholderText("Type your message...")).toHaveValue(content)
   if (kind === "bulk") {
     project = { ...project, members: [...project.members].reverse() }
     rerender(<ProjectPage />)
   }
-  await user.click(popover.getByRole("button", { name: submit }))
+  await user.click(composer.getByRole("button", { name: submit }))
   await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification queued for delivery", expect.anything()))
 
   expect(requestKeys).toEqual([expect.any(String), requestKeys[0]])

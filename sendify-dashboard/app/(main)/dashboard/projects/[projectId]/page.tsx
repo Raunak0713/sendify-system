@@ -8,7 +8,6 @@ import { Input } from "../../../../../components/ui/input"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../../../../components/ui/tabs"
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "../../../../../components/ui/table"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../../../components/ui/dialog"
-import { Popover, PopoverContent, PopoverTrigger } from "../../../../../components/ui/popover"
 import {
   Trash2,
   Rocket,
@@ -26,12 +25,12 @@ import { toast } from "sonner"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Id } from "../../../../../convex/_generated/dataModel"
 import { toastStyles } from "../../../../../lib/toast"
-import { sendNotificationSchema, updateProjectNameSchema } from "../../../../../lib/validations"
+import { updateProjectNameSchema } from "../../../../../lib/validations"
 import { CredentialField } from "../../../../../components/CredentialField"
 import { ProjectSendKey } from "../../../../../components/ProjectSendKey"
 import { ProjectSetup } from "../../../../../components/ProjectSetup"
 import { NotificationHistory } from "../../../../../components/NotificationHistory"
-import { notificationApi } from "../../../../../services/notification-service"
+import { ProjectNotificationComposer, type ComposerTarget } from "../../../../../components/ProjectNotificationComposer"
 
 export default function ProjectPage() {
   return (
@@ -57,16 +56,10 @@ function ProjectDetails() {
   const [newName, setNewName] = useState(projectName)
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false)
   const [memberToDelete, setMemberToDelete] = useState<Id<"members"> | null>(null)
-  const [openPopover, setOpenPopover] = useState<string | null>(null)
   const [isUpdating, setIsUpdating] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
-  const [isSending, setIsSending] = useState(false)
-  const sendInProgress = useRef(false)
-  const sendIntents = useRef(new Map<string, { payload: string; key: string }>())
-  // Per-member popover state so forms don't share dirty data
-  const [notificationDataMap, setNotificationDataMap] = useState<
-    Record<string, { content: string; buttonText: string; buttonUrl: string }>
-  >({})
+  const [composerTarget, setComposerTarget] = useState<ComposerTarget | null>(null)
+  const composerOpener = useRef<HTMLButtonElement>(null)
 
   // Sync local name state when project data loads
   useEffect(() => {
@@ -115,58 +108,9 @@ function ProjectDetails() {
     }
   }
 
-  const getNotificationData = (memberId: string) =>
-    notificationDataMap[memberId] ?? { content: "", buttonText: "", buttonUrl: "" }
-
-  const setNotificationDataFor = (
-    memberId: string,
-    data: { content: string; buttonText: string; buttonUrl: string },
-  ) => {
-    setNotificationDataMap((prev) => ({ ...prev, [memberId]: data }))
-  }
-
-  const handleSend = async (userIds: string[], draftId: string) => {
-    if (sendInProgress.current) return
-
-    const raw = getNotificationData(draftId)
-    const result = sendNotificationSchema.safeParse(raw)
-    if (!result.success) {
-      toast.error(result.error.issues[0]?.message ?? "Invalid input", toastStyles.error)
-      return
-    }
-    const { content, buttonText, buttonUrl } = result.data
-    const payload = {
-      userIds: [...userIds].sort(),
-      projectId,
-      content,
-      buttonText: buttonText || undefined,
-      buttonUrl: buttonUrl || undefined,
-    }
-    const payloadKey = JSON.stringify(payload)
-    let intent = sendIntents.current.get(draftId)
-    if (intent?.payload !== payloadKey) {
-      intent = { payload: payloadKey, key: crypto.randomUUID() }
-      sendIntents.current.set(draftId, intent)
-    }
-
-    sendInProgress.current = true
-    setIsSending(true)
-    try {
-      await notificationApi.send(payload, intent.key)
-      sendIntents.current.delete(draftId)
-      toast.success("Notification queued for delivery", toastStyles.success)
-      setOpenPopover(null)
-      setNotificationDataMap((prev) => {
-        const next = { ...prev }
-        delete next[draftId]
-        return next
-      })
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to send notification", toastStyles.error)
-    } finally {
-      sendInProgress.current = false
-      setIsSending(false)
-    }
+  const openComposer = (target: ComposerTarget, opener: HTMLButtonElement) => {
+    composerOpener.current = opener
+    setComposerTarget(target)
   }
 
   // ── Loading state ─────────────────────────────────
@@ -334,63 +278,16 @@ function ProjectDetails() {
                   <p className="text-sm text-[#9A9A9A]">
                     {members.length} member{members.length !== 1 ? "s" : ""}
                   </p>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button
-                        size="sm"
-                        className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-8 text-xs transition-all"
-                      >
-                        <Rocket size={13} className="mr-1" />
-                        Send to All
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="bg-[#1A1A1D] border border-white/10 rounded-xl shadow-xl p-4 w-[90vw] max-w-80 z-50">
-                      <h3 className="font-semibold text-white text-sm mb-4">
-                        Send to All ({members.length} members)
-                      </h3>
-                      <div className="space-y-3">
-                        <div>
-                          <label className="text-xs text-[#9A9A9A] block mb-1">Content</label>
-                          <Input
-                            value={notificationDataMap["__bulk"]?.content ?? ""}
-                            disabled={isSending}
-                            onChange={(e) =>
-                              setNotificationDataMap((prev) => ({
-                                ...prev,
-                                __bulk: { ...prev.__bulk, content: e.target.value.slice(0, 280), buttonText: prev.__bulk?.buttonText ?? "", buttonUrl: prev.__bulk?.buttonUrl ?? "" },
-                              }))
-                            }
-                            placeholder="Type your message..."
-                            className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-9 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-xs text-[#9A9A9A] block mb-1">Button text (optional)</label>
-                          <Input
-                            value={notificationDataMap["__bulk"]?.buttonText ?? ""}
-                            disabled={isSending}
-                            onChange={(e) =>
-                              setNotificationDataMap((prev) => ({
-                                ...prev,
-                                __bulk: { ...prev.__bulk, buttonText: e.target.value, content: prev.__bulk?.content ?? "", buttonUrl: prev.__bulk?.buttonUrl ?? "" },
-                              }))
-                            }
-                            placeholder="View details"
-                            className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-9 text-sm"
-                          />
-                        </div>
-                        <div className="flex justify-end pt-1">
-                          <Button
-                            disabled={isSending}
-                            onClick={() => handleSend(members.map((member) => member.developerUserId), "__bulk")}
-                            className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-9 text-sm transition-all"
-                          >
-                            {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send to All"}
-                          </Button>
-                        </div>
-                      </div>
-                    </PopoverContent>
-                  </Popover>
+                  <Button
+                    size="sm"
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={(event) => openComposer({ kind: "bulk" }, event.currentTarget)}
+                    className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-8 text-xs transition-all"
+                  >
+                    <Rocket size={13} className="mr-1" />
+                    Send to All
+                  </Button>
                 </div>
               )}
               {members && members.length > 0 ? (
@@ -414,86 +311,21 @@ function ProjectDetails() {
                           {member._id}
                         </TableCell>
                         <TableCell className="text-center">
-                          <Popover
-                            open={openPopover === member._id}
-                            onOpenChange={(open) => setOpenPopover(open ? member._id : null)}
+                          <Button
+                            size="sm"
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-label={`Send notification to ${member.developerUserId}`}
+                            onClick={(event) => openComposer({
+                              kind: "individual",
+                              memberId: member._id,
+                              userId: member.developerUserId,
+                            }, event.currentTarget)}
+                            className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-3 h-8 text-xs transition-all"
                           >
-                            <PopoverTrigger asChild>
-                              <Button
-                                size="sm"
-                                className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-3 h-8 text-xs transition-all"
-                              >
-                                <Rocket size={13} className="mr-1" />
-                                Send
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="bg-[#1A1A1D] border border-white/10 rounded-xl shadow-xl p-4 w-[90vw] max-w-80 z-50">
-                              <h3 className="font-semibold text-white text-sm mb-4">Send Notification</h3>
-                              <div className="space-y-3">
-                                <div>
-                                  <label className="text-xs text-[#9A9A9A] block mb-1">
-                                    Content
-                                    <span className="ml-2 text-[#9A9A9A]/60">
-                                      {getNotificationData(member._id).content.length}/280
-                                    </span>
-                                  </label>
-                                  <Input
-                                    value={getNotificationData(member._id).content}
-                                    disabled={isSending}
-                                    onChange={(e) => {
-                                      const val = e.target.value.slice(0, 280)
-                                      setNotificationDataFor(member._id, {
-                                        ...getNotificationData(member._id),
-                                        content: val,
-                                      })
-                                    }}
-                                    placeholder="Type your message..."
-                                    maxLength={280}
-                                    className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-9 text-sm"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="text-xs text-[#9A9A9A] block mb-1">Button text (optional)</label>
-                                  <Input
-                                    value={getNotificationData(member._id).buttonText}
-                                    disabled={isSending}
-                                    onChange={(e) =>
-                                      setNotificationDataFor(member._id, {
-                                        ...getNotificationData(member._id),
-                                        buttonText: e.target.value,
-                                      })
-                                    }
-                                    placeholder="View details"
-                                    className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-9 text-sm"
-                                  />
-                                </div>
-                                <div>
-                                  <label className="text-xs text-[#9A9A9A] block mb-1">Button URL (optional)</label>
-                                  <Input
-                                    value={getNotificationData(member._id).buttonUrl}
-                                    disabled={isSending}
-                                    onChange={(e) =>
-                                      setNotificationDataFor(member._id, {
-                                        ...getNotificationData(member._id),
-                                        buttonUrl: e.target.value,
-                                      })
-                                    }
-                                    placeholder="https://example.com"
-                                    className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-9 text-sm"
-                                  />
-                                </div>
-                                <div className="flex justify-end pt-1">
-                                  <Button
-                                    disabled={isSending}
-                                    onClick={() => handleSend([member.developerUserId], member._id)}
-                                    className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-9 text-sm transition-all"
-                                  >
-                                    {isSending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send Notification"}
-                                  </Button>
-                                </div>
-                              </div>
-                            </PopoverContent>
-                          </Popover>
+                            <Rocket size={13} className="mr-1" />
+                            Send
+                          </Button>
                         </TableCell>
                         <TableCell className="text-center">
                           <button
@@ -575,6 +407,15 @@ function ProjectDetails() {
           </TabsContent>
         </Tabs>
       </div>
+
+      <ProjectNotificationComposer
+        key={projectId}
+        projectId={projectId}
+        target={composerTarget}
+        memberIds={members.map((member) => member.developerUserId)}
+        onClose={() => setComposerTarget(null)}
+        restoreFocus={() => composerOpener.current?.focus()}
+      />
 
       {/* Member delete confirmation */}
       <Dialog open={!!memberToDelete} onOpenChange={(open) => !open && setMemberToDelete(null)}>
