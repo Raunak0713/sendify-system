@@ -1,10 +1,12 @@
 "use client";
 
 import { useAuth } from "@clerk/clerk-react";
-import { useConvexAuth, useQuery } from "convex/react";
-import { Bell, Clock, ExternalLink } from "lucide-react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { Bell, Clock, ExternalLink, X } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { Popover, PopoverContent, PopoverTrigger } from "./Popover";
 
 export function NotificationFeed({ projectId }: { projectId: string }) {
@@ -32,6 +34,21 @@ function getWebUrl(value: string | undefined) {
 
 function RecipientFeed({ projectId }: { projectId: string }) {
   const notifications = useQuery(api.member.getNotifications, { projectId });
+  const dismissNotification = useMutation(api.member.dismissNotification);
+  const [dismissing, setDismissing] = useState<Id<"notifications"> | null>(null);
+  const [dismissError, setDismissError] = useState(false);
+
+  async function dismiss(notificationId: Id<"notifications">) {
+    setDismissing(notificationId);
+    setDismissError(false);
+    try {
+      await dismissNotification({ projectId, notificationId });
+    } catch {
+      setDismissError(true);
+    } finally {
+      setDismissing(null);
+    }
+  }
 
   return (
     <Popover>
@@ -46,6 +63,7 @@ function RecipientFeed({ projectId }: { projectId: string }) {
       <PopoverContent align="start" className="mt-2 w-[min(420px,calc(100vw-3rem))] overflow-hidden rounded-xl border-gray-200 bg-white p-0 shadow-2xl">
         <h1 className="border-b border-gray-200 p-4 font-medium text-gray-800">Notifications</h1>
         <div className="max-h-[350px] min-h-32 overflow-y-auto bg-gray-50 p-3">
+          {dismissError && <p role="alert" className="p-2 text-sm text-red-700">Could not dismiss the notification.</p>}
           {!notifications?.length ? (
             <p className="p-4 text-sm text-gray-600">{notifications ? "No notifications yet" : "Loading notifications…"}</p>
           ) : (
@@ -54,7 +72,18 @@ function RecipientFeed({ projectId }: { projectId: string }) {
                 const buttonUrl = getWebUrl(item.buttonUrl);
                 return (
                   <li key={item._id} className="rounded-lg border border-blue-100 bg-white p-4 shadow-sm">
-                    <p className="break-words text-sm text-gray-800">{item.content}</p>
+                    <div className="flex items-start gap-2">
+                      <p className="min-w-0 flex-1 break-words text-sm text-gray-800">{item.content}</p>
+                      <button
+                        type="button"
+                        aria-label="Dismiss notification"
+                        disabled={dismissing !== null}
+                        onClick={() => void dismiss(item._id)}
+                        className="shrink-0 rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-800 disabled:opacity-60"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
                       <time className="inline-flex items-center gap-1 text-gray-500" dateTime={new Date(item._creationTime).toISOString()}>
                         <Clock className="h-3 w-3" aria-hidden="true" />

@@ -1,33 +1,42 @@
-import { NextRequest, NextResponse } from "next/server";
 import { fetchMutation } from "convex/nextjs";
-import { api } from "@/convex/_generated/api";
+import { ConvexError } from "convex/values";
+import { NextResponse } from "next/server";
+import { api } from "../../../../convex/_generated/api";
+import { getConvexSessionToken } from "../../../../lib/convex-session";
 
-export async function POST(req: NextRequest) {
+const headers = { "Cache-Control": "no-store" };
+
+export async function POST(request: Request) {
   try {
-    const body = await req.json();
-    const { developerUserId } = body;
+    const token = await getConvexSessionToken();
+    if (!token) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers });
+    }
 
-    // 🛑 Validate input
-    if (!developerUserId || typeof developerUserId !== "string") {
+    const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (contentType !== "application/json") {
+      return NextResponse.json({ success: false, error: "Expected application/json" }, { status: 415, headers });
+    }
+
+    const body = await request.json().catch(() => null);
+    if (typeof body?.projectId !== "string" || !body.projectId ||
+        typeof body.notificationId !== "string" || !body.notificationId) {
       return NextResponse.json(
-        { success: false, message: "Invalid developerUserId provided" },
-        { status: 400 }
+        { success: false, error: "projectId and notificationId are required" },
+        { status: 400, headers },
       );
     }
 
-    // 🗑 Call Convex mutation directly
-    await fetchMutation(api.member.deleteUserNotifications, { developerUserId });
+    await fetchMutation(api.member.dismissNotification, {
+      projectId: body.projectId,
+      notificationId: body.notificationId,
+    }, { token });
 
-    return NextResponse.json(
-      { success: true, message: "Notifications deleted successfully" },
-      { status: 200 }
-    );
+    return NextResponse.json({ success: true }, { headers });
   } catch (error) {
-    console.error("🚨 Error deleting notifications:", error);
-
-    return NextResponse.json(
-      { success: false, message: "Internal server error" },
-      { status: 500 }
-    );
+    if (error instanceof ConvexError && error.data === "Unauthorized") {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers });
+    }
+    return NextResponse.json({ success: false, error: "Unable to dismiss notification" }, { status: 500, headers });
   }
 }

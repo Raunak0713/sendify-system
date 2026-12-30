@@ -2,15 +2,16 @@
 /// <reference types="vite/client" />
 
 import { auth } from "@clerk/nextjs/server"
-import { fetchQuery } from "convex/nextjs"
+import { fetchMutation, fetchQuery } from "convex/nextjs"
 import { convexTest } from "convex-test"
 import { afterEach, expect, it, vi } from "vitest"
+import { POST as dismissNotification } from "../../sendify-test/app/api/v1/delete-notifications/route"
 import { POST as getHistory } from "../../sendify-test/app/api/v1/get-notifications/route"
 import { api } from "../../sendify-test/convex/_generated/api"
 import schema from "../../sendify-test/convex/schema"
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }))
-vi.mock("convex/nextjs", () => ({ fetchQuery: vi.fn() }))
+vi.mock("convex/nextjs", () => ({ fetchMutation: vi.fn(), fetchQuery: vi.fn() }))
 
 const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
 const aliceSubject = "demo-clerk-alice"
@@ -76,6 +77,12 @@ async function setup() {
     return session.query(reference, input)
   })
 
+  vi.mocked(fetchMutation).mockImplementation((reference, ...args) => {
+    const [input = {}, options] = args
+    const session = options?.token === sessionToken ? alice : backend
+    return session.mutation(reference, input)
+  })
+
   return { backend, alice, bob, ids, signIn, getToken }
 }
 
@@ -119,4 +126,50 @@ it("derives the REST history recipient from the Clerk session and scopes every r
     { _id: ids.firstId },
   ])
   expect(await bob.query(api.member.getNotifications, { projectId: ids.otherProjectId })).toEqual([])
+})
+
+it("dismisses one scoped association and retains unrelated, legacy, and cross-project links", async () => {
+  const { backend, alice, bob, ids, signIn } = await setup()
+  const dismiss = (notificationId: string) => dismissNotification(jsonRequest("delete-notifications", {
+    projectId: ids.projectId, notificationId, developerUserId: bobSubject,
+  }))
+
+  signIn(null)
+  expect((await dismiss(ids.firstId)).status).toBe(401)
+  expect(fetchMutation).not.toHaveBeenCalled()
+  await expect(backend.mutation(api.member.dismissNotification, {
+    projectId: ids.projectId, notificationId: ids.firstId,
+  })).rejects.toThrow("Unauthorized")
+
+  signIn(aliceSubject)
+  expect((await dismissNotification(jsonRequest("delete-notifications", {
+    projectId: ids.projectId, notificationId: ids.firstId,
+  }, "text/plain"))).status).toBe(415)
+  expect((await dismissNotification(jsonRequest("delete-notifications", {
+    projectId: ids.projectId, developerUserId: aliceSubject,
+  }))).status).toBe(400)
+  expect((await dismiss(ids.otherProjectNotificationId)).status).toBe(200)
+  expect((await dismiss(ids.legacyId)).status).toBe(200)
+  expect((await dismiss(ids.firstId)).status).toBe(200)
+  expect((await dismiss(ids.firstId)).status).toBe(200)
+  expect(fetchMutation).toHaveBeenLastCalledWith(api.member.dismissNotification, {
+    projectId: ids.projectId, notificationId: ids.firstId,
+  }, { token: sessionToken })
+  expect(await alice.query(api.member.getNotifications, { projectId: ids.projectId })).toMatchObject([
+    { _id: ids.anotherId },
+  ])
+  expect(await bob.query(api.member.getNotifications, { projectId: ids.projectId })).toMatchObject([
+    { _id: ids.firstId },
+  ])
+
+  await backend.run(async (ctx) => {
+    expect(await ctx.db.get(ids.aliceLinkId)).toBeNull()
+    expect(await ctx.db.get(ids.firstId)).not.toBeNull()
+    for (const id of [
+      ids.aliceOtherLinkId, ids.bobLinkId, ids.sameSubjectOtherProjectLinkId,
+      ids.inconsistentProjectLinkId, ids.unverifiedLegacyLinkId,
+    ]) {
+      expect(await ctx.db.get(id)).not.toBeNull()
+    }
+  })
 })

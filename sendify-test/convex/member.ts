@@ -52,41 +52,31 @@ export const getNotifications = query({
   },
 });
 
-export const deleteUserNotifications = mutation({
-  args: {
-    developerUserId: v.string(),
-  },
+export const dismissNotification = mutation({
+  args: { projectId: v.string(), notificationId: v.string() },
   handler: async (ctx, args) => {
-    // Step 1: Find the user in the `members` table
-    const member = await ctx.db
-      .query("members")
-      .withIndex("byDeveloperUserId", (q) => q.eq("developerUserId", args.developerUserId))
-      .first();
+    const scope = await getRecipientScope(ctx, args.projectId);
+    if (!scope) return;
 
-    if (!member) {
-      console.log(`❌ No member found for developerUserId: ${args.developerUserId}`);
-      return;
+    const notificationId = ctx.db.normalizeId("notifications", args.notificationId);
+    if (!notificationId) return;
+    const notification = await ctx.db.get(notificationId);
+    if (notification?.projectId !== scope.projectId) return;
+
+    for (const member of scope.members) {
+      const links = await ctx.db
+        .query("notificationMembers")
+        .withIndex("by_member", (q) => q.eq("memberId", member._id))
+        .filter((q) => q.and(
+          q.eq(q.field("notificationId"), notificationId),
+          q.eq(q.field("recipientSubject"), scope.recipientSubject),
+        ))
+        .collect();
+
+      for (const link of links) {
+        await ctx.db.delete(link._id);
+      }
     }
-
-    // Step 2: Find notifications linked to this member in `notificationMembers`
-    const notifications = await ctx.db
-      .query("notificationMembers")
-      .withIndex("by_member", (q) => q.eq("memberId", member._id))
-      .collect();
-
-    if (notifications.length === 0) {
-      console.log(`✅ No notifications found for user: ${args.developerUserId}`);
-      return;
-    }
-
-    // Step 3: Delete all found notifications from `notificationMembers`
-    await Promise.all(
-      notifications.map((notification) =>
-        ctx.db.delete(notification._id)
-      )
-    );
-
-    console.log(`🗑️ Deleted ${notifications.length} notifications for user: ${args.developerUserId}`);
   },
 });
 

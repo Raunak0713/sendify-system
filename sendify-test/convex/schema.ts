@@ -34,7 +34,6 @@ export default defineSchema({
     projectId : v.id("projects"),
     developerUserId: v.string(),
   })
-    .index("byDeveloperUserId", ["developerUserId"])
     .index("by_projectId", ["projectId"])
     .index("by_project_and_recipient", ["projectId", "developerUserId"]),
 
