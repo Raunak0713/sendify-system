@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery, useMutation } from "convex/react"
@@ -22,13 +22,23 @@ export default function ProjectsPage() {
   const [open, setOpen] = useState(false)
   const [projectName, setProjectName] = useState("")
   const [isCreating, setIsCreating] = useState(false)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [createError, setCreateError] = useState<string | null>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const createInProgress = useRef(false)
 
-  const handleCreate = async () => {
+  const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (createInProgress.current) return
+
+    setCreateError(null)
     const result = createProjectSchema.safeParse({ name: projectName })
     if (!result.success) {
-      toast.error(result.error.issues[0]?.message ?? "Invalid input", toastStyles.error)
+      setNameError(result.error.issues[0]?.message ?? "Enter a valid project name")
+      nameInput.current?.focus()
       return
     }
+    createInProgress.current = true
     setIsCreating(true)
     try {
       const { projectId } = await createProject({ name: result.data.name })
@@ -36,9 +46,10 @@ export default function ProjectsPage() {
       setOpen(false)
       toast.success("Project created successfully", toastStyles.success)
       router.push(`/dashboard/projects/${projectId}?tab=setup`)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create project", toastStyles.error)
+    } catch {
+      setCreateError("Could not create the project. Try again.")
     } finally {
+      createInProgress.current = false
       setIsCreating(false)
     }
   }
@@ -116,7 +127,9 @@ export default function ProjectsPage() {
       </div>
 
       {/* Create dialog */}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(nextOpen) => {
+        if (!createInProgress.current) setOpen(nextOpen)
+      }}>
         <DialogContent className="bg-[#1A1A1D] border border-white/10 rounded-2xl shadow-2xl max-w-md">
           <DialogHeader>
             <div className="flex items-center gap-3 mb-1">
@@ -128,33 +141,55 @@ export default function ProjectsPage() {
             <DialogDescription className="text-sm text-[#9A9A9A]">Give your project a name to get started</DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-white/70 block">Project Name</label>
-            <Input
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              placeholder="My awesome app"
-              className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11 focus:ring-[#FF4D00]/50 focus:border-[#FF4D00]/50"
-              onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-            />
-          </div>
+          <form onSubmit={handleCreate}>
+            <div className="space-y-2">
+              <label htmlFor="project-name" className="text-sm font-medium text-white/70 block">Project Name</label>
+              <Input
+                ref={nameInput}
+                id="project-name"
+                name="projectName"
+                value={projectName}
+                readOnly={isCreating}
+                onChange={(event) => {
+                  const name = event.target.value
+                  setProjectName(name)
+                  setCreateError(null)
+                  if (nameError) {
+                    const result = createProjectSchema.safeParse({ name })
+                    setNameError(result.success ? null : (result.error.issues[0]?.message ?? "Enter a valid project name"))
+                  }
+                }}
+                aria-required="true"
+                aria-invalid={nameError ? true : undefined}
+                aria-describedby={nameError ? "project-name-error" : undefined}
+                placeholder="My awesome app"
+                className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11 focus:ring-[#FF4D00]/50 focus:border-[#FF4D00]/50"
+              />
+              {nameError && <p id="project-name-error" role="alert" className="text-sm text-red-300">{nameError}</p>}
+              {createError && <p role="alert" className="text-sm text-red-300">{createError}</p>}
+            </div>
 
-          <DialogFooter className="gap-2 mt-4">
-            <Button
-              onClick={() => setOpen(false)}
-              variant="ghost"
-              className="text-[#9A9A9A] hover:text-white rounded-full h-10"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreate}
-              disabled={isCreating || !projectName.trim()}
-              className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-6 h-10 hover:shadow-[#FF4D00]/25 disabled:opacity-50"
-            >
-              {isCreating ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Project"}
-            </Button>
-          </DialogFooter>
+            <DialogFooter className="gap-2 mt-4">
+              <Button
+                type="button"
+                onClick={() => setOpen(false)}
+                disabled={isCreating}
+                variant="ghost"
+                className="text-[#9A9A9A] hover:text-white rounded-full h-10"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isCreating}
+                className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-6 h-10 hover:shadow-[#FF4D00]/25 disabled:opacity-50"
+              >
+                {isCreating && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />}
+                {isCreating ? "Creating project…" : "Create Project"}
+              </Button>
+            </DialogFooter>
+            <p role="status" className="sr-only">{isCreating ? "Creating project…" : ""}</p>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
