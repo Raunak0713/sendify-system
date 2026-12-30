@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useMutation, useQuery } from "convex/react"
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react"
 import { getFunctionName } from "convex/server"
 import { afterEach, expect, it, vi } from "vitest"
 import ProjectPage from "../app/(main)/dashboard/projects/[projectId]/page"
@@ -10,7 +10,7 @@ import type { Id } from "../convex/_generated/dataModel"
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
 
-vi.mock("convex/react", () => ({ useAction: vi.fn(), useMutation: vi.fn(), useQuery: vi.fn() }))
+vi.mock("convex/react", () => ({ useAction: vi.fn(), usePaginatedQuery: vi.fn(), useMutation: vi.fn(), useQuery: vi.fn() }))
 vi.mock("next/navigation", () => ({
   useParams: () => ({ projectId: "fixture-project-id" }),
   useRouter: () => ({ push }),
@@ -21,6 +21,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn() } }))
 afterEach(() => vi.resetAllMocks())
 
 it("keeps the draft through validation and a failed mutation, guards pending submits, and focuses project setup", async () => {
+  vi.mocked(usePaginatedQuery).mockReturnValue({ results: [], status: "Exhausted", loadMore: vi.fn(), isLoading: false })
   const projectId = "fixture-project-id" as Id<"projects">
   const draft = "  Recovery fixture  "
   const project = { _id: projectId, _creationTime: 0, name: "Recovery fixture" }
@@ -34,7 +35,7 @@ it("keeps the draft through validation and a failed mutation, guards pending sub
   })
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) {
-      return detailsLoaded ? { project, members: [], sendKey: { configured: false, version: 0 } } : undefined
+      return detailsLoaded ? { project, sendKey: { configured: false, version: 0 } } : undefined
     }
     return []
   })

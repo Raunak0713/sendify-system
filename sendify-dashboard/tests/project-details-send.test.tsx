@@ -27,8 +27,7 @@ const { push, replace } = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() })
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn(), currentUser: vi.fn() }))
 vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn(), fetchMutation: vi.fn(), fetchQuery: vi.fn() }))
-vi.mock("convex/react", () => ({
-  usePaginatedQuery: vi.fn(), useQuery: vi.fn(), useMutation: vi.fn(), useAction: vi.fn() }))
+vi.mock("convex/react", () => ({ useQuery: vi.fn(), usePaginatedQuery: vi.fn(), useMutation: vi.fn(), useAction: vi.fn() }))
 vi.mock("next/navigation", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/navigation")>(),
   redirect: vi.fn(),
@@ -88,8 +87,9 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
   expect(push).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=setup`)
   list.unmount()
 
-  let project = await owner.query(api.project.getProjectById, { projectId })
+  const project = await owner.query(api.project.getProjectById, { projectId })
   const developerUserId = `sendify-setup-test-${projectId}`
+  vi.mocked(usePaginatedQuery).mockReturnValue({ results: [], status: "Exhausted", loadMore: vi.fn(), isLoading: false })
   const previewArgs = { projectId, developerUserId }
   let preview = await owner.query(api.notification.getPlaygroundNotifications, previewArgs)
   vi.mocked(useParams).mockReturnValue({ projectId })
@@ -97,6 +97,7 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
   vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams(setupUrl.search))
   vi.mocked(useQuery).mockImplementation((reference, args = {}) => {
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) return project
+    if (args === "skip") return undefined
     expect(getFunctionName(reference)).toBe(getFunctionName(api.notification.getPlaygroundNotifications))
     expect(args).toEqual(previewArgs)
     return preview
@@ -169,8 +170,10 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
   expect(await backend.run(({ db }) => db.get(ownerId))).toMatchObject({ notificationSent: 1 })
   const realMember = `${developerUserId}-other`
   await backend.run(({ db }) => db.insert("members", { projectId, developerUserId: realMember }))
-  project = await owner.query(api.project.getProjectById, { projectId })
-  expect(project?.members.map((member) => member.developerUserId)).toEqual([realMember])
+  const members = await owner.query(api.project.getProjectMembers, {
+    projectId, paginationOpts: { cursor: null, numItems: 50 },
+  })
+  expect(members.page.map((member) => member.developerUserId)).toEqual([realMember])
 
   details.unmount()
   render(<ProjectPage />)
@@ -217,21 +220,26 @@ it.each([
   })
 
   const content = `Project details ${kind} notification`
-  let project = await owner.query(api.project.getProjectById, { projectId })
-  const member = project?.members[0]
-  if (!project || !member || project.members.length !== roster.length) throw new Error("Project fixture is missing members")
+  const project = await owner.query(api.project.getProjectById, { projectId })
+  let members = (await owner.query(api.project.getProjectMembers, {
+    projectId, paginationOpts: { cursor: null, numItems: 50 },
+  })).page
+  let bulkAudience = await owner.query(api.project.getProjectBulkAudience, { projectId })
+  const member = members[0]
+  if (!project || !member || bulkAudience.length !== recipients.length) throw new Error("Project fixture is missing members")
   const expectedRecipients = recipientCount === 1 ? [member.developerUserId] : recipients
   let history = await owner.query(api.notification.getNotificationsByProject, { projectId })
   vi.mocked(useParams).mockReturnValue({ projectId })
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) return project
+    if (getFunctionName(reference) === getFunctionName(api.project.getProjectBulkAudience)) return bulkAudience
     throw new Error("Unexpected project page query")
   })
   vi.mocked(usePaginatedQuery).mockImplementation((reference) => {
     if (getFunctionName(reference) === getFunctionName(api.notification.getNotificationPageByProject)) {
       return { results: history, status: "Exhausted", isLoading: false, loadMore: vi.fn() }
     }
-    throw new Error("Unexpected project history query")
+    return { results: members, status: "Exhausted", loadMore: vi.fn(), isLoading: false }
   })
 
   vi.mocked(auth).mockResolvedValue({
@@ -279,12 +287,12 @@ it.each([
     expect(composer.getByText("50 notifications")).toBeVisible()
     expect(composer.getByText(content)).toBeVisible()
     expect(requestKeys).toHaveLength(0)
-    const roster = project.members
-    project = { ...project, members: roster.filter((row) => row.developerUserId !== recipients[1]) }
+    const audience = bulkAudience
+    bulkAudience = audience.filter((userId) => userId !== recipients[1])
     rerender(<ProjectPage />)
     expect(composer.getByRole("alert")).toHaveTextContent("Membership changed")
     expect(composer.getByRole("button", { name: submit })).toBeDisabled()
-    project = { ...project, members: roster }
+    bulkAudience = audience
     rerender(<ProjectPage />)
     await user.click(composer.getByRole("button", { name: "Cancel" }))
     await user.click(screen.getByRole("button", { name: open }))
@@ -297,7 +305,8 @@ it.each([
   expect(await composer.findByRole("alert")).toHaveTextContent("Your draft is saved")
   if (kind === "bulk") {
     expect(composer.getByText(content)).toBeVisible()
-    project = { ...project, members: [...project.members].reverse() }
+    members = [...members].reverse()
+    bulkAudience = [...bulkAudience].reverse()
     rerender(<ProjectPage />)
   } else {
     expect(composer.getByRole("textbox", { name: "Message" })).toHaveValue(content)

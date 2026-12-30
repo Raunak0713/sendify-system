@@ -1,9 +1,11 @@
+import { paginationOptsValidator } from "convex/server"
 import { ConvexError, v } from "convex/values"
 import { action, internalMutation, mutation, query } from "./_generated/server"
 import { getAuthenticatedOwner, getOwnedProject } from "./ownerIdentity"
 import { internal } from "./_generated/api"
 import type { Doc } from "./_generated/dataModel"
 import { hashProjectSendKey, newProjectSendKey } from "./projectSendKey"
+import { MAX_SEND_RECIPIENTS } from "../lib/validations"
 import { getProjectSetupRecipient } from "../lib/project-setup-recipient"
 
 const projectFields = v.object({
@@ -15,13 +17,6 @@ const projectFields = v.object({
 function publicProject({ _id, _creationTime, name }: Doc<"projects">) {
   return { _id, _creationTime, name }
 }
-
-const memberFields = v.object({
-  _id: v.id("members"),
-  _creationTime: v.number(),
-  projectId: v.id("projects"),
-  developerUserId: v.string(),
-})
 
 export const getAllProjects = query({
   args: {},
@@ -65,27 +60,71 @@ export const getProjectById = query({
   args: { projectId: v.id("projects") },
   returns: v.union(v.null(), v.object({
     project: projectFields,
-    members: v.array(memberFields),
     sendKey: v.object({ configured: v.boolean(), version: v.number() }),
   })),
   handler: async (ctx, args) => {
     const project = await getOwnedProject(ctx, args.projectId)
     if (!project) return null
 
-    const members = await ctx.db
-      .query("members")
-      .withIndex("by_projectId", (q) => q.eq("projectId", args.projectId))
-      .filter((q) => q.neq(q.field("developerUserId"), getProjectSetupRecipient(project._id)))
-      .collect()
-
     return {
       project: publicProject(project),
-      members,
       sendKey: {
         configured: project.sendKeyHash !== undefined || project.APIKEY !== undefined,
         version: project.sendKeyVersion ?? 0,
       },
     }
+  },
+})
+
+export const getProjectMembers = query({
+  args: { projectId: v.id("projects"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { projectId, paginationOpts }) => {
+    if (!(await getOwnedProject(ctx, projectId))) {
+      return { page: [], isDone: true, continueCursor: "" }
+    }
+
+    const options = {
+      ...paginationOpts,
+      numItems: Math.max(1, Math.min(50, Math.floor(paginationOpts.numItems))),
+      maximumRowsRead: 200,
+    }
+    return ctx.db.query("members")
+      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+      .filter((q) => q.neq(q.field("developerUserId"), getProjectSetupRecipient(projectId)))
+      .paginate(options)
+  },
+})
+
+export const getProjectBulkAudience = query({
+  args: { projectId: v.id("projects") },
+  returns: v.array(v.string()),
+  handler: async (ctx, { projectId }) => {
+    if (!(await getOwnedProject(ctx, projectId))) return []
+
+    const setupRecipient = getProjectSetupRecipient(projectId)
+    const maximum = MAX_SEND_RECIPIENTS + 1
+    const audience = new Set<string>()
+    let after: string | undefined
+    while (audience.size < maximum) {
+      const startAfter = after
+      const limit = maximum - audience.size
+      const batch = await ctx.db.query("members")
+        .withIndex("by_project_and_recipient", (q) => {
+          const scope = q.eq("projectId", projectId)
+          return startAfter === undefined ? scope : scope.gt("developerUserId", startAfter)
+        })
+        .take(limit)
+
+      for (const { developerUserId } of batch) {
+        if (developerUserId !== setupRecipient) audience.add(developerUserId)
+      }
+      if (batch.length < limit) break
+
+      // Skip any remaining legacy duplicates at the end of the last batch.
+      after = batch.at(-1)!.developerUserId
+    }
+
+    return [...audience]
   },
 })
 

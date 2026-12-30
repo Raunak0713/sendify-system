@@ -1,7 +1,7 @@
 "use client"
 
 import { Suspense, useState, useEffect, useRef } from "react"
-import { useQuery, useMutation } from "convex/react"
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react"
 import { api } from "../../../../../convex/_generated/api"
 import { Button } from "../../../../../components/ui/button"
 import { Input } from "../../../../../components/ui/input"
@@ -65,6 +65,12 @@ function ProjectDetails() {
   const [composerTarget, setComposerTarget] = useState<ComposerTarget | null>(null)
   const composerOpener = useRef<HTMLButtonElement>(null)
   const [bulkAcceptance, setBulkAcceptance] = useState<{ projectId: string; count: number } | null>(null)
+
+  const membersTabActive = activeTab === "members" && !!projectData
+  const {
+    results: members, status: membersStatus, loadMore: loadMoreMembers,
+  } = usePaginatedQuery(api.project.getProjectMembers, membersTabActive ? { projectId } : "skip", { initialNumItems: 50 })
+  const bulkAudience = useQuery(api.project.getProjectBulkAudience, membersTabActive ? { projectId } : "skip")
 
   useEffect(() => {
     if (!focusSetupOnArrival.current || !projectData) return
@@ -166,7 +172,7 @@ function ProjectDetails() {
     )
   }
 
-  const { project, members, sendKey } = projectData
+  const { project, sendKey } = projectData
 
   // ── Render ────────────────────────────────────────
 
@@ -264,15 +270,16 @@ function ProjectDetails() {
           {/* Members tab */}
           <TabsContent value="members">
             <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl border border-white/[0.06] overflow-hidden">
-              {members && members.length > 0 && (
+              {members.length > 0 && (
                 <div className="flex items-center justify-between px-5 pt-4 pb-2">
                   <p className="text-sm text-[#9A9A9A]">
-                    {members.length} member{members.length !== 1 ? "s" : ""}
+                    {members.length} member{members.length !== 1 ? "s" : ""} loaded
                   </p>
                   <Button
                     size="sm"
                     type="button"
                     aria-haspopup="dialog"
+                    disabled={bulkAudience === undefined}
                     aria-describedby={bulkAcceptance?.projectId === projectId ? "project-bulk-send-status" : undefined}
                     onClick={(event) => openComposer({ kind: "bulk" }, event.currentTarget)}
                     className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-4 h-8 text-xs transition-all"
@@ -290,7 +297,9 @@ function ProjectDetails() {
                   </p>
                 )}
               </div>
-              {members && members.length > 0 ? (
+              {membersStatus === "LoadingFirstPage" ? (
+                <p role="status" className="px-5 py-8 text-sm text-[#9A9A9A]">Loading members…</p>
+              ) : members.length > 0 ? (
                 <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
@@ -345,7 +354,7 @@ function ProjectDetails() {
                   </TableBody>
                 </Table>
                 </div>
-              ) : (
+              ) : membersStatus === "Exhausted" ? (
                 <div className="flex flex-col items-center py-16">
                   <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#FF4D00]/10 to-[#FFC700]/10 flex items-center justify-center mb-4">
                     <Users className="w-6 h-6 text-[#FFA500]" />
@@ -354,6 +363,18 @@ function ProjectDetails() {
                   <p className="text-sm text-[#9A9A9A] text-center max-w-sm">
                     Members are auto-created when you send a notification to a new user ID
                   </p>
+                </div>
+              ) : null}
+              {(membersStatus === "CanLoadMore" || membersStatus === "LoadingMore") && (
+                <div className="px-5 py-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={membersStatus === "LoadingMore"}
+                    onClick={() => loadMoreMembers(50)}
+                  >
+                    {membersStatus === "LoadingMore" ? "Loading members…" : "Load more members"}
+                  </Button>
                 </div>
               )}
             </div>
@@ -419,7 +440,7 @@ function ProjectDetails() {
         projectId={projectId}
         projectName={project.name}
         target={composerTarget}
-        memberIds={members.map((member) => member.developerUserId)}
+        memberIds={bulkAudience ?? []}
         onClose={() => setComposerTarget(null)}
         onBulkAccepted={(count) => setBulkAcceptance({ projectId, count })}
         restoreFocus={() => composerOpener.current?.focus()}
