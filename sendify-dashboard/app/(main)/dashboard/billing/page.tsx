@@ -116,8 +116,8 @@ export default function BillingPage() {
     setPurchaseOpen(true)
   }
 
-  // Convert the current amount to a position on the logarithmic slider.
-  const sliderValue = Math.round(Math.log((customAmount ?? MIN_AMOUNT) / MIN_AMOUNT) / Math.log(MAX_AMOUNT / MIN_AMOUNT) * 1000)
+  const sliderAmount = customAmount ?? MIN_AMOUNT
+  const sliderPercent = (sliderAmount - MIN_AMOUNT) / (MAX_AMOUNT - MIN_AMOUNT) * 100
 
   async function verifyPayment(payment: PaymentCallback, orderId: string) {
     setCheckout({ phase: "verifying", message: "Verifying payment…", orderId })
@@ -340,15 +340,15 @@ export default function BillingPage() {
               </div>
               <input
                 type="range"
-                min={0}
-                max={1000}
-                aria-label="Adjust custom amount"
-                value={sliderValue}
-                onChange={(event) => {
-                  const position = Number(event.target.value) / 1000
-                  setAmountInput(String(Math.round(MIN_AMOUNT * Math.pow(MAX_AMOUNT / MIN_AMOUNT, position))))
-                }}
-                className="w-full h-1.5 appearance-none bg-white/[0.08] rounded-full outline-none
+                min={MIN_AMOUNT}
+                max={MAX_AMOUNT}
+                aria-label="Adjust custom amount in rupees"
+                aria-describedby="custom-amount-range"
+                aria-valuetext={`${sliderAmount.toLocaleString("en-IN")} rupees`}
+                value={sliderAmount}
+                onChange={(event) => setAmountInput(event.target.value)}
+                className="w-full h-6 appearance-none rounded-full
+                  focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-white
                   [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5
                   [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-gradient-to-r [&::-webkit-slider-thumb]:from-[#FF4D00] [&::-webkit-slider-thumb]:to-[#FFC700]
                   [&::-webkit-slider-thumb]:shadow-lg [&::-webkit-slider-thumb]:shadow-[#FF4D00]/30 [&::-webkit-slider-thumb]:cursor-grab [&::-webkit-slider-thumb]:active:cursor-grabbing
@@ -356,20 +356,20 @@ export default function BillingPage() {
                   [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-[#FF4D00]
                   [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:cursor-grab"
                 style={{
-                  background: `linear-gradient(to right, #FF4D00 ${(sliderValue / 1000) * 100}%, rgba(255,255,255,0.08) ${(sliderValue / 1000) * 100}%)`,
+                  background: `linear-gradient(to right, #FF4D00 ${sliderPercent}%, rgba(255,255,255,0.08) ${sliderPercent}%) center / 100% 6px no-repeat`,
                 }}
               />
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-[#9A9A9A]">₹</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <label htmlFor="custom-amount" className="text-sm text-[#9A9A9A]">Custom amount in rupees</label>
                 <input
+                  id="custom-amount"
                   type="text"
                   inputMode="numeric"
-                  aria-label="Custom amount in rupees"
                   aria-invalid={customAmount === null}
                   aria-describedby="custom-amount-range"
                   value={amountInput}
                   onChange={(event) => setAmountInput(event.target.value)}
-                  className="w-28 bg-transparent border-b border-white/[0.1] px-1 py-1 text-lg font-semibold text-white outline-none focus:border-[#FF4D00]/50 transition-colors"
+                  className="w-28 bg-transparent border-b border-white/[0.1] px-1 py-1 text-lg font-semibold text-white focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-white"
                   placeholder="500"
                 />
                 <span id="custom-amount-range" className={customAmount === null ? "text-xs text-red-400" : "text-xs text-[#9A9A9A]/60"}>

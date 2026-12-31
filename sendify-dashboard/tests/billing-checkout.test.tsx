@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useQuery } from "convex/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -81,6 +81,43 @@ function expectUnconfirmedPayment() {
   expect(screen.getByRole("button", { name: /Buy ₹500 worth/ })).toBeDisabled()
   expect(orderRequest).toHaveBeenCalledOnce()
 }
+
+it("names the amount controls and quotes the same rupees from the slider and direct input", async () => {
+  const user = userEvent.setup()
+  render(<BillingPage />)
+  const slider = screen.getByRole("slider", { name: "Adjust custom amount in rupees" })
+  const input = screen.getByLabelText("Custom amount in rupees")
+  expect(slider).toHaveValue("500")
+  expect(slider).toHaveAttribute("min", "100")
+  expect(slider).toHaveAttribute("max", "100000")
+  expect(slider).toHaveAttribute("aria-valuetext", "500 rupees")
+  expect(slider).toHaveAccessibleDescription("Enter a whole amount from ₹100 to ₹1,00,000.")
+
+  fireEvent.change(slider, { target: { value: "101" } })
+  expect(input).toHaveValue("101")
+  expect(slider).toHaveAttribute("aria-valuetext", "101 rupees")
+  fireEvent.change(slider, { target: { value: "102" } })
+  expect(input).toHaveValue("102")
+  expect(slider).toHaveAttribute("aria-valuetext", "102 rupees")
+
+  for (const pack of NOTIFICATION_PACKS) {
+    await user.tab()
+    expect(document.activeElement).toHaveTextContent(pack.notifications.toLocaleString("en-IN"))
+  }
+  await user.tab()
+  expect(slider).toHaveFocus()
+  await user.tab()
+  expect(input).toHaveFocus()
+  await user.keyboard("{Control>}a{/Control}750")
+  expect(slider).toHaveValue("750")
+  expect(slider).toHaveAttribute("aria-valuetext", "750 rupees")
+  await user.tab()
+  expect(screen.getByRole("button", { name: /Buy ₹750 worth/ })).toHaveFocus()
+  await user.keyboard("{Enter}")
+  const review = screen.getByRole("dialog", { name: "Confirm Purchase" })
+  expect(within(review).getByText("₹750")).toBeVisible()
+  expect(within(review).getByText("11,518")).toBeVisible()
+})
 
 it("uses only the currently valid custom amount and hides the stale quote", async () => {
   const user = userEvent.setup()
