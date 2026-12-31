@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -50,6 +50,11 @@ const { NotificationFeed } = await import(clientModule);
 const { Sendify } = await import(serverEntry);
 assert.equal(typeof Sendify, "function");
 if (variant === "candidate") {
+  const clientBundle = readFileSync(
+    join(dirname(manifestPath), manifest.exports["./client"].import.default),
+    "utf8",
+  );
+  assert.equal(/x-api-key/.test(clientBundle), false, "The browser entry must not carry sender credential handling");
   execFileSync(process.execPath, ["--conditions=react-server", "--input-type=module", "-e", `
     import { Sendify } from "sendify/server";
     new Sendify("fixture-key", "fixture-project", { baseUrl: "http://127.0.0.1:1" });

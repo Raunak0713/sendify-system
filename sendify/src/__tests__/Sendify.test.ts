@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { Sendify } from "../Sendify"
 
@@ -22,6 +23,19 @@ describe("Sendify", () => {
       const s = new Sendify("key-1", "project-1")
       expect(s).toBeInstanceOf(Sendify)
       expect(typeof s.sendNotifications).toBe("function")
+    })
+
+    it("refuses to hold credentials in a browser context", () => {
+      vi.stubGlobal("window", { location: { href: "https://app.example.test/" } })
+      vi.stubGlobal("document", {})
+      try {
+        expect(() => new Sendify("sentinel-key", "project-1")).toThrow(
+          "Sendify: the sender must run on the server. Use NotificationFeed from sendify/client in browser code",
+        )
+        expect(mockFetch).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
     })
 
     it("strips trailing slashes from custom baseUrl", () => {

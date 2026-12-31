@@ -14,6 +14,8 @@ npm install sendify framer-motion lucide-react
 
 ### Server-side: Sending notifications
 
+Import the sender from `sendify/server` in server-only code. The constructor throws in a browser context so a project key cannot be bundled into client code.
+
 ```ts
 import { Sendify } from "sendify/server"
 

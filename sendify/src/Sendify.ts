@@ -14,6 +14,9 @@ class Sendify {
   private baseUrl: string;
 
   constructor(apiKey: string, projectId: string, config?: SendifyConfig) {
+    if (typeof window !== "undefined" && typeof document !== "undefined") {
+      throw new Error("Sendify: the sender must run on the server. Use NotificationFeed from sendify/client in browser code");
+    }
     if (!apiKey) throw new Error("Sendify: apiKey is required");
     if (!projectId) throw new Error("Sendify: projectId is required");
     this.apiKey = apiKey;
