@@ -1,7 +1,8 @@
 "use client"
 
+import { useForcedColors } from "../hooks/useMediaPreference"
 import type { Theme } from "../styles"
-import { createStyles, tokens } from "../styles"
+import { createStyles, forcedColorTextFallback, tokens } from "../styles"
 
 type FeedFooterProps = {
   theme: Theme
@@ -9,6 +10,7 @@ type FeedFooterProps = {
 
 export function FeedFooter({ theme }: FeedFooterProps) {
   const styles = createStyles(theme)
+  const forcedColors = useForcedColors()
 
   return (
     <div
@@ -23,7 +25,9 @@ export function FeedFooter({ theme }: FeedFooterProps) {
       }}
     >
       Powered with{" "}
-      <span style={styles.footerHighlight}>Sendify</span>
+      <span style={forcedColors ? { ...styles.footerHighlight, ...forcedColorTextFallback } : styles.footerHighlight}>
+        Sendify
+      </span>
     </div>
   )
 }

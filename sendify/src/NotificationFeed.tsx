@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { X } from "lucide-react"
 import { useNotifications } from "./hooks/useNotifications"
 import { useNotificationSocket } from "./hooks/useNotificationSocket"
+import { useForcedColors } from "./hooks/useMediaPreference"
 import { BellIcon } from "./components/BellIcon"
 import { NotificationAnnouncements } from "./components/NotificationAnnouncements"
 import { NotificationList } from "./components/NotificationList"
@@ -12,7 +13,7 @@ import { EmptyState } from "./components/EmptyState"
 import { ErrorState } from "./components/ErrorState"
 import { LoadingState, loadingNotificationsMessage } from "./components/LoadingState"
 import { FeedFooter } from "./components/FeedFooter"
-import { createStyles, tokens, visuallyHidden, type Theme } from "./styles"
+import { createStyles, forcedColorTextFallback, tokens, visuallyHidden, type Theme } from "./styles"
 import { createRecipientSessionSource, sessionUnavailable, type RecipientSessionProvider } from "./recipientSession"
 
 type Align = "start" | "center" | "end"
@@ -90,6 +91,7 @@ function NotificationFeed({
   const panelRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const pendingDismissalFocus = useRef<{ id: string; index: number } | null>(null)
+  const forcedColors = useForcedColors()
 
   const apiBase = useMemo(
     () => (baseUrl ?? "https://sendify.100xbuild.com").replace(/\/+$/, ""),
@@ -262,6 +264,9 @@ function NotificationFeed({
 
   // A failed refresh keeps the confirmed list and reports the degraded sync.
   const syncFailed = Boolean(error) && error !== sessionUnavailable && notifications.length > 0
+  const titleStyle = forcedColors
+    ? { ...styles.title, ...forcedColorTextFallback, margin: 0, textAlign: "start" as const, overflowWrap: "anywhere" as const }
+    : { ...styles.title, margin: 0, textAlign: "start" as const, overflowWrap: "anywhere" as const }
 
   const initialLoadStatus = isLoading ? loadingNotificationsMessage : error
   const loadingStatus = isCardOpen && !hasLoadedHistory ? initialLoadStatus : null
@@ -337,7 +342,7 @@ function NotificationFeed({
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.sm, marginBottom: tokens.spacing.md }}>
-                <h2 ref={headingRef} tabIndex={-1} style={{ ...styles.title, margin: 0, textAlign: "start", overflowWrap: "anywhere" }}>Notifications</h2>
+                <h2 ref={headingRef} tabIndex={-1} style={titleStyle}>Notifications</h2>
                 <button
                   type="button"
                   aria-label="Close notifications"

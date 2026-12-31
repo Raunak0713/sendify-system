@@ -14,6 +14,14 @@ export const visuallyHidden: CSSProperties = {
 
 export type Theme = "light" | "dark"
 
+// Gradient text is transparent in forced-colors mode, so host agents that report
+// the preference render it as system text instead.
+export const forcedColorTextFallback = {
+  background: "none",
+  color: "CanvasText",
+  WebkitTextFillColor: "CanvasText",
+} as const
+
 // ─── Design Tokens ──────────────────────────────────────────────────────────
 
 export const tokens = {
@@ -74,10 +82,12 @@ function themeValues(theme: Theme) {
           : "rgba(30, 41, 59, 0.7)",
         muted: isDark
           ? "rgba(255, 255, 255, 0.45)"
-          : "rgba(30, 41, 59, 0.45)",
+          : "#475569",
+        // Light stops clear 7:1 on the light surfaces; the brand gradient stays
+        // 5:1 against the dark surfaces.
         gradient: isDark
           ? "linear-gradient(90deg, #FF4D00, #FFC700)"
-          : "linear-gradient(90deg, #FF4D00, #FFC700)",
+          : "linear-gradient(90deg, #B23A00, #7C5000)",
       },
       delete: "#F87171",
       error: isDark ? "#FCA5A5" : "#EF4444",
@@ -281,7 +291,7 @@ export function createStyles(theme: Theme) {
       fontSize: t.fontSize.body,
     } as const,
     footerHighlight: {
-      background: tv.gradients.brand,
+      background: tv.colors.text.gradient,
       WebkitBackgroundClip: "text" as const,
       WebkitTextFillColor: "transparent" as const,
     } as const,
