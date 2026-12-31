@@ -129,7 +129,7 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
     }
     expect(url).toBe("/api/v1/send-notifications")
     const request = new NextRequest("https://dashboard.example.test/api/v1/send-notifications", {
-      ...init, signal: init.signal ?? undefined,
+      ...init, signal: undefined,
     })
     expect(await request.clone().json()).toMatchObject({ projectId, userIds: [developerUserId] })
     requestKeys.push(request.headers.get("Idempotency-Key"))
@@ -261,7 +261,7 @@ it.each([
     if (url !== "/api/v1/send-notifications") throw new Error(`Unexpected URL: ${url}`)
 
     const request = new NextRequest("https://dashboard.example.test/api/v1/send-notifications", {
-      ...init, signal: init.signal ?? undefined,
+      ...init, signal: undefined,
     })
     requestKeys.push(request.headers.get("Idempotency-Key"))
     const response = await send(request)

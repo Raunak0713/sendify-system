@@ -1,14 +1,3 @@
-/**
- * Unified API service for notification operations.
- * Handles fetching, error parsing, and type-safety for all API calls.
- */
-
-interface ApiResponse<T> {
-  success: boolean
-  data?: T
-  error?: string
-}
-
 class ApiError extends Error {
   constructor(
     message: string,
@@ -19,26 +8,6 @@ class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, body: unknown, headers?: HeadersInit): Promise<T> {
-  const requestHeaders = new Headers(headers)
-  requestHeaders.set("Content-Type", "application/json")
-  const res = await fetch(url, {
-    method: "POST",
-    headers: requestHeaders,
-    body: JSON.stringify(body),
-  })
-
-  const json: ApiResponse<T> = await res.json()
-
-  if (!res.ok || !json.success) {
-    throw new ApiError(json.error || `Request failed (${res.status})`, res.status)
-  }
-
-  return json.data as T
-}
-
-// ─── Public API ──────────────────────────────────────
-
 export interface SendNotificationPayload {
   userIds: string[]
   content: string
@@ -47,29 +16,35 @@ export interface SendNotificationPayload {
   projectId: string
 }
 
-export interface GetNotificationsPayload {
-  developerUserId: string
-  apiKey?: string
-}
-
-export interface DeleteNotificationPayload {
-  notificationId: string
-  developerUserId: string
-}
-
 export const notificationApi = {
-  send(payload: SendNotificationPayload, idempotencyKey: string) {
-    return request<{ notificationId: string; delivery: "queued" }>("/api/v1/send-notifications", payload, {
-      "Idempotency-Key": idempotencyKey,
-    })
-  },
+  async send(payload: SendNotificationPayload, idempotencyKey: string) {
+    const unconfirmed = "Could not confirm notification acceptance. Retry the same send to check its status."
+    let response: Response
+    try {
+      response = await fetch("/api/v1/send-notifications", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
+        signal: AbortSignal.timeout(15_000),
+        body: JSON.stringify(payload),
+      })
+    } catch {
+      throw new ApiError(unconfirmed, 0)
+    }
 
-  get(payload: GetNotificationsPayload) {
-    return request<{ notifications: unknown[] }>("/api/v1/get-notifications", payload)
-  },
+    const result = await response.json().catch(() => null)
+    if (!response.ok || result?.success !== true) {
+      const message = result?.success === false && typeof result.error === "string" && result.error
+      throw new ApiError(message || unconfirmed, response.status)
+    }
 
-  delete(payload: DeleteNotificationPayload) {
-    return request<{ message: string }>("/api/v1/delete-notifications", payload)
+    if (typeof result.notificationId !== "string" || !result.notificationId || result.delivery !== "queued") {
+      throw new ApiError(unconfirmed, response.status)
+    }
+
+    return { notificationId: result.notificationId, delivery: "queued" as const }
   },
 }
 

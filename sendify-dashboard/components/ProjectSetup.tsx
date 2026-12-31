@@ -34,7 +34,6 @@ export function ProjectSetup({ projectId, headingRef }: {
         { projectId, userIds: [developerUserId], content: TEST_CONTENT },
         intentKey.current,
       )
-      if (!result?.notificationId) throw new Error("Could not confirm test acceptance. Retry the same test.")
       setAcceptedId(result.notificationId)
       intentKey.current = null
     } catch (failure) {

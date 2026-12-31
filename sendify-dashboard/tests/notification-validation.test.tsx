@@ -124,7 +124,7 @@ it.each(rejectedDrafts)("marks the relevant composer field and keeps the $name d
 
 it.each(acceptedDrafts)("submits the normalized composer payload for $name", async ({ draft, expected }) => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
-    success: true, data: { notificationId: "fixture-notification", delivery: "queued" },
+    success: true, notificationId: "fixture-notification", delivery: "queued",
   }))
   vi.stubGlobal("fetch", fetch)
   const onClose = mountComposer()
@@ -136,6 +136,20 @@ it.each(acceptedDrafts)("submits the normalized composer payload for $name", asy
   expect(JSON.parse(String(fetch.mock.calls[0]?.[1].body))).toEqual({
     projectId: "fixture-project", userIds: [recipient], ...expected,
   })
+})
+
+it.each([
+  () => Response.json({ success: true, notificationId: "", delivery: "queued" }),
+  () => new Response("<html>Proxy error</html>", { status: 502 }),
+])("keeps the composer open if the send response cannot confirm acceptance", async (unconfirmedResponse) => {
+  vi.stubGlobal("fetch", vi.fn(unconfirmedResponse))
+  const onClose = mountComposer()
+  enterDraft({ content: message })
+  fireEvent.click(screen.getByRole("button", { name: "Send Notification" }))
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("We could not confirm acceptance")
+  expect(screen.getByRole("textbox", { name: /message/i })).toHaveValue(message)
+  expect(onClose).not.toHaveBeenCalled()
 })
 
 it.each(audiences)("blocks bulk review for $name", ({ userIds, error }) => {
