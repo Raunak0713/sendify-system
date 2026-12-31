@@ -191,7 +191,7 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
     return response.json()
   }
   const host = render(<NotificationFeed
-    userId={developerUserId} projectId={projectId} baseUrl={dashboardOrigin} getRecipientSession={getRecipientSession}
+    userId={developerUserId} projectId={projectId} baseUrl={dashboardOrigin} realtime={false} getRecipientSession={getRecipientSession}
   />)
   const feed = within(host.container)
   await user.click(feed.getByRole("button", { name: /^Notifications/ }))

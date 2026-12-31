@@ -56,6 +56,7 @@ function App({ userId, projectId }: { userId: string; projectId: string }) {
       projectId={projectId}
       getRecipientSession={getRecipientSession}
       baseUrl=""
+      realtime={false}
     />
   )
 }
@@ -63,7 +64,7 @@ function App({ userId, projectId }: { userId: string; projectId: string }) {
 
 Implement `/api/notification-session` on your backend. Verify the host's signed-in user, determine the authorized project and recipient there, and use your authorized Sendify project-owner integration to issue a session through `POST /api/v1/recipient-session`. Return `{ recipientSession, expiresAt }` with `Cache-Control: no-store`, where `expiresAt` is Unix time in milliseconds. Keep the project send key and issuer credentials on the server.
 
-The example uses a same-origin REST proxy. Forward `POST /api/v1/get-notifications` and `POST /api/v1/delete-notifications` to your Sendify API, including the request's `Authorization` header and any JSON body.
+The example uses a same-origin REST proxy with `realtime={false}`, so it makes no relay connection. Forward `POST /api/v1/get-notifications` and `POST /api/v1/delete-notifications` to your Sendify API, including the request's `Authorization` header and any JSON body.
 
 The feed requests a session when it mounts, when the current session expires, and when the live connection reconnects. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged.
 
@@ -115,6 +116,16 @@ For cross-origin self-hosting, allow your application's origin and the `Authoriz
 | `theme` | `"light" \| "dark"` | `"dark"` | Color theme |
 | `baseUrl` | `string` | `https://sendify.100xbuild.com` | Custom REST API URL for self-hosting |
 | `socketUrl` | `string` | `https://sendify-socket.onrender.com` | Custom WebSocket URL for self-hosting |
+| `realtime` | `boolean` | `true` | Set `false` for a history-only feed with no relay connection |
+
+### Destinations and data
+
+| Destination | Prop | Default | Data sent |
+|---|---|---|---|
+| REST API | `baseUrl` | `https://sendify.100xbuild.com` | Recipient session bearer token, history cursor, dismissal notification ID |
+| Relay | `socketUrl` | `https://sendify-socket.onrender.com` | Recipient session token in the connection handshake and the live notification payloads |
+
+Self-hosting needs both endpoints: supplying only `baseUrl` or only `socketUrl` fails locally instead of falling back to the other vendor default. Pass `realtime={false}` to run against the REST endpoint alone.
 
 ## Development
 

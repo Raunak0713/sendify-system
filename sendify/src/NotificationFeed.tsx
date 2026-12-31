@@ -29,6 +29,8 @@ interface NotificationFeedProps {
   theme?: "light" | "dark"
   baseUrl?: string
   socketUrl?: string
+  /** Set `false` for a history-only feed with no relay connection. */
+  realtime?: boolean
 }
 
 const panelWidth = 420
@@ -83,7 +85,11 @@ function NotificationFeed({
   theme = "dark",
   baseUrl,
   socketUrl,
+  realtime = true,
 }: NotificationFeedProps) {
+  if (realtime && (baseUrl === undefined) !== (socketUrl === undefined)) {
+    throw new Error("Sendify: self-hosting needs both baseUrl and socketUrl. Pass realtime={false} for a history-only feed")
+  }
   const [isCardOpen, setIsCardOpen] = useState(false)
   const panelId = useId()
   const anchorRef = useRef<HTMLDivElement>(null)
@@ -98,7 +104,7 @@ function NotificationFeed({
     () => (baseUrl ?? "https://sendify.100xbuild.com").replace(/\/+$/, ""),
     [baseUrl],
   )
-  const wsUrl = socketUrl ?? "https://sendify-socket.onrender.com"
+  const wsUrl = realtime ? socketUrl ?? "https://sendify-socket.onrender.com" : null
   const currentTheme: Theme = theme
 
   // Use a distinct session source when the host identity or endpoint changes.
@@ -125,8 +131,8 @@ function NotificationFeed({
 
   const reconnect = useNotificationSocket({
     source,
-    enabled: error !== sessionUnavailable,
-    socketUrl: wsUrl,
+    enabled: wsUrl !== null && error !== sessionUnavailable,
+    socketUrl: wsUrl ?? "",
     onNewNotification: addNotification,
     onReconnect: refetch,
   })
