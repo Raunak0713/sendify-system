@@ -3,8 +3,11 @@ import { ClerkProvider, useAuth } from "@clerk/clerk-react"
 import { ConvexProviderWithClerk } from "convex/react-clerk"
 import { ConvexReactClient } from "convex/react"
 import { dark } from "@clerk/themes"
+import { readServiceOrigin } from "../lib/service-origin"
 
-const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!)
+const convexOrigin = readServiceOrigin(process.env.NEXT_PUBLIC_CONVEX_URL)
+if (!convexOrigin) throw new Error("Set NEXT_PUBLIC_CONVEX_URL to a valid Convex origin.")
+const convex = new ConvexReactClient(convexOrigin)
 
 export function ConvexClerkProvider({ children }: { children: React.ReactNode }) {
   return (

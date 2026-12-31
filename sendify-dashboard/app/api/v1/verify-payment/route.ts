@@ -4,6 +4,7 @@ import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { fetchAction, fetchMutation, fetchQuery } from "convex/nextjs"
 import { api } from "../../../../convex/_generated/api"
 import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
+import { isBillingEnabled } from "../../../../lib/billing-config"
 import { apiFailure, withLogging } from "../../../../lib/api-logger"
 import {
   fetchRazorpayPayment,
@@ -25,6 +26,8 @@ export async function POST(req: NextRequest) {
 
   const ingress = checkRouteIngress("verify-payment")
   if (ingress) return ingress
+
+  if (!isBillingEnabled()) return apiFailure("verify-payment", "BILLING_DISABLED", "Billing is disabled", 503)
 
   try {
     return await withLogging("POST /api/v1/verify-payment", async () => {

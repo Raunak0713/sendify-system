@@ -87,13 +87,13 @@ jobs:
         env:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_Y2xlcmsuZGVtby5pbnZhbGlkJA
           CLERK_SECRET_KEY: sk_test_fixture-only
+          CLERK_JWT_ISSUER_DOMAIN: https://clerk.demo.invalid
           NEXT_PUBLIC_CLERK_SIGN_IN_URL: /sign-in
           NEXT_PUBLIC_CLERK_SIGN_UP_URL: /sign-up
           NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:3210
           NEXT_PUBLIC_APP_URL: http://localhost:3100
-          RAZORPAY_KEY_ID: rzp_test_fixture
-          RAZORPAY_KEY_SECRET: fixture-only
-          RAZORPAY_WEBHOOK_SECRET: fixture-only
+          NEXT_PUBLIC_SOCKET_SERVER_URL: http://127.0.0.1:3211
+          NEXT_PUBLIC_SENDIFY_BILLING_ENABLED: "false"
           SENDIFY_API_KEY: fixture-only
           NEXT_PUBLIC_SENDIFY_PROJECT_ID: fixture-project
         run: |

@@ -134,6 +134,18 @@ it("commits acceptance before live dispatch and publishes the same stored ID", a
   expect(state.quota).toMatchObject({ notificationSent: 100, remainingCredits: 4 })
 })
 
+it.each([undefined, "http://remote.example.test"])("records unavailable relay configuration %s without network work", async (relayOrigin) => {
+  const { backend, relay, request, outboxState } = await setup()
+  vi.stubEnv("SOCKET_SERVER_URL", relayOrigin)
+  expect((await request("missing-relay-fixture")).status).toBe(200)
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  expect(relay).not.toHaveBeenCalled()
+  expect((await outboxState()).dispatches[0]).toMatchObject({
+    attempts: 1, failure: { reason: "relay_not_configured" },
+  })
+})
+
 it("keeps a lost acceptance durable through a relay outage and resumes without another debit", async () => {
   const { backend, relay, projectId, request, historyIds, bringRelayOnline, outboxState } = await setup()
   let timedOutSignal: AbortSignal | null | undefined

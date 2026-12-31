@@ -6,6 +6,7 @@ import { api } from "../../../../convex/_generated/api"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
 import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
+import { isBillingEnabled } from "../../../../lib/billing-config"
 import { apiFailure, withLogging } from "../../../../lib/api-logger"
 
 const ordersEndpoint = "https://api.razorpay.com/v1/orders"
@@ -45,6 +46,8 @@ export async function POST(req: NextRequest) {
 
   const ingress = checkRouteIngress("create-order")
   if (ingress) return ingress
+
+  if (!isBillingEnabled()) return apiFailure("create-order", "BILLING_DISABLED", "Billing is disabled", 503)
 
   try {
     return await withLogging("POST /api/v1/create-order", async () => {

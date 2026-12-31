@@ -26,6 +26,22 @@ The feed uses explicit recipient bearer sessions and omits cookies.
 | `/api/v1/send-notifications` | Dashboard session requests stay same-origin. Server-side SDK callers supply a scoped send key. |
 | `/api/v1/webhook` | Server-to-server requests require the provider signature. |
 
+## Dashboard environment setup
+
+Configure each preview, staging, and production environment with its own Clerk instance,
+Convex deployment, and relay. Set `CLERK_JWT_ISSUER_DOMAIN` to the issuer of that
+Clerk instance's `convex` JWT template on both Next.js and Convex. Set the Clerk
+publishable and secret keys on Next.js, and point `NEXT_PUBLIC_CONVEX_URL` to
+the Convex deployment origin. Set the relay's `CONVEX_URL` to that same origin
+so publication and recipient authorization use the same data.
+
+Set `NEXT_PUBLIC_SENDIFY_BILLING_ENABLED=false` before building a sandbox that
+doesn't offer purchases. Billing pages keep showing usage while checkout and its
+provider script stay disabled. For a billing-enabled deployment, configure the
+Razorpay keys and webhook secret in Next.js and the same
+`BILLING_FULFILLMENT_TOKEN` in Next.js and Convex. Align these settings before
+building and starting the dashboard.
+
 ## Dashboard playground relay
 
 Set `NEXT_PUBLIC_SOCKET_SERVER_URL` before building the dashboard to the public relay

@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values"
+import { readServiceOrigin } from "../lib/service-origin"
 import { internal } from "./_generated/api"
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server"
 import { hashProjectSendKey, matchesKeyDigest } from "./projectSendKey"
@@ -177,7 +178,7 @@ export const dispatch = internalAction({
     const claimed = await ctx.runMutation(internal.outbox.claim, { outboxId })
     if (!claimed) return null
 
-    const relayUrl = process.env.SOCKET_SERVER_URL
+    const relayUrl = readServiceOrigin(process.env.SOCKET_SERVER_URL)
     const publisherToken = process.env.SOCKET_PUBLISHER_TOKEN
     const attempt = claimed.attempt
     if (!relayUrl || !publisherToken) {
@@ -190,7 +191,7 @@ export const dispatch = internalAction({
     const timeout = setTimeout(() => controller.abort(), publishDeadline)
     let failure: Infer<typeof relayFailure> | undefined
     try {
-      const response = await fetch(`${relayUrl.replace(/\/+$/, "")}/send-notification`, {
+      const response = await fetch(`${relayUrl}/send-notification`, {
         method: "POST",
         redirect: "manual",
         signal: controller.signal,

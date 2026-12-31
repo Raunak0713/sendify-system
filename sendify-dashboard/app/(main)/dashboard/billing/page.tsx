@@ -8,6 +8,7 @@ import { Skeleton } from "../../../../components/ui/skeleton"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../../components/ui/dialog"
 import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
 import { getNotificationBalance } from "../../../../lib/notification-balance"
+import { isBillingEnabled } from "../../../../lib/billing-config"
 
 type PaymentCallback = {
   razorpay_order_id: string
@@ -45,6 +46,7 @@ type CheckoutStatus =
 const MIN_AMOUNT = 100
 const MAX_AMOUNT = 100_000
 const CHECKOUT_REQUEST_TIMEOUT_MS = 15_000
+const billingEnabled = isBillingEnabled()
 
 function checkoutRequest(path: string, body: unknown) {
   return fetch(path, {
@@ -66,7 +68,7 @@ export default function BillingPage() {
   const purchaseTrigger = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
-    if (window.Razorpay) return
+    if (!billingEnabled || window.Razorpay) return
     const script = document.createElement("script")
     script.src = "https://checkout.razorpay.com/v1/checkout.js"
     script.async = true
@@ -87,7 +89,7 @@ export default function BillingPage() {
 
   const unresolvedPayment = checkout.phase === "pending" || checkout.phase === "unconfirmed" ? checkout : null
   const checkoutBusy = checkout.phase === "launching" || checkout.phase === "open" || checkout.phase === "verifying"
-  const canStartCheckout = !checkoutBusy && !unresolvedPayment
+  const canStartCheckout = billingEnabled && !checkoutBusy && !unresolvedPayment
 
   useEffect(() => {
     if (checkout.phase === "cancelled" || checkout.phase === "failed") {
@@ -232,7 +234,7 @@ export default function BillingPage() {
       {/* ─── Header ──────────────────────────────────── */}
       <div className="animate-fade-in">
         <h1 className="text-3xl font-bold tracking-tight text-white">Billing</h1>
-        <p className="text-[#9A9A9A] mt-1.5 text-sm">Purchase notifications — packs starting at ₹99</p>
+        <p className="text-[#9A9A9A] mt-1.5 text-sm">{billingEnabled ? "Purchase notifications — packs starting at ₹99" : "Purchases are disabled in this environment."}</p>
       </div>
 
       {checkout.phase !== "idle" && (

@@ -4,10 +4,6 @@ import { GeistSans } from "geist/font/sans"
 import "./globals.css"
 import { ConvexClerkProvider } from "../providers/ConvexClerkProvider"
 import { Toaster } from "../components/ui/sonner"
-import { ensureEnv } from "../lib/env"
-
-// Validate required env vars at server startup
-ensureEnv()
 
 export const metadata: Metadata = {
   title: "Sendify — Real-time Notifications for Next.js & React",
