@@ -48,6 +48,19 @@ const MAX_AMOUNT = 100_000
 const CHECKOUT_REQUEST_TIMEOUT_MS = 15_000
 const billingEnabled = isBillingEnabled()
 
+const inr = new Intl.NumberFormat("en-IN", {
+  style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2,
+})
+
+function formatQuote({ amountPaise, notifications }: { amountPaise: number; notifications: number }) {
+  const amount = amountPaise / 100
+  return {
+    total: inr.format(amount),
+    quantity: notifications.toLocaleString("en-IN"),
+    rate: `${inr.format(amount * 1_000 / notifications)} per 1,000 notifications`,
+  }
+}
+
 function checkoutRequest(path: string, body: unknown) {
   return fetch(path, {
     method: "POST",
@@ -80,12 +93,12 @@ export default function BillingPage() {
   const customAmount = /^[0-9]+$/.test(amountInput) && numericAmount >= MIN_AMOUNT && numericAmount <= MAX_AMOUNT
     ? numericAmount
     : null
-  const customNotifications = customAmount === null ? null : calculateNotifications(customAmount)
-  const purchaseAmount = selectedPack ? selectedPack.amountPaise / 100 : customAmount
-  const purchaseNotifications = selectedPack?.notifications ?? customNotifications
-  const purchaseRate = purchaseAmount !== null && purchaseNotifications !== null
-    ? (purchaseAmount / purchaseNotifications).toFixed(2)
-    : null
+  const customQuote = customAmount === null ? null : {
+    amountPaise: customAmount * 100,
+    notifications: calculateNotifications(customAmount),
+  }
+  const customPrice = customQuote && formatQuote(customQuote)
+  const purchasePrice = selectedPack ? formatQuote(selectedPack) : customPrice
 
   const unresolvedPayment = checkout.phase === "pending" || checkout.phase === "unconfirmed" ? checkout : null
   const checkoutBusy = checkout.phase === "launching" || checkout.phase === "open" || checkout.phase === "verifying"
@@ -149,7 +162,7 @@ export default function BillingPage() {
   async function handlePurchase() {
     const quote = selectedPack
       ? { packId: selectedPack.id }
-      : customAmount === null ? null : { amountPaise: customAmount * 100 }
+      : customQuote && { amountPaise: customQuote.amountPaise }
     if (!canStartCheckout || !quote) return
 
     const selection = JSON.stringify(quote)
@@ -296,25 +309,21 @@ export default function BillingPage() {
       <div className="animate-fade-in-up delay-150">
         <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-4">Packs</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {NOTIFICATION_PACKS.map((pack) => (
-            <button
-              key={pack.notifications}
-              onClick={(event) => reviewPurchase(event.currentTarget, pack)}
-              disabled={!canStartCheckout}
-              className="group relative disabled:opacity-50 text-left rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-5 hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70 transition-all duration-300"
-            >
-              {pack.popular && (
-                <span className="absolute -top-2.5 right-3 text-[10px] font-semibold text-black bg-gradient-to-r from-[#FF4D00] to-[#FFC700] px-2 py-0.5 rounded-full">
-                  BEST VALUE
-                </span>
-              )}
-              <p className="text-2xl font-bold text-white tracking-tight">{pack.label}</p>
-              <p className="text-sm text-white/80 mt-1">{pack.notifications.toLocaleString("en-IN")}</p>
-              <p className="text-xs text-[#9A9A9A]/60 mt-1.5">
-                ₹{(pack.amountPaise / 100 / pack.notifications).toFixed(2)}/notification
-              </p>
-            </button>
-          ))}
+          {NOTIFICATION_PACKS.map((pack) => {
+            const price = formatQuote(pack)
+            return (
+              <button
+                key={pack.id}
+                onClick={(event) => reviewPurchase(event.currentTarget, pack)}
+                disabled={!canStartCheckout}
+                className="group relative disabled:opacity-50 text-left rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-5 hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70 transition-all duration-300"
+              >
+                <p className="text-2xl font-bold text-white tracking-tight">{price.total}</p>
+                <p className="text-sm text-white/80 mt-1">{price.quantity} notifications</p>
+                <p className="text-xs text-[#9A9A9A]/60 mt-1.5">{price.rate}</p>
+              </button>
+            )
+          })}
         </div>
       </div>
 
@@ -370,21 +379,21 @@ export default function BillingPage() {
             </div>
 
             {/* Live calculation */}
-            {customAmount !== null && customNotifications !== null && (
+            {customPrice && (
               <div className="shrink-0 w-full sm:w-48 bg-white/[0.03] rounded-xl p-4 text-center">
-                <p className="text-2xl font-bold text-white">{customNotifications.toLocaleString("en-IN")}</p>
+                <p className="text-2xl font-bold text-white">{customPrice.quantity}</p>
                 <p className="text-xs text-[#9A9A9A]/70 mt-0.5">notifications</p>
-                <p className="text-[11px] text-[#9A9A9A]/50 mt-2">₹{(customAmount / customNotifications).toFixed(2)}/notification</p>
+                <p className="text-[11px] text-[#9A9A9A]/50 mt-2">{customPrice.rate}</p>
               </div>
             )}
           </div>
 
           <button
             onClick={(event) => reviewPurchase(event.currentTarget, null)}
-            disabled={!canStartCheckout || customAmount === null}
+            disabled={!canStartCheckout || !customPrice}
             className="mt-5 w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-sm transition-all disabled:opacity-50"
           >
-            {customAmount === null ? "Buy custom notifications" : `Buy ₹${customAmount.toLocaleString("en-IN")} worth of notifications`}
+            {customPrice ? `Buy ${customPrice.total} worth of notifications` : "Buy custom notifications"}
           </button>
         </div>
       </div>
@@ -408,24 +417,24 @@ export default function BillingPage() {
           </DialogHeader>
 
           <div className="mt-4 space-y-4">
-            {purchaseAmount !== null && purchaseNotifications !== null && (
+            {purchasePrice && (
               <div className="bg-white/[0.03] rounded-xl p-4">
                 <div className="flex justify-between items-center py-1.5">
                   <span className="text-sm text-[#9A9A9A]">Amount</span>
                   <span className="text-sm font-semibold text-white">
-                    ₹{purchaseAmount.toLocaleString("en-IN")}
+                    {purchasePrice.total}
                   </span>
                 </div>
                 <div className="flex justify-between items-center py-1.5">
                   <span className="text-sm text-[#9A9A9A]">Notifications</span>
                   <span className="text-sm font-semibold text-white">
-                    {purchaseNotifications.toLocaleString("en-IN")}
+                    {purchasePrice.quantity}
                   </span>
                 </div>
                 <div className="flex justify-between items-center py-1.5">
                   <span className="text-sm text-[#9A9A9A]">Rate</span>
                   <span className="text-sm text-[#9A9A9A]">
-                    ₹{purchaseRate}/notification
+                    {purchasePrice.rate}
                   </span>
                 </div>
               </div>
@@ -433,7 +442,7 @@ export default function BillingPage() {
 
             <button
               onClick={handlePurchase}
-              disabled={!canStartCheckout || purchaseAmount === null}
+              disabled={!canStartCheckout || !purchasePrice}
               className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm hover:shadow-lg hover:shadow-[#FF4D00]/25 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
             >
               Pay Now

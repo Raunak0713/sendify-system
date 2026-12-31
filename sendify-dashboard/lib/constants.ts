@@ -18,10 +18,10 @@ export const INACTIVE_USER_CLEANUP_HOURS = 720 // 30 days
 
 // ─── Notification packs (Razorpay amounts in paise) ───
 export const NOTIFICATION_PACKS = [
-  { id: "pack-1000", notifications: 1_000, amountPaise: 99_00, label: "₹99", popular: false },
-  { id: "pack-3000", notifications: 3_000, amountPaise: 249_00, label: "₹249", popular: true },
-  { id: "pack-7000", notifications: 7_000, amountPaise: 499_00, label: "₹499", popular: false },
-  { id: "pack-16000", notifications: 16_000, amountPaise: 999_00, label: "₹999", popular: false },
+  { id: "pack-1000", notifications: 1_000, amountPaise: 99_00 },
+  { id: "pack-3000", notifications: 3_000, amountPaise: 249_00 },
+  { id: "pack-7000", notifications: 7_000, amountPaise: 499_00 },
+  { id: "pack-16000", notifications: 16_000, amountPaise: 999_00 },
 ] as const
 
 export type NotificationPack = (typeof NOTIFICATION_PACKS)[number]

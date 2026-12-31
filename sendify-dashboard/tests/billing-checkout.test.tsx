@@ -89,6 +89,7 @@ it("uses only the currently valid custom amount and hides the stale quote", asyn
   expect(input).toHaveValue("500")
   expect(screen.getByRole("button", { name: /Buy ₹500 worth/ })).toBeEnabled()
   expect(screen.getByText("7,018")).toBeInTheDocument()
+  expect(screen.getByText("₹71.25 per 1,000 notifications")).toBeVisible()
 
   for (const invalid of ["", "499.5", "99", "100001", "invalid"]) {
     await user.clear(input)
@@ -105,24 +106,29 @@ it("uses only the currently valid custom amount and hides the stale quote", asyn
 
   await user.clear(input)
   await user.type(input, "750")
+  expect(screen.getByText("11,518")).toBeVisible()
+  expect(screen.getByText("₹65.12 per 1,000 notifications")).toBeVisible()
   await user.click(screen.getByRole("button", { name: /Buy ₹750 worth/ }))
   const dialog = screen.getByRole("dialog", { name: "Confirm Purchase" })
   expect(within(dialog).getByText("₹750")).toBeInTheDocument()
   expect(within(dialog).getByText("11,518")).toBeInTheDocument()
+  expect(within(dialog).getByText("₹65.12 per 1,000 notifications")).toBeVisible()
   await user.click(within(dialog).getByRole("button", { name: "Pay Now" }))
 
   expect(orderRequest).toHaveBeenCalledOnce()
   expect(JSON.parse(String(orderRequest.mock.calls[0]?.[0].body))).toMatchObject({
     quote: { amountPaise: 75000 },
   })
-  expect(providerOptions).toMatchObject({ order_id: orderId, amount: 75000, currency: "INR" })
+  expect(providerOptions).toMatchObject({
+    order_id: orderId, amount: 75000, currency: "INR", description: "11,518 notifications",
+  })
 })
 
 it.each([
-  ["pack-1000", "₹99", "1,000", "₹0.10/notification", 9900],
-  ["pack-3000", "₹249", "3,000", "₹0.08/notification", 24900],
-  ["pack-7000", "₹499", "7,000", "₹0.07/notification", 49900],
-  ["pack-16000", "₹999", "16,000", "₹0.06/notification", 99900],
+  ["pack-1000", "₹99", "1,000", "₹99 per 1,000 notifications", 9900],
+  ["pack-3000", "₹249", "3,000", "₹83 per 1,000 notifications", 24900],
+  ["pack-7000", "₹499", "7,000", "₹71.29 per 1,000 notifications", 49900],
+  ["pack-16000", "₹999", "16,000", "₹62.44 per 1,000 notifications", 99900],
 ])("shows the %s quote and uses the same amount at checkout", async (packId, amount, count, rate, amountPaise) => {
   const user = userEvent.setup()
   render(<BillingPage />)
