@@ -25,6 +25,7 @@ function parseNotification(notif: ApiNotification): NotificationPayload {
 type FeedState = {
   source: RecipientSessionSource
   notifications: NotificationPayload[]
+  liveArrivalCount: number
   expiresAt: number | null
   isLoading: boolean
   nextCursor: string | null
@@ -38,6 +39,7 @@ function initialState(source: RecipientSessionSource): FeedState {
   return {
     source,
     notifications: [],
+    liveArrivalCount: 0,
     expiresAt: null,
     isLoading: source.enabled,
     nextCursor: null,
@@ -235,12 +237,12 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     }
     update((previous) => {
       if (previous.error === sessionUnavailable) return previous
+      const duplicate = previous.notifications.some((existing) => existing.notificationId === item.notificationId)
       return {
         ...previous,
         expiresAt: Math.max(previous.expiresAt ?? 0, expiresAt),
-        notifications: previous.notifications.some((existing) => existing.notificationId === item.notificationId)
-          ? previous.notifications
-          : [item, ...previous.notifications],
+        notifications: duplicate ? previous.notifications : [item, ...previous.notifications],
+        liveArrivalCount: duplicate ? previous.liveArrivalCount : previous.liveArrivalCount + 1,
       }
     })
   }, [network, update])

@@ -42,7 +42,6 @@ export function NotificationList({
   return (
     <div
       role="region"
-      aria-live="polite"
       aria-label="Notifications list"
       tabIndex={0}
       onFocus={keepFocusedControlVisible}
@@ -59,16 +58,29 @@ export function NotificationList({
         padding: focusInset,
       }}
     >
-      <AnimatePresence mode="sync">
-        {notifications.map((notification) => (
-          <NotificationItem
-            key={notification.notificationId}
-            notification={notification}
-            theme={theme}
-            onDelete={onDelete}
-          />
-        ))}
-      </AnimatePresence>
+      <ul
+        role="list"
+        aria-label="Notifications"
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: tokens.spacing.md,
+          listStyle: "none",
+          margin: 0,
+          padding: 0,
+        }}
+      >
+        <AnimatePresence mode="sync">
+          {notifications.map((notification) => (
+            <NotificationItem
+              key={notification.notificationId}
+              notification={notification}
+              theme={theme}
+              onDelete={onDelete}
+            />
+          ))}
+        </AnimatePresence>
+      </ul>
       {historyPageError && <p role="alert">{historyPageError}</p>}
       {loadOlder && (
         <button

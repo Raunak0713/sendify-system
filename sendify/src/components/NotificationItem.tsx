@@ -38,7 +38,7 @@ export function NotificationItem({
   const action = getNotificationAction(notification)
 
   return (
-    <motion.div
+    <motion.li
       layout
       layoutId={notification.notificationId}
       initial={{ opacity: 0, y: 15, scale: 0.97 }}
@@ -148,6 +148,6 @@ export function NotificationItem({
           {action.label}
         </motion.a>
       )}
-    </motion.div>
+    </motion.li>
   )
 }

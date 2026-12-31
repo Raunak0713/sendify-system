@@ -6,6 +6,7 @@ import { X } from "lucide-react"
 import { useNotifications } from "./hooks/useNotifications"
 import { useNotificationSocket } from "./hooks/useNotificationSocket"
 import { BellIcon } from "./components/BellIcon"
+import { NotificationAnnouncements } from "./components/NotificationAnnouncements"
 import { NotificationList } from "./components/NotificationList"
 import { EmptyState } from "./components/EmptyState"
 import { ErrorState } from "./components/ErrorState"
@@ -104,6 +105,7 @@ function NotificationFeed({
   )
   const {
     notifications,
+    liveArrivalCount,
     isLoading,
     nextCursor,
     isLoadingMore,
@@ -332,6 +334,12 @@ function NotificationFeed({
           )}
         </AnimatePresence>
       </div>
+
+      <NotificationAnnouncements
+        source={source}
+        liveArrivalCount={liveArrivalCount}
+        enabled={error !== sessionUnavailable}
+      />
     </div>
   )
 }
