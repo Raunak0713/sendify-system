@@ -31,6 +31,8 @@ interface NotificationFeedProps {
   socketUrl?: string
   /** Set `false` for a history-only feed with no relay connection. */
   realtime?: boolean
+  /** Set `false` to suspend history and relay traffic until the host is ready. */
+  enabled?: boolean
 }
 
 const panelWidth = 420
@@ -86,6 +88,7 @@ function NotificationFeed({
   baseUrl,
   socketUrl,
   realtime = true,
+  enabled = true,
 }: NotificationFeedProps) {
   if (realtime && (baseUrl === undefined) !== (socketUrl === undefined)) {
     throw new Error("Sendify: self-hosting needs both baseUrl and socketUrl. Pass realtime={false} for a history-only feed")
@@ -109,8 +112,8 @@ function NotificationFeed({
 
   // Use a distinct session source when the host identity or endpoint changes.
   const source = useMemo(
-    () => createRecipientSessionSource(getRecipientSession),
-    [userId, projectId, getRecipientSession, apiBase, wsUrl],
+    () => createRecipientSessionSource(getRecipientSession, { suspended: !enabled }),
+    [userId, projectId, getRecipientSession, apiBase, wsUrl, enabled],
   )
   const {
     notifications,
@@ -131,7 +134,7 @@ function NotificationFeed({
 
   const reconnect = useNotificationSocket({
     source,
-    enabled: wsUrl !== null && error !== sessionUnavailable,
+    enabled: source.enabled && wsUrl !== null && error !== sessionUnavailable,
     socketUrl: wsUrl ?? "",
     onNewNotification: addNotification,
     onReconnect: refetch,
@@ -405,7 +408,7 @@ function NotificationFeed({
       <NotificationAnnouncements
         source={source}
         liveArrivalCount={liveArrivalCount}
-        enabled={error !== sessionUnavailable}
+        enabled={source.enabled && error !== sessionUnavailable}
       />
     </div>
   )

@@ -48,7 +48,7 @@ function initialState(source: RecipientSessionSource): FeedState {
     nextCursor: null,
     isLoadingMore: false,
     historyPageError: null,
-    error: source.enabled ? null : sessionUnavailable,
+    error: source.enabled || source.suspended ? null : sessionUnavailable,
     dismissalError: null,
     dismissing: [],
   }

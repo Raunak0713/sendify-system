@@ -8,12 +8,17 @@ export type RecipientSessionProvider = () => Promise<RecipientSession | null>
 
 export const sessionUnavailable = "Your notification session is unavailable or expired."
 
-export function createRecipientSessionSource(provider?: RecipientSessionProvider) {
+export function createRecipientSessionSource(
+  provider?: RecipientSessionProvider,
+  options?: { suspended?: boolean },
+) {
   let cached: RecipientSession | null = null
   let pending: Promise<RecipientSession | null> | undefined
+  const suspended = options?.suspended === true
 
   return {
-    enabled: Boolean(provider),
+    enabled: Boolean(provider) && !suspended,
+    suspended,
     async get(refresh?: RecipientSession): Promise<RecipientSession | null> {
       if (pending) return pending
       if (cached && cached !== refresh && cached.expiresAt > Date.now()) return cached

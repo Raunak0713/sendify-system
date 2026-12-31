@@ -66,7 +66,7 @@ Implement `/api/notification-session` on your backend. Verify the host's signed-
 
 The example uses a same-origin REST proxy with `realtime={false}`, so it makes no relay connection. Forward `POST /api/v1/get-notifications` and `POST /api/v1/delete-notifications` to your Sendify API, including the request's `Authorization` header and any JSON body.
 
-The feed requests a session when it mounts, when the current session expires, and when the live connection reconnects. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged.
+The feed requests a session when it mounts, when the current session expires, and when the live connection reconnects. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged. Render with `enabled={false}` while consent or sign-in is pending: the feed then makes no history or relay requests until `enabled` becomes `true`.
 
 ### Configuration
 
@@ -117,6 +117,7 @@ For cross-origin self-hosting, allow your application's origin and the `Authoriz
 | `baseUrl` | `string` | `https://sendify.100xbuild.com` | Custom REST API URL for self-hosting |
 | `socketUrl` | `string` | `https://sendify-socket.onrender.com` | Custom WebSocket URL for self-hosting |
 | `realtime` | `boolean` | `true` | Set `false` for a history-only feed with no relay connection |
+| `enabled` | `boolean` | `true` | Set `false` to suspend history and relay traffic until the host is ready |
 
 ### Destinations and data
 
