@@ -101,6 +101,7 @@ export default defineSchema({
     userIds: v.optional(v.array(v.string())),
     idempotencyKey: v.optional(v.string()),
     requestDigest: v.optional(v.string()),
+    acceptanceRequestId: v.optional(v.string()),
     attempts: v.number(),
     nextAttemptAt: v.optional(v.number()),
     claimExpiresAt: v.optional(v.number()),

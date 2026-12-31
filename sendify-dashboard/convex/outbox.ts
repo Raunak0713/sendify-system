@@ -1,5 +1,7 @@
 import { v, type Infer } from "convex/values"
+import { logger } from "../lib/logger"
 import { readServiceOrigin } from "../lib/service-origin"
+import { isNotificationRequestId, notificationMetric } from "../lib/notification-telemetry"
 import { internal } from "./_generated/api"
 import { action, internalAction, internalMutation, internalQuery } from "./_generated/server"
 import { hashProjectSendKey, matchesKeyDigest } from "./projectSendKey"
@@ -106,6 +108,8 @@ export const claim = internalMutation({
     await ctx.db.patch(outboxId, { attempts: attempt, nextAttemptAt: claimExpiresAt, claimExpiresAt })
     return {
       attempt,
+      queueLagMs: now - entry.nextAttemptAt,
+      acceptanceRequestId: entry.acceptanceRequestId,
       payload: {
         projectId: entry.projectId,
         notificationId: entry.notificationId,
@@ -181,12 +185,24 @@ export const dispatch = internalAction({
     const relayUrl = readServiceOrigin(process.env.SOCKET_SERVER_URL)
     const publisherToken = process.env.SOCKET_PUBLISHER_TOKEN
     const attempt = claimed.attempt
+    const requestId = isNotificationRequestId(claimed.acceptanceRequestId) ? claimed.acceptanceRequestId : undefined
+    const trace = requestId ? { requestId } : {}
+    logger.info({
+      operation: "notification-queue-claim", ...trace, attempt,
+      metric: notificationMetric("notification_queue_lag", claimed.queueLagMs, "claimed"),
+    })
+
     if (!relayUrl || !publisherToken) {
+      logger.info({
+        operation: "notification-dispatch", ...trace, attempt,
+        metric: notificationMetric("notification_dispatch_latency", 0, "relay_not_configured"),
+      })
       return ctx.runMutation(internal.outbox.complete, {
         outboxId, attempt, published: false, failure: { reason: "relay_not_configured" },
       })
     }
 
+    const startedAt = Date.now()
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), publishDeadline)
     let failure: Infer<typeof relayFailure> | undefined
@@ -198,6 +214,7 @@ export const dispatch = internalAction({
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${publisherToken}`,
+          ...(requestId ? { "X-Request-Id": requestId } : {}),
         },
         body: JSON.stringify({ ...claimed.payload, outboxId, attempt }),
       })
@@ -208,6 +225,11 @@ export const dispatch = internalAction({
       clearTimeout(timeout)
     }
 
+    logger.info({
+      operation: "notification-dispatch", ...trace, attempt,
+      metric: notificationMetric("notification_dispatch_latency", Date.now() - startedAt, failure?.reason ?? "published"),
+      ...(failure?.status !== undefined ? { status: failure.status } : {}),
+    })
     await ctx.runMutation(internal.outbox.complete, {
       outboxId, attempt, published: failure === undefined, failure,
     })

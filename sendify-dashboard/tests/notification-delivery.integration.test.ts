@@ -31,6 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   vi.resetAllMocks()
+  vi.restoreAllMocks()
 })
 
 async function setup() {
@@ -148,6 +149,8 @@ it.each([undefined, "http://remote.example.test"])("records unavailable relay co
 
 it("keeps a lost acceptance durable through a relay outage and resumes without another debit", async () => {
   const { backend, relay, projectId, request, historyIds, bringRelayOnline, outboxState } = await setup()
+  const logs = vi.spyOn(console, "info").mockImplementation(() => {})
+  const relayError = "synthetic upstream error that must not enter logs"
   let timedOutSignal: AbortSignal | null | undefined
   const relayStarted = new Promise<void>((started) => {
     relay.mockImplementationOnce(async (_url, init) => {
@@ -156,13 +159,16 @@ it("keeps a lost acceptance durable through a relay outage and resumes without a
       started()
       if (!signal) throw new Error("Relay request needs a deadline")
       return new Promise<Response>((_resolve, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+        signal.addEventListener("abort", () => reject(new Error(relayError)), { once: true })
       })
     })
   })
 
   const lost = await request("lost-response-fixture")
   expect(lost.status).toBe(200)
+  const requestId = lost.headers.get("X-Request-Id")
+  expect(requestId).toMatch(/^[a-f0-9-]{36}$/)
+  expect(lost.headers.get("X-Acceptance-Request-Id")).toBe(requestId)
   await lost.body?.cancel()
   expect(relay).not.toHaveBeenCalled()
   const [storedId] = await historyIds()
@@ -180,6 +186,8 @@ it("keeps a lost acceptance durable through a relay outage and resumes without a
   const repeated = await Promise.all([request("lost-response-fixture"), request("lost-response-fixture")])
   for (const response of repeated) {
     expect(response.status).toBe(200)
+    expect(response.headers.get("X-Request-Id")).not.toBe(requestId)
+    expect(response.headers.get("X-Acceptance-Request-Id")).toBe(requestId)
     expect(await response.json()).toMatchObject({ success: true, projectId, notificationId: storedId, delivery: "queued" })
   }
   expect((await request("lost-response-fixture", "Different notification")).status).toBe(409)
@@ -201,6 +209,7 @@ it("keeps a lost acceptance durable through a relay outage and resumes without a
   await backend.finishInProgressScheduledFunctions()
   expect(relay).toHaveBeenCalledTimes(2)
   for (const [, init] of relay.mock.calls) {
+    expect(new Headers(init?.headers).get("X-Request-Id")).toBe(requestId)
     expect(JSON.parse(init?.body as string)).toMatchObject({
       notificationId: storedId, projectId, content: originalContent, userIds: [recipient],
     })
@@ -215,6 +224,27 @@ it("keeps a lost acceptance durable through a relay outage and resumes without a
   ])
   expect(afterRecovery.dispatches[0]?.nextAttemptAt).toBeUndefined()
   expect(await historyIds()).toEqual([storedId])
+
+  const assertMetric = (name: string, outcome: string, fields: Record<string, unknown>) => {
+    expect(logs).toHaveBeenCalledWith("[INFO]", expect.objectContaining({
+      ...fields,
+      metric: { name, dimensions: { outcome }, durationMs: expect.any(Number) },
+    }))
+  }
+  assertMetric("notification_accept_latency", "success", { requestId, status: 200 })
+  assertMetric("notification_accept_latency", "client_error", { status: 409 })
+  assertMetric("notification_queue_lag", "claimed", { requestId, attempt: 1 })
+  assertMetric("notification_dispatch_latency", "relay_timeout", { requestId, attempt: 1 })
+  assertMetric("notification_dispatch_latency", "published", { requestId, attempt: 2 })
+  assertMetric("notification_history_recovery", "success", { status: 200 })
+  expect(logs).toHaveBeenCalledWith("[INFO]", expect.objectContaining({
+    requestId,
+    metric: { name: "notification_dispatch_latency", dimensions: { outcome: "relay_timeout" }, durationMs: 5_000 },
+  }))
+  const serializedLogs = JSON.stringify(logs.mock.calls)
+  for (const value of [serviceKey, publisherToken, recipientToken, recipient, originalContent, storedId, projectId, relayError]) {
+    expect(serializedLogs).not.toContain(value)
+  }
 })
 
 it.each([302, 403])("records a permanent HTTP %s rejection without another debit or relay attempt", async (status) => {
@@ -359,6 +389,7 @@ it("recovers an abandoned worker claim after the lease expires", async () => {
 })
 
 it("publishes the original accepted notification after the real relay restarts", async () => {
+  const logs = vi.spyOn(console, "info").mockImplementation(() => {})
   const realFetch = globalThis.fetch
   const { backend, relay, request, projectId, historyIds, outboxState } = await setup()
   relay.mockImplementation(realFetch)
@@ -386,6 +417,7 @@ it("publishes the original accepted notification after the real relay restarts",
   const intent = "relay-restart-fixture"
   const response = await request(intent)
   expect(response.status).toBe(200)
+  const requestId = response.headers.get("X-Request-Id")
   const accepted = await response.json()
   expect(accepted).toMatchObject({ success: true, projectId, delivery: "queued" })
   expect(await historyIds()).toEqual([accepted.notificationId])
@@ -436,6 +468,9 @@ it("publishes the original accepted notification after the real relay restarts",
     ])
     expect(recovered.dispatches[0]?.nextAttemptAt).toBeUndefined()
     expect(await historyIds()).toEqual([accepted.notificationId])
+    expect(logs).toHaveBeenCalledWith({
+      operation: "notification-relay-publication", requestId, status: 200,
+    })
   } finally {
     socket.disconnect()
     await restartedRelay.io.close()

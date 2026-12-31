@@ -1,7 +1,7 @@
 import { fetchAction } from "convex/nextjs"
 import { NextResponse } from "next/server"
 import { api } from "../../../../convex/_generated/api"
-import { apiFailure } from "../../../../lib/api-logger"
+import { apiFailure, withLogging } from "../../../../lib/api-logger"
 import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
 import { recipientPreflight, recipientResponse } from "../../../../lib/browser-api-policy"
 import { isHistoryCursor } from "../../../../lib/history-pagination"
@@ -14,10 +14,11 @@ export function OPTIONS(request: Request) {
 }
 
 export function POST(request: Request) {
-  return recipientResponse(request, () => handlePost(request))
+  return withLogging("get-notifications", (requestId) =>
+    recipientResponse(request, () => handlePost(request, requestId)), "notification_history_recovery")
 }
 
-async function handlePost(request: Request) {
+async function handlePost(request: Request, requestId: string) {
   const ingress = checkRouteIngress("get-notifications")
   if (ingress) return ingress
 
@@ -42,6 +43,6 @@ async function handlePost(request: Request) {
       ...(history.isDone ? {} : { nextCursor: history.continueCursor }),
     }, { headers: responseHeaders })
   } catch (error) {
-    return rateLimitErrorResponse(error) ?? apiFailure("get-notifications", "RECIPIENT_HISTORY_UNAVAILABLE", "Unable to load notifications", 500, responseHeaders)
+    return rateLimitErrorResponse(error) ?? apiFailure("get-notifications", "RECIPIENT_HISTORY_UNAVAILABLE", "Unable to load notifications", 500, responseHeaders, requestId)
   }
 }

@@ -107,3 +107,22 @@ Each dashboard route applies a coarse process-local ingress cap before decoding 
 All dashboard replicas must use the same Convex deployment. Authenticated requests share an atomic one-minute budget across replicas. Recipient operations use the verified recipient and project, so multiple sessions for the same recipient share the budget. Reads and dismissals have separate limits at 60 and 30 requests per minute. Session issuance is limited to 60 per owner and project. Order creation and verification each allow 10 per signed-in actor. Sends use 20 per principal and project and retain the owner-wide send ceiling. Replaying an accepted idempotency key does not spend another send allowance.
 
 Rate denials return HTTP 429 with an integer `Retry-After` in seconds. If Convex cannot check the budget, the route returns its dependency error before provider or notification work. Expired budget rows are deleted in bounded scheduled batches.
+
+
+## Notification delivery diagnostics
+
+The dashboard returns an opaque `X-Request-Id` on send and recipient history attempts.
+Successful sends also return `X-Acceptance-Request-Id` when available. The acceptance
+reference is stored with the outbox entry, survives retries, and accompanies authenticated
+relay calls. If an idempotent replay finds a previously accepted send, its new API
+request reference still points back to the original acceptance reference.
+
+Search the dashboard, Convex action, and relay logs for that acceptance reference
+to follow queue claims, relay offers, and retries. History recovery emits its own
+request reference. A successful relay response confirms an offer to online subscribers.
+The recipient history endpoint can recover stored notifications after an outage.
+
+For latency dashboards, ingest the structured `metric` records. Their names are
+`notification_accept_latency`, `notification_queue_lag`, `notification_dispatch_latency`,
+and `notification_history_recovery`. Each records milliseconds and a bounded
+outcome dimension. Keep request references in logs, outside metric dimensions.

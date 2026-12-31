@@ -13,6 +13,7 @@ import { NOTIFICATIONS_PER_CREDIT, RATE_LIMITS } from "../lib/constants"
 
 import { consumeBudget, enforceBudget } from "./requestLimits"
 import { notificationFields } from "./notificationFields"
+import { isNotificationRequestId } from "../lib/notification-telemetry"
 import { HISTORY_PAGE_SIZE } from "../lib/history-pagination"
 
 const projectHistoryRow = v.object({
@@ -128,6 +129,7 @@ export const getPlaygroundNotifications = query({
 const acceptedSend = v.object({
   projectId: v.id("projects"),
   notificationId: v.id("notifications"),
+  acceptanceRequestId: v.optional(v.string()),
 })
 
 const sendFailure = v.union(v.object({
@@ -153,14 +155,16 @@ export const sendNotifications = action({
     projectId: v.string(),
     apiKey: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
+    requestId: v.optional(v.string()),
   },
   returns: v.union(sendFailure, v.object({
     ...acceptedSend.fields,
     delivery: v.literal("queued"),
   })),
-  handler: async (ctx, { apiKey, idempotencyKey, ...request }): Promise<SendFailure | {
+  handler: async (ctx, { apiKey, idempotencyKey, requestId, ...request }): Promise<SendFailure | {
     notificationId: Id<"notifications">
     projectId: Id<"projects">
+    acceptanceRequestId?: string
     delivery: "queued"
   }> => {
     const parsed = sendNotificationsApiSchema.safeParse(request)
@@ -176,6 +180,7 @@ export const sendNotifications = action({
     const { userIds, projectId, content, buttonText, buttonUrl } = parsed.data
     const accepted = await ctx.runMutation(internal.notification.createNotifications, {
       projectId, members: userIds, content, buttonText, buttonUrl, apiKey, subject, idempotencyKey,
+      requestId: isNotificationRequestId(requestId) ? requestId : crypto.randomUUID(),
     })
     return "error" in accepted ? accepted : { ...accepted, delivery: "queued" }
   },
@@ -191,6 +196,7 @@ export const createNotifications = internalMutation({
     apiKey: v.optional(v.string()),
     subject: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
+    requestId: v.optional(v.string()),
   },
   returns: v.union(sendFailure, acceptedSend),
   handler: async (ctx, args): Promise<SendFailure | typeof acceptedSend.type> => {
@@ -242,7 +248,10 @@ export const createNotifications = internalMutation({
           // Previously accepted duplicate sends used the original list in their digest.
           (requestedUserIds.length === userIds.length || previous.requestDigest !== await digestFor(requestedUserIds))
         ) return { error: "IDEMPOTENCY_CONFLICT" }
-        return { projectId: project._id, notificationId: previous.notificationId }
+        return {
+          projectId: project._id, notificationId: previous.notificationId,
+          acceptanceRequestId: previous.acceptanceRequestId,
+        }
       }
     }
 
@@ -328,12 +337,13 @@ export const createNotifications = internalMutation({
       userIds,
       idempotencyKey: args.idempotencyKey,
       requestDigest,
+      acceptanceRequestId: args.requestId,
       attempts: 0,
       nextAttemptAt: Date.now(),
     })
     await ctx.scheduler.runAfter(0, internal.outbox.dispatch, { outboxId })
 
-    return { projectId: project._id, notificationId }
+    return { projectId: project._id, notificationId, acceptanceRequestId: args.requestId }
   },
 })
 

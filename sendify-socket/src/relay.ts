@@ -84,6 +84,10 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
         res.status(401).json({ error: "Unauthorized" })
         return
       }
+      const requestId = req.get("x-request-id")
+      if (requestId && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId)) {
+        res.once("finish", () => console.info({ operation: "notification-relay-publication", requestId, status: res.statusCode }))
+      }
       next()
     },
     express.json({ limit: "200kb" }),

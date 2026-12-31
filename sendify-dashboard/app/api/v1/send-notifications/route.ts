@@ -3,12 +3,17 @@ import { type NextRequest, NextResponse } from "next/server"
 import { api } from "../../../../convex/_generated/api"
 import { rejectCrossOriginDashboardRequest } from "../../../../lib/browser-api-policy"
 import { getDashboardConvexSession } from "../../../../lib/convex-auth"
-import { apiFailure } from "../../../../lib/api-logger"
+import { apiFailure, withLogging } from "../../../../lib/api-logger"
+import { isNotificationRequestId } from "../../../../lib/notification-telemetry"
 import { checkRouteIngress, rateLimitResponse } from "../../../../lib/route-rate-limit"
 import { readSendRequestBody } from "../../../../lib/send-request-body"
 import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../../../../lib/validations"
 
-export async function POST(req: NextRequest) {
+export function POST(req: NextRequest) {
+  return withLogging("send-notifications", (requestId) => handlePost(req, requestId), "notification_accept_latency")
+}
+
+async function handlePost(req: NextRequest, requestId: string) {
   const crossOrigin = rejectCrossOriginDashboardRequest(req)
   if (crossOrigin) return crossOrigin
 
@@ -47,6 +52,7 @@ export async function POST(req: NextRequest) {
     const result = await fetchAction(api.notification.sendNotifications,
       {
         ...parsed.data,
+        requestId,
         ...(apiKey ? { apiKey } : {}),
         ...(idempotencyKey === null ? {} : { idempotencyKey }),
       },
@@ -68,8 +74,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, ...result, data: result })
+    const { acceptanceRequestId, ...data } = result
+    const headers = isNotificationRequestId(acceptanceRequestId)
+      ? { "X-Acceptance-Request-Id": acceptanceRequestId }
+      : undefined
+    return NextResponse.json({ success: true, ...data, data }, { headers })
   } catch {
-    return apiFailure("send-notifications", "SEND_ACCEPTANCE_UNAVAILABLE", "Failed to accept notification", 500)
+    return apiFailure("send-notifications", "SEND_ACCEPTANCE_UNAVAILABLE", "Failed to accept notification", 500, undefined, requestId)
   }
 }
