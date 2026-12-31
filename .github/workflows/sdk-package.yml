@@ -1,0 +1,29 @@
+name: SDK package gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Clean archive build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sendify/package-lock.json
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify
+      - name: Build, pack, and install from a clean checkout
+        working-directory: sendify
+        run: npm run verify:archive
