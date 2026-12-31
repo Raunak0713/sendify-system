@@ -1,27 +1,23 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type FormEvent } from "react"
+import { flushSync } from "react-dom"
 import Link from "next/link"
 import { useQuery } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
 import { Button } from "../../../../components/ui/button"
 import { Input } from "../../../../components/ui/input"
 import { Textarea } from "../../../../components/ui/textarea"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../../../../components/ui/select"
-import { toast } from "sonner"
-import { toastStyles } from "../../../../lib/toast"
 import { sendNotificationSchema } from "../../../../lib/validations"
 import { MAX_RECIPIENT_ID_LENGTH } from "../../../../lib/constants"
 import { Skeleton } from "../../../../components/ui/skeleton"
 import { Rocket, Terminal, ArrowRight } from "lucide-react"
 import { RecipientPreview } from "../../../../components/playground/recipient-preview"
 import type { Id } from "../../../../convex/_generated/dataModel"
+
+const fields = ["projectId", "content", "buttonText", "buttonUrl", "recipientId"] as const
+type Field = (typeof fields)[number]
+const unconfirmedSend = "Could not confirm the send. Check the live preview before trying again."
 
 export default function PlaygroundPage() {
   const projects = useQuery(api.project.getAllProjects, {})
@@ -34,25 +30,50 @@ export default function PlaygroundPage() {
   const [isSending, setIsSending] = useState(false)
   const [accepted, setAccepted] = useState<{ projectId: string; recipientId: string; notificationId: string }>()
 
-  const selectedProjectName = projects?.find((p) => p._id === projectId)?.name
+  const [showValidation, setShowValidation] = useState(false)
+  const [sendError, setSendError] = useState<string>()
   const recipientId = testUserId.trim()
   const acceptedId = accepted?.projectId === projectId && accepted.recipientId === recipientId
     ? accepted.notificationId
     : undefined
 
-  const handleSend = async () => {
-    if (!projectId) {
-      toast.error("Select a project first", toastStyles.error)
+  const result = sendNotificationSchema.safeParse({ content, buttonText, buttonUrl })
+  const errors: Partial<Record<Field, string>> = {}
+  if (!projects?.some((project) => project._id === projectId)) errors.projectId = "Select a project"
+  if (!recipientId) errors.recipientId = "Enter a test user ID"
+  if (!result.success) {
+    for (const field of fields) {
+      const issue = result.error.issues.find(({ path }) => path[0] === field)
+      if (issue) errors[field] = issue.message
+    }
+  }
+
+  function fieldProps(field: Field, help = false) {
+    const id = `playground-${field}`
+    const invalid = showValidation && Boolean(errors[field])
+    const description = [invalid && `${id}-error`, help && `${id}-help`].filter(Boolean).join(" ")
+    return { id, name: field, "aria-invalid": invalid || undefined, "aria-describedby": description || undefined }
+  }
+
+  function fieldError(field: Field) {
+    if (!showValidation || !errors[field]) return null
+    return <p id={`playground-${field}-error`} className="mt-1 text-sm text-red-300">{errors[field]}</p>
+  }
+
+  const handleSend = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (isSending) return
+
+    setSendError(undefined)
+    const firstInvalid = fields.find((field) => errors[field])
+    if (firstInvalid) {
+      const control = event.currentTarget.elements.namedItem(firstInvalid)
+      // Attach the error description before focus moves to the invalid control.
+      flushSync(() => setShowValidation(true))
+      if (control instanceof HTMLElement) control.focus()
       return
     }
-
-    if (!recipientId) return
-
-    const result = sendNotificationSchema.safeParse({ content, buttonText, buttonUrl })
-    if (!result.success) {
-      toast.error(result.error.issues[0]?.message ?? "Invalid input", toastStyles.error)
-      return
-    }
+    if (!result.success) return
 
     setIsSending(true)
     try {
@@ -67,13 +88,15 @@ export default function PlaygroundPage() {
           projectId,
         }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => null)
       if (!res.ok || data?.success !== true || typeof data.notificationId !== "string" || !data.notificationId) {
-        throw new Error(data?.error || "Failed to confirm notification acceptance")
+        const rejected = res.status >= 400 && res.status < 500 && typeof data?.error === "string"
+        setSendError(rejected ? data.error : unconfirmedSend)
+        return
       }
       setAccepted({ projectId, recipientId, notificationId: data.notificationId })
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to send", toastStyles.error)
+    } catch {
+      setSendError(unconfirmedSend)
     } finally {
       setIsSending(false)
     }
@@ -137,7 +160,7 @@ export default function PlaygroundPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* ─── Form ─────────────────────────────── */}
           <div className="space-y-6 animate-fade-in-up delay-100">
-            <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06]">
+            <form noValidate onSubmit={handleSend} className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06]">
               <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-5 flex items-center gap-2">
                 <Rocket size={15} className="text-[#FFA500]" />
                 Compose Notification
@@ -146,81 +169,100 @@ export default function PlaygroundPage() {
               <div className="space-y-4">
                 {/* Project selector */}
                 <div>
-                  <label className="text-sm text-[#9A9A9A] block mb-1.5">Project</label>
-                  <Select value={projectId} onValueChange={setProjectId}>
-                    <SelectTrigger className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11">
-                      {selectedProjectName || <SelectValue placeholder="Select a project" />}
-                    </SelectTrigger>
-                    <SelectContent className="bg-[#1A1A1D] border border-white/10 rounded-xl">
-                      {projects.map((p) => (
-                        <SelectItem key={p._id} value={p._id} className="text-white focus:bg-white/5">
-                          {p.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <label htmlFor="playground-projectId" className="text-sm text-[#9A9A9A] block mb-1.5">
+                    Project
+                  </label>
+                  <select
+                    {...fieldProps("projectId")}
+                    required
+                    value={projectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                    className="w-full bg-[#0F0F11] border border-white/10 text-white rounded-xl h-11 px-3 text-sm aria-invalid:border-destructive"
+                  >
+                    <option value="" disabled>Select a project</option>
+                    {projects.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+                  </select>
+                  {fieldError("projectId")}
                 </div>
 
                 {/* Content */}
                 <div>
-                  <label className="text-sm text-[#9A9A9A] block mb-1.5">
+                  <label htmlFor="playground-content" className="text-sm text-[#9A9A9A] block mb-1.5">
                     Content
-                    <span className="ml-2 text-[#9A9A9A]/60">{content.length}/280</span>
                   </label>
                   <Textarea
+                    {...fieldProps("content", true)}
+                    required
                     value={content}
                     onChange={(e) => setContent(e.target.value.slice(0, 280))}
                     placeholder="Type your notification message..."
                     maxLength={280}
                     className="bg-[#0F0F11] border-white/10 text-white rounded-xl min-h-[80px] resize-none"
                   />
+                  <p id="playground-content-help" className="mt-1 text-xs text-[#9A9A9A]">
+                    {content.length} of 280 characters
+                  </p>
+                  {fieldError("content")}
                 </div>
 
                 {/* Button text */}
                 <div>
-                  <label className="text-sm text-[#9A9A9A] block mb-1.5">Button text (optional)</label>
+                  <label htmlFor="playground-buttonText" className="text-sm text-[#9A9A9A] block mb-1.5">
+                    Button text (optional)
+                  </label>
                   <Input
+                    {...fieldProps("buttonText")}
                     value={buttonText}
                     onChange={(e) => setButtonText(e.target.value)}
                     placeholder="e.g. View Details"
                     className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11"
                   />
+                  {fieldError("buttonText")}
                 </div>
 
                 {/* Button URL */}
                 <div>
-                  <label className="text-sm text-[#9A9A9A] block mb-1.5">Button URL (optional)</label>
+                  <label htmlFor="playground-buttonUrl" className="text-sm text-[#9A9A9A] block mb-1.5">
+                    Button URL (optional)
+                  </label>
                   <Input
+                    {...fieldProps("buttonUrl", true)}
+                    type="url"
                     value={buttonUrl}
                     onChange={(e) => setButtonUrl(e.target.value)}
                     placeholder="https://example.com"
                     className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11"
                   />
+                  <p id="playground-buttonUrl-help" className="mt-1 text-xs text-[#9A9A9A]">
+                    If you add button text, enter a full HTTP or HTTPS link.
+                  </p>
+                  {fieldError("buttonUrl")}
                 </div>
 
                 {/* Test user ID */}
                 <div>
-                  <label htmlFor="playground-recipient" className="text-sm text-[#9A9A9A] block mb-1.5">
+                  <label htmlFor="playground-recipientId" className="text-sm text-[#9A9A9A] block mb-1.5">
                     Test user ID
                   </label>
                   <Input
-                    id="playground-recipient"
-                    aria-describedby="playground-recipient-help"
+                    {...fieldProps("recipientId", true)}
+                    required
                     maxLength={MAX_RECIPIENT_ID_LENGTH}
                     value={testUserId}
                     onChange={(e) => setTestUserId(e.target.value)}
                     placeholder="developer-user-id"
                     className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-11"
                   />
-                  <p id="playground-recipient-help" className="text-xs text-[#9A9A9A]/60 mt-1">
-                    {recipientId ? "The live preview uses this recipient ID." : "Enter a test user ID to send and preview notifications."}
+                  <p id="playground-recipientId-help" className="text-xs text-[#9A9A9A]/60 mt-1">
+                    The live preview uses this recipient ID.
                   </p>
+                  {fieldError("recipientId")}
                 </div>
               </div>
 
               <Button
-                onClick={handleSend}
-                disabled={isSending || !projectId || !recipientId || !content.trim()}
+                type="submit"
+                disabled={isSending}
                 className="mt-6 w-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full h-11 hover:shadow-[#FF4D00]/25 disabled:opacity-50"
               >
                 {isSending ? (
@@ -235,7 +277,8 @@ export default function PlaygroundPage() {
                   </span>
                 )}
               </Button>
-            </div>
+              {sendError && <p role="alert" className="mt-3 text-sm text-red-300">{sendError}</p>}
+            </form>
           </div>
 
           {/* ─── Live Preview ─────────────────────── */}

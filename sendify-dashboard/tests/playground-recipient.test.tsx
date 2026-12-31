@@ -94,10 +94,9 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
 
     const user = userEvent.setup()
     const page = render(<PlaygroundPage />)
-    await user.click(screen.getByRole("button", { name: "Select a project" }))
-    await user.click(screen.getByRole("button", { name: "Playground fixture project" }))
+    await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), projectId)
     const recipient = screen.getByRole("textbox", { name: "Test user ID" })
-    const content = screen.getByPlaceholderText("Type your notification message...")
+    const content = screen.getByRole("textbox", { name: "Content" })
     const sendButton = screen.getByRole("button", { name: "Send Test Notification" })
 
     expect(recipient).toHaveValue(defaultRecipient)
@@ -125,11 +124,11 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     expect(screen.getByRole("listitem")).toHaveTextContent("Default recipient live message")
 
     await user.clear(recipient)
-    expect(sendButton).toBeDisabled()
     expect(screen.getByText("Enter a test user ID to preview notifications.")).toBeVisible()
     await user.type(recipient, "   ")
-    expect(sendButton).toBeDisabled()
     await user.click(sendButton)
+    expect(recipient).toHaveFocus()
+    expect(recipient).toHaveAccessibleDescription(/Enter a test user ID/)
     expect(send).toHaveBeenCalledOnce()
     await waitFor(() => expect(relay.io.sockets.sockets.size).toBe(0))
 
