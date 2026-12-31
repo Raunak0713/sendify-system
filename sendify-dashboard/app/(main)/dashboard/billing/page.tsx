@@ -43,9 +43,12 @@ type CheckoutStatus =
   | { phase: "launching" | "open" | "verifying" | "credited" | "cancelled" | "failed"; message: string; orderId?: string }
   | { phase: "pending" | "unconfirmed"; message: string; orderId: string; payment: PaymentCallback }
 
+type CheckoutProvider = "loading" | "ready" | "unavailable"
+
 const MIN_AMOUNT = 100
 const MAX_AMOUNT = 100_000
 const CHECKOUT_REQUEST_TIMEOUT_MS = 15_000
+const CHECKOUT_SCRIPT_TIMEOUT_MS = 15_000
 const billingEnabled = isBillingEnabled()
 
 const inr = new Intl.NumberFormat("en-IN", {
@@ -76,18 +79,49 @@ export default function BillingPage() {
   const [selectedPack, setSelectedPack] = useState<(typeof NOTIFICATION_PACKS)[number] | null>(null)
   const [amountInput, setAmountInput] = useState("500")
   const [checkout, setCheckout] = useState<CheckoutStatus>({ phase: "idle" })
+  const [checkoutProvider, setCheckoutProvider] = useState<CheckoutProvider>("loading")
+  const [scriptAttempt, setScriptAttempt] = useState(0)
   const checkoutIntent = useRef<{ selection: string; id: string } | null>(null)
   const latestLaunch = useRef(0)
   const purchaseTrigger = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
-    if (!billingEnabled || window.Razorpay) return
+    if (!billingEnabled) return
+    if (typeof window.Razorpay === "function") {
+      setCheckoutProvider("ready")
+      return
+    }
+
     const script = document.createElement("script")
     script.src = "https://checkout.razorpay.com/v1/checkout.js"
     script.async = true
+
+    const timeout = window.setTimeout(() => finish("unavailable"), CHECKOUT_SCRIPT_TIMEOUT_MS)
+
+    function finish(state: CheckoutProvider) {
+      window.clearTimeout(timeout)
+      script.onload = null
+      script.onerror = null
+      if (state === "unavailable") script.remove()
+      setCheckoutProvider(state)
+    }
+
+    script.onload = () => finish(typeof window.Razorpay === "function" ? "ready" : "unavailable")
+    script.onerror = () => finish("unavailable")
     document.body.appendChild(script)
-    return () => script.remove()
-  }, [])
+
+    return () => {
+      window.clearTimeout(timeout)
+      script.onload = null
+      script.onerror = null
+      script.remove()
+    }
+  }, [scriptAttempt])
+
+  function retryCheckoutScript() {
+    setCheckoutProvider("loading")
+    setScriptAttempt((attempt) => attempt + 1)
+  }
 
   const numericAmount = Number(amountInput)
   const customAmount = /^[0-9]+$/.test(amountInput) && numericAmount >= MIN_AMOUNT && numericAmount <= MAX_AMOUNT
@@ -163,7 +197,13 @@ export default function BillingPage() {
     const quote = selectedPack
       ? { packId: selectedPack.id }
       : customQuote && { amountPaise: customQuote.amountPaise }
-    if (!canStartCheckout || !quote) return
+    if (!canStartCheckout || checkoutProvider !== "ready" || !quote) return
+
+    const Razorpay = window.Razorpay
+    if (typeof Razorpay !== "function") {
+      setCheckoutProvider("unavailable")
+      return
+    }
 
     const selection = JSON.stringify(quote)
     if (checkoutIntent.current?.selection !== selection) {
@@ -175,9 +215,6 @@ export default function BillingPage() {
     setPurchaseOpen(false)
     setCheckout({ phase: "launching", message: "Opening Razorpay…" })
     try {
-      const Razorpay = window.Razorpay
-      if (!Razorpay) throw new Error("Razorpay did not load. Refresh the page and try again.")
-
       const orderRes = await checkoutRequest("/api/v1/create-order", { quote, idempotencyKey: checkoutIntent.current.id })
       const order = await orderRes.json()
       if (!orderRes.ok || !order.success) throw new Error(order.error || "Failed to create order.")
@@ -440,9 +477,24 @@ export default function BillingPage() {
               </div>
             )}
 
+            <div role="status" className={checkoutProvider === "ready" ? "sr-only" : "text-sm text-[#9A9A9A]"}>
+              {checkoutProvider === "loading" && <p>Loading Razorpay checkout…</p>}
+              {checkoutProvider === "unavailable" && <p>Razorpay checkout could not load.</p>}
+              {checkoutProvider === "ready" && <p>Razorpay checkout is ready.</p>}
+            </div>
+            {checkoutProvider === "unavailable" && (
+              <button
+                type="button"
+                onClick={retryCheckoutScript}
+                className="w-full rounded-xl bg-white/[0.08] py-2.5 text-sm font-medium text-white hover:bg-white/[0.14]"
+              >
+                Retry loading Razorpay
+              </button>
+            )}
+
             <button
               onClick={handlePurchase}
-              disabled={!canStartCheckout || !purchasePrice}
+              disabled={!canStartCheckout || checkoutProvider !== "ready" || !purchasePrice}
               className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm hover:shadow-lg hover:shadow-[#FF4D00]/25 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
             >
               Pay Now

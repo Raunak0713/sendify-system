@@ -119,6 +119,93 @@ it("names the amount controls and quotes the same rupees from the slider and dir
   expect(within(review).getByText("11,518")).toBeVisible()
 })
 
+function checkoutScript() {
+  const script = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]')
+  expect(script).toBeInstanceOf(HTMLScriptElement)
+  return script as HTMLScriptElement
+}
+
+it("keeps the reviewed quote and waits for a delayed checkout script", async () => {
+  const user = userEvent.setup()
+  const Razorpay = window.Razorpay
+  vi.stubGlobal("Razorpay", undefined)
+  render(<BillingPage />)
+
+  await user.click(screen.getByRole("button", { name: /Buy ₹500 worth/ }))
+  const review = within(screen.getByRole("dialog", { name: "Confirm Purchase" }))
+  const pay = review.getByRole("button", { name: "Pay Now" })
+  expect(review.getByRole("status")).toHaveTextContent("Loading Razorpay checkout")
+  expect(pay).toBeDisabled()
+  await user.click(pay)
+  expect(orderRequest).not.toHaveBeenCalled()
+
+  vi.stubGlobal("Razorpay", Razorpay)
+  fireEvent.load(checkoutScript())
+  expect(pay).toBeEnabled()
+  await user.click(pay)
+  expect(orderRequest).toHaveBeenCalledOnce()
+  expect(providerOptions.amount).toBe(50000)
+  expect(providerOpen).toHaveBeenCalledOnce()
+})
+
+it("retries a blocked checkout script and reuses the order intent after an uncertain response", async () => {
+  const user = userEvent.setup()
+  const Razorpay = window.Razorpay
+  vi.stubGlobal("Razorpay", undefined)
+  orderRequest.mockRejectedValueOnce(new DOMException("Deadline exceeded", "TimeoutError"))
+  render(<BillingPage />)
+
+  const input = screen.getByRole("textbox", { name: "Custom amount in rupees" })
+  await user.clear(input)
+  await user.type(input, "750")
+  const buy = screen.getByRole("button", { name: /Buy ₹750 worth/ })
+  await user.click(buy)
+  const review = within(screen.getByRole("dialog", { name: "Confirm Purchase" }))
+  const pay = review.getByRole("button", { name: "Pay Now" })
+  const blocked = checkoutScript()
+  fireEvent.error(blocked)
+  expect(review.getByRole("status")).toHaveTextContent("Razorpay checkout could not load")
+  expect(pay).toBeDisabled()
+  await user.click(pay)
+  expect(orderRequest).not.toHaveBeenCalled()
+
+  await user.click(review.getByRole("button", { name: "Retry loading Razorpay" }))
+  const retry = checkoutScript()
+  expect(blocked.isConnected).toBe(false)
+  expect(retry).not.toBe(blocked)
+  expect(pay).toBeDisabled()
+  vi.stubGlobal("Razorpay", Razorpay)
+  fireEvent.load(retry)
+  expect(review.getByText("₹750")).toBeVisible()
+  await user.click(pay)
+
+  expect(screen.getByRole("status")).toHaveTextContent("Checkout could not be opened.")
+  expect(providerOpen).not.toHaveBeenCalled()
+  await user.click(buy)
+  await user.click(screen.getByRole("button", { name: "Pay Now" }))
+  expect(orderRequest).toHaveBeenCalledTimes(2)
+  expect(orderRequest.mock.calls[1]?.[0].body).toBe(orderRequest.mock.calls[0]?.[0].body)
+  expect(providerOptions.amount).toBe(75000)
+  expect(providerOpen).toHaveBeenCalledOnce()
+})
+
+it("offers a retry when checkout script loading stalls", async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal("Razorpay", undefined)
+  try {
+    render(<BillingPage />)
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₹500 worth/ }))
+    act(() => vi.advanceTimersByTime(15_000))
+    const review = within(screen.getByRole("dialog", { name: "Confirm Purchase" }))
+    expect(review.getByRole("status")).toHaveTextContent("Razorpay checkout could not load")
+    expect(review.getByRole("button", { name: "Pay Now" })).toBeDisabled()
+    expect(review.getByRole("button", { name: "Retry loading Razorpay" })).toBeEnabled()
+    expect(orderRequest).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it("uses only the currently valid custom amount and hides the stale quote", async () => {
   const user = userEvent.setup()
   render(<BillingPage />)
