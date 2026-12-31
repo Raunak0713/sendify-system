@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useQuery, useMutation } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
+import type { FunctionReturnType } from "convex/server"
 import { Button } from "../../../../components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "../../../../components/ui/dialog"
 import { Input } from "../../../../components/ui/input"
@@ -17,6 +18,7 @@ import { createProjectSchema } from "../../../../lib/validations"
 export default function ProjectsPage() {
   const router = useRouter()
   const projects = useQuery(api.project.getAllProjects, {})
+  const deletions = useQuery(api.projectDeletion.getRecent, {}) ?? []
   const createProject = useMutation(api.project.createProject)
 
   const [open, setOpen] = useState(false)
@@ -80,6 +82,15 @@ export default function ProjectsPage() {
             New Project
           </Button>
         </div>
+
+        {deletions.length > 0 && (
+          <section aria-labelledby="project-deletions-heading" className="mb-6 rounded-xl border border-white/10 p-4">
+            <h2 id="project-deletions-heading" className="mb-2 text-sm font-semibold">Project deletions</h2>
+            <ul className="space-y-2">
+              {deletions.map((deletion) => <ProjectDeletionStatus key={deletion._id} deletion={deletion} />)}
+            </ul>
+          </section>
+        )}
 
         {/* Content */}
         {projects === undefined ? (
@@ -206,5 +217,47 @@ export default function ProjectsPage() {
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+
+function ProjectDeletionStatus({
+  deletion,
+}: {
+  deletion: FunctionReturnType<typeof api.projectDeletion.getRecent>[number]
+}) {
+  const retry = useMutation(api.projectDeletion.retry)
+  const [pending, setPending] = useState(false)
+  const [retryError, setRetryError] = useState(false)
+
+  const requestRetry = async () => {
+    setPending(true)
+    setRetryError(false)
+    try {
+      await retry({ deletionId: deletion._id })
+    } catch {
+      setRetryError(true)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <li className="space-y-1 text-sm">
+      <p role="status">
+        {deletion.completedAt !== undefined
+          ? "Project deletion completed."
+          : deletion.lastError
+            ? `Deletion of ${deletion.projectName} will retry automatically.`
+            : `Deleting ${deletion.projectName}…`}
+        {" "}{deletion.recordsRemoved} records removed.
+      </p>
+      {deletion.lastError && (
+        <Button variant="outline" size="sm" disabled={pending} onClick={() => void requestRetry()}>
+          {pending ? "Requesting retry…" : "Retry now"}
+        </Button>
+      )}
+      {deletion.lastError && retryError && <p role="alert">Could not request a retry. Try again.</p>}
+    </li>
   )
 }

@@ -128,16 +128,9 @@ export const deleteMember = mutation({
     id: v.id("members"),
   },
   handler: async (ctx, args) => {
-    const identity = (await ctx.auth.getUserIdentity())?.subject
-    if (!identity) throw new Error("Not authenticated")
-
-    // Verify that the caller owns the project this member belongs to
     const member = await ctx.db.get(args.id)
     if (!member) throw new Error("Member not found")
-    const project = await ctx.db.get(member.projectId)
-    if (!project) throw new Error("Project not found")
-    const owner = await ctx.db.get(project.ownerId)
-    if (!owner || owner.clerkId !== identity) throw new Error("Access denied")
+    if (!(await getOwnedProject(ctx, member.projectId))) throw new Error("Access denied")
 
     await ctx.db.delete(args.id)
   },

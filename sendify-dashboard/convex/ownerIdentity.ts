@@ -16,5 +16,5 @@ export async function getOwnedProject(ctx: QueryCtx, projectId: Id<"projects">) 
   if (!owner) return null
 
   const project = await ctx.db.get(projectId)
-  return project?.ownerId === owner._id ? project : null
+  return project?.ownerId === owner._id && project.deletingAt === undefined ? project : null
 }

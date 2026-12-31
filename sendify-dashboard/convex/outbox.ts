@@ -65,6 +65,9 @@ export const isClaimedPublication = internalQuery({
         !entry.userIds || entry.userIds.length !== publication.userIds.length ||
         !entry.userIds.every((userId, index) => userId === publication.userIds[index])) return false
 
+    const project = await ctx.db.get(entry.projectId)
+    if (!project || project.deletingAt !== undefined) return false
+
     const notification = await ctx.db.get(entry.notificationId)
     return notification !== null && notification.projectId === publication.projectId &&
       notification.content === publication.content && notification.buttonText === publication.buttonText &&
@@ -79,6 +82,12 @@ export const claim = internalMutation({
     const now = Date.now()
     if (entry?.nextAttemptAt === undefined || entry.nextAttemptAt > now ||
         (entry.claimExpiresAt !== undefined && entry.claimExpiresAt > now)) return null
+
+    const project = await ctx.db.get(entry.projectId)
+    if (!project || project.deletingAt !== undefined) {
+      await ctx.db.patch(outboxId, { ...releaseDelivery, failure: { at: now, reason: "notification_unavailable" } })
+      return null
+    }
 
     if (entry.attempts >= maxAttempts) {
       await ctx.db.patch(outboxId, { ...releaseDelivery, failure: { at: now, reason: "lease_expired" } })
@@ -120,6 +129,12 @@ export const complete = internalMutation({
     const entry = await ctx.db.get(outboxId)
     const now = Date.now()
     if (entry?.claimExpiresAt === undefined || entry.claimExpiresAt <= now || entry.attempts !== attempt) return null
+    const project = await ctx.db.get(entry.projectId)
+    if (!project || project.deletingAt !== undefined) {
+      await ctx.db.patch(outboxId, { ...releaseDelivery, failure: { at: now, reason: "notification_unavailable" } })
+      return null
+    }
+
 
     if (published) {
       await ctx.db.patch(outboxId, { ...releaseDelivery, publishedAt: now })

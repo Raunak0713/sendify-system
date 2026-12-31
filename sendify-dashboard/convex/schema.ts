@@ -68,8 +68,23 @@ export default defineSchema({
     APIKEY: v.optional(v.string()),
     sendKeyHash: v.optional(v.string()),
     sendKeyVersion: v.optional(v.number()),
+    deletingAt: v.optional(v.number()),
     notificationSendBudget,
   }).index("by_owner", ["ownerId"]),
+
+  projectDeletions: defineTable({
+    projectId: v.id("projects"),
+    ownerId: v.id("owners"),
+    projectName: v.optional(v.string()),
+    recordsRemoved: v.number(),
+    revision: v.number(),
+    nextBatchAt: v.optional(v.number()),
+    completedAt: v.optional(v.number()),
+    lastError: v.optional(v.literal("batch_failed")),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_owner_and_completed", ["ownerId", "completedAt"])
+    .index("by_next_batch", ["nextBatchAt"]),
 
   notifications: defineTable({
     projectId: v.id("projects"),
@@ -110,7 +125,9 @@ export default defineSchema({
     developerUserId: v.string(),
     tokenDigest: v.string(),
     expiresAt: v.number(),
-  }).index("by_digest", ["tokenDigest"]),
+  })
+    .index("by_digest", ["tokenDigest"])
+    .index("by_project", ["projectId"]),
 
   notificationMembers: defineTable({
     notificationId: v.id("notifications"),
@@ -120,7 +137,8 @@ export default defineSchema({
   })
     .index("by_notification", ["notificationId"])
     .index("by_notification_and_member", ["notificationId", "memberId"])
-    .index("by_member", ["memberId"]),
+    .index("by_member", ["memberId"])
+    .index("by_project", ["projectId"]),
 
   notificationDismissalAudits: defineTable({
     projectId: v.id("projects"),

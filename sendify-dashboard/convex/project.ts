@@ -2,6 +2,7 @@ import { paginationOptsValidator } from "convex/server"
 import { ConvexError, v } from "convex/values"
 import { action, internalMutation, mutation, query } from "./_generated/server"
 import { getAuthenticatedOwner, getOwnedProject } from "./ownerIdentity"
+import { startProjectDeletion } from "./projectDeletion"
 import { internal } from "./_generated/api"
 import type { Doc } from "./_generated/dataModel"
 import { hashProjectSendKey, newProjectSendKey } from "./projectSendKey"
@@ -28,7 +29,7 @@ export const getAllProjects = query({
     const projects = await ctx.db.query("projects")
       .withIndex("by_owner", (q) => q.eq("ownerId", owner._id))
       .collect()
-    return projects.map(publicProject)
+    return projects.filter((project) => project.deletingAt === undefined).map(publicProject)
   },
 })
 
@@ -157,7 +158,7 @@ export const storeSendKey = internalMutation({
   handler: async (ctx, { projectId, expectedVersion, hash, subject }) => {
     const project = await ctx.db.get(projectId)
     const owner = project ? await ctx.db.get(project.ownerId) : null
-    if (!project || owner?.clerkId !== subject) throw new ConvexError("UNAUTHORIZED")
+    if (!project || project.deletingAt !== undefined || owner?.clerkId !== subject) throw new ConvexError("UNAUTHORIZED")
     if ((project.sendKeyVersion ?? 0) !== expectedVersion) throw new ConvexError("CREDENTIAL_CHANGED")
 
     await ctx.db.patch(projectId, {
@@ -180,45 +181,7 @@ export const changeProjectName = mutation({
 })
 
 export const deleteProject = mutation({
-  args: {
-    id: v.id("projects"),
-  },
+  args: { id: v.id("projects") },
   returns: v.null(),
-  handler: async (ctx, args) => {
-    if (!(await getOwnedProject(ctx, args.id))) throw new Error("Project not found")
-
-    // Get all members
-    const members = await ctx.db
-      .query("members")
-      .withIndex("by_projectId", (q: any) => q.eq("projectId", args.id))
-      .collect()
-
-    // Delete notification memberships
-    for (const member of members) {
-      const notificationMembers = await ctx.db
-        .query("notificationMembers")
-        .withIndex("by_member", (q: any) => q.eq("memberId", member._id))
-        .collect()
-      await Promise.all(notificationMembers.map((nm: any) => ctx.db.delete(nm._id)))
-    }
-
-    // Delete all members
-    await Promise.all(members.map((m: any) => ctx.db.delete(m._id)))
-
-    // Delete all notifications
-    const notifications = await ctx.db
-      .query("notifications")
-      .filter((q: any) => q.eq(q.field("projectId"), args.id))
-      .collect()
-    await Promise.all(notifications.map((n: any) => ctx.db.delete(n._id)))
-
-    const outbox = await ctx.db.query("notificationOutbox")
-      .withIndex("by_project_and_intent", (q) => q.eq("projectId", args.id))
-      .collect()
-    await Promise.all(outbox.map((entry) => ctx.db.delete(entry._id)))
-
-    // Delete the project
-    await ctx.db.delete(args.id)
-    return null
-  },
+  handler: (ctx, { id }) => startProjectDeletion(ctx, id),
 })

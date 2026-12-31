@@ -21,6 +21,7 @@ import type * as notification from "../notification.js";
 import type * as outbox from "../outbox.js";
 import type * as owner from "../owner.js";
 import type * as project from "../project.js";
+import type * as projectDeletion from "../projectDeletion.js";
 import type * as recipientSession from "../recipientSession.js";
 
 /**
@@ -40,6 +41,7 @@ declare const fullApi: ApiFromModules<{
   outbox: typeof outbox;
   owner: typeof owner;
   project: typeof project;
+  projectDeletion: typeof projectDeletion;
   recipientSession: typeof recipientSession;
 }>;
 export declare const api: FilterApi<

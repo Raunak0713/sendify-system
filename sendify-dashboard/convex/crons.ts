@@ -7,4 +7,6 @@ crons.interval("delete inactive users", { hours: 720 }, internal.member.deleteIn
 
 crons.interval("recover notification dispatch", { minutes: 1 }, internal.outbox.recoverPending)
 
+crons.interval("recover project deletion", { minutes: 1 }, internal.projectDeletion.recoverPending)
+
 export default crons

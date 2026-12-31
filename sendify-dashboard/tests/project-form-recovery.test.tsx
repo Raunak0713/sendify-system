@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react"
-import { getFunctionName } from "convex/server"
+import { getFunctionName, type FunctionReturnType } from "convex/server"
 import { afterEach, expect, it, vi } from "vitest"
 import ProjectPage from "../app/(main)/dashboard/projects/[projectId]/page"
 import ProjectsPage from "../app/(main)/dashboard/projects/page"
@@ -111,4 +111,35 @@ it("returns focus to the opener when a user cancels the empty-state form", async
   await user.keyboard("{Escape}")
   await waitFor(() => expect(opener).toHaveFocus())
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+})
+
+it("shows saved deletion progress and lets the owner retry a recoverable failure", async () => {
+  const deletionId = "fixture-deletion-id" as Id<"projectDeletions">
+  let status: FunctionReturnType<typeof api.projectDeletion.getRecent> = [{
+    _id: deletionId, projectName: "Large project", recordsRemoved: 50, completedAt: undefined, lastError: undefined,
+  }]
+  const retry = vi.fn().mockResolvedValue(null)
+  vi.mocked(useMutation).mockImplementation((reference) => Object.assign(
+    getFunctionName(reference) === getFunctionName(api.projectDeletion.retry) ? retry : vi.fn(),
+    { withOptimisticUpdate: vi.fn() },
+  ))
+  vi.mocked(useQuery).mockImplementation((reference, _args = {}) =>
+    getFunctionName(reference) === getFunctionName(api.projectDeletion.getRecent) ? status : [],
+  )
+  const { rerender } = render(<ProjectsPage />)
+  const deletions = within(screen.getByRole("region", { name: "Project deletions" }))
+  expect(deletions.getByRole("status")).toHaveTextContent("Deleting Large project… 50 records removed.")
+
+  status = [{ ...status[0]!, lastError: "batch_failed" }]
+  rerender(<ProjectsPage />)
+  expect(deletions.getByRole("status")).toHaveTextContent("Deletion of Large project will retry automatically.")
+  await userEvent.click(deletions.getByRole("button", { name: "Retry now" }))
+  expect(retry).toHaveBeenCalledWith({ deletionId })
+
+  status = [{
+    _id: deletionId, recordsRemoved: 61, completedAt: 100, projectName: undefined, lastError: undefined,
+  }]
+  rerender(<ProjectsPage />)
+  expect(deletions.getByRole("status")).toHaveTextContent("Project deletion completed. 61 records removed.")
+  expect(deletions.queryByRole("button", { name: "Retry now" })).not.toBeInTheDocument()
 })

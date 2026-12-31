@@ -473,7 +473,7 @@ function ProjectDetails() {
         onConfirm={() => deleteProject({ id: projectId })}
         onClose={() => setOpenDeleteDialog(false)}
         onSuccess={() => {
-          toast.success("Project deleted", toastStyles.success)
+          toast.success("Project deletion requested", toastStyles.success)
           router.replace("/dashboard/projects#project-list-heading")
         }}
         restoreFocus={(confirmed) => {

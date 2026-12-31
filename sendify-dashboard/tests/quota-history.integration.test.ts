@@ -128,25 +128,131 @@ it("expires links older than the cutoff while retaining history at the boundary 
     .resolves.toEqual([expect.objectContaining({ _id: active.notificationId, recipientCount: 1 })])
 })
 
-it("removes remaining project records from a partially cleaned fixture without changing a neighboring project", async () => {
-  const { backend, owner, projectId, neighbor, seedHistory } = await setup()
+it("blocks access during bounded deletion, recovers an interrupted job, and leaves adjacent records intact", async () => {
+  const { backend, owner, ownerId, projectId, neighbor, seedHistory } = await setup()
   const alreadyCleaned = await seedHistory(projectId, "Previously cleaned membership")
-  const remaining = await seedHistory(projectId, "Membership still present", true)
+  const remaining = await seedHistory(projectId, "Legacy membership still present", true)
   const adjacent = await seedHistory(neighbor, "History to retain")
-  const outboxIds = await backend.run(async ({ db }) => {
-    await db.delete(alreadyCleaned.linkId)
-    await db.delete(alreadyCleaned.memberId)
-    return Promise.all([remaining, adjacent].map(({ notificationId }, index) =>
-      db.insert("notificationOutbox", {
-        projectId: index === 0 ? projectId : neighbor, notificationId, attempts: 0, userIds: [recipient],
-      }),
-    ))
+  const token = Buffer.alloc(32, 26).toString("base64url")
+  const tokenDigest = createHash("sha256").update(token).digest("hex")
+  const key = "deleting-project-fixture-key"
+  await owner.mutation(api.recipientSession.createRecipientSession, {
+    projectId, developerUserId: recipient, tokenDigest,
   })
 
-  await expect(owner.mutation(api.project.deleteProject, { id: projectId })).resolves.toBeNull()
-  // Simulate a retry after a successful response was lost.
-  await expect(owner.mutation(api.project.deleteProject, { id: projectId })).rejects.toThrow("Project not found")
+  const { outboxId, pendingOutbox, neighborOutbox, adjacentSession, adjacentAudit } = await backend.run(async ({ db }) => {
+    await db.patch(projectId, { APIKEY: key })
+    await db.delete(alreadyCleaned.linkId)
+    await db.delete(alreadyCleaned.memberId)
+    await db.insert("notificationMembers", {
+      projectId, notificationId: remaining.notificationId, memberId: alreadyCleaned.memberId,
+    })
+    await db.insert("notificationMembers", {
+      notificationId: alreadyCleaned.notificationId, memberId: remaining.memberId,
+    })
+    await db.insert("notificationDismissalAudits", {
+      projectId, memberId: remaining.memberId, actorOwnerId: ownerId, removedCount: 1,
+    })
+    const adjacentAudit = await db.insert("notificationDismissalAudits", {
+      projectId: neighbor, memberId: adjacent.memberId, actorOwnerId: ownerId, removedCount: 1,
+    })
+    const adjacentSession = await db.insert("recipientSessions", {
+      projectId: neighbor, developerUserId: recipient, tokenDigest: "neighbor", expiresAt: now + 10_000_000,
+    })
+    for (let i = 0; i < 50; i++) {
+      await db.insert("notificationOutbox", {
+        projectId, notificationId: remaining.notificationId, attempts: 0, userIds: [recipient],
+      })
+    }
+    const entry = {
+      projectId, notificationId: remaining.notificationId, attempts: 0, userIds: [recipient], nextAttemptAt: now,
+    }
+    const outboxId = await db.insert("notificationOutbox", entry)
+    const pendingOutbox = await db.insert("notificationOutbox", entry)
+    const neighborOutbox = await db.insert("notificationOutbox", {
+      projectId: neighbor, notificationId: adjacent.notificationId, attempts: 0, userIds: [recipient],
+    })
+    return { outboxId, pendingOutbox, neighborOutbox, adjacentSession, adjacentAudit }
+  })
+  const claimed = await backend.mutation(internal.outbox.claim, { outboxId })
+  if (!claimed) throw new Error("Expected an initial outbox claim")
+  const publication = { outboxId, attempt: claimed.attempt, ...claimed.payload }
+  const canPublish = () => backend.query(internal.outbox.isClaimedPublication, { publication, now })
+  await expect(canPublish()).resolves.toBe(true)
 
+  await expect(owner.mutation(api.project.deleteProject, { id: projectId })).resolves.toBeNull()
+  await expect(owner.mutation(api.project.deleteProject, { id: projectId })).resolves.toBeNull()
+  const [paused] = await owner.query(api.projectDeletion.getRecent, {})
+  expect(paused).toMatchObject({ recordsRemoved: 50, projectName: "Primary project" })
+  expect(paused).not.toHaveProperty("completedAt")
+  await backend.run(async ({ db, scheduler }) => {
+    const jobs = await db.system.query("_scheduled_functions").collect()
+    const continuation = jobs.find((job) => job.name === "projectDeletion:runBatch")
+    if (!continuation) throw new Error("Expected a scheduled deletion continuation")
+    await scheduler.cancel(continuation._id)
+    expect(await db.get(projectId)).toMatchObject({ deletingAt: now })
+    expect(await db.get(outboxId)).toMatchObject({ projectId })
+  })
+
+  const send = { projectId, userIds: [recipient], content: "Send during deletion" }
+  await expect(owner.action(api.notification.sendNotifications, send)).resolves.toEqual({ error: "UNAUTHORIZED" })
+  await expect(backend.action(api.notification.sendNotifications, { ...send, apiKey: key }))
+    .resolves.toEqual({ error: "UNAUTHORIZED" })
+  await expect(owner.query(api.project.getProjectById, { projectId })).resolves.toBeNull()
+  await expect(owner.query(api.project.getAllProjects, {})).resolves.toMatchObject([{ _id: neighbor }])
+  await expect(owner.query(api.notification.getNotificationsByProject, { projectId })).resolves.toEqual([])
+  await expect(backend.action(api.member.getNotifications, { recipientSessionToken: token })).resolves.toBeNull()
+  await expect(backend.action(api.notification.resolveRelayRecipientSession, { recipientSessionToken: token }))
+    .resolves.toBeNull()
+  await expect(owner.mutation(api.recipientSession.createRecipientSession, {
+    projectId, developerUserId: recipient, tokenDigest,
+  })).resolves.toBeNull()
+  await expect(owner.action(api.project.issueSendKey, { projectId, expectedVersion: 0 })).rejects.toThrow("UNAUTHORIZED")
+  await expect(owner.mutation(api.member.deleteMember, { id: remaining.memberId })).rejects.toThrow("Access denied")
+  await expect(backend.mutation(internal.outbox.claim, { outboxId: pendingOutbox })).resolves.toBeNull()
+  await expect(canPublish()).resolves.toBe(false)
+  await expect(backend.run(({ db }) => db.get(ownerId))).resolves.toMatchObject({ notificationSent: 0 })
+
+  const { Convex } = globalThis as typeof globalThis & {
+    Convex: { asyncSyscall: (operation: string, args: string) => Promise<string> }
+  }
+  const syscall = Convex.asyncSyscall
+  let rejectDelete = true
+  const fault = vi.spyOn(Convex, "asyncSyscall").mockImplementation((operation, args) => {
+    if (operation === "1.0/remove" && rejectDelete) {
+      rejectDelete = false
+      return Promise.reject(new Error("Synthetic storage outage"))
+    }
+    return syscall(operation, args)
+  })
+
+  vi.setSystemTime(now + 60_000)
+  try {
+    await backend.mutation(internal.projectDeletion.recoverPending, {})
+    await vi.advanceTimersByTimeAsync(1)
+    await backend.finishInProgressScheduledFunctions()
+    expect(rejectDelete).toBe(false)
+  } finally {
+    fault.mockRestore()
+  }
+  expect(await owner.query(api.projectDeletion.getRecent, {})).toMatchObject([
+    { _id: paused!._id, recordsRemoved: 50, lastError: "batch_failed" },
+  ])
+  await expect(backend.query(api.projectDeletion.getRecent, {})).resolves.toEqual([])
+  await expect(backend.mutation(api.projectDeletion.retry, { deletionId: paused!._id })).rejects.toThrow("Deletion not found")
+
+  await Promise.all([
+    owner.mutation(api.projectDeletion.retry, { deletionId: paused!._id }),
+    owner.mutation(api.projectDeletion.retry, { deletionId: paused!._id }),
+  ])
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  const [completed] = await owner.query(api.projectDeletion.getRecent, {})
+  expect(completed).toMatchObject({ _id: paused!._id, recordsRemoved: 61, completedAt: expect.any(Number) })
+  expect(completed).not.toHaveProperty("lastError")
+  expect(completed).not.toHaveProperty("projectName")
+
+  await expect(owner.mutation(api.project.deleteProject, { id: projectId })).resolves.toBeNull()
   await backend.run(async ({ db }) => {
     expect(await db.get(projectId)).toBeNull()
     expect(await db.query("notifications").collect())
@@ -156,6 +262,10 @@ it("removes remaining project records from a partially cleaned fixture without c
     expect(await db.query("notificationMembers").collect())
       .toEqual([expect.objectContaining({ _id: adjacent.linkId, projectId: neighbor })])
     expect(await db.query("notificationOutbox").collect())
-      .toEqual([expect.objectContaining({ _id: outboxIds[1], projectId: neighbor })])
+      .toEqual([expect.objectContaining({ _id: neighborOutbox, projectId: neighbor })])
+    expect(await db.query("recipientSessions").collect())
+      .toEqual([expect.objectContaining({ _id: adjacentSession, projectId: neighbor })])
+    expect(await db.query("notificationDismissalAudits").collect())
+      .toEqual([expect.objectContaining({ _id: adjacentAudit, projectId: neighbor })])
   })
 })

@@ -18,7 +18,9 @@ export async function getRecipientSession(ctx: QueryCtx, token: string, now = Da
     .withIndex("by_digest", (q) => q.eq("tokenDigest", tokenDigest))
     .unique()
 
-  if (!session || session.expiresAt <= now || !(await ctx.db.get(session.projectId))) return null
+  if (!session || session.expiresAt <= now) return null
+  const project = await ctx.db.get(session.projectId)
+  if (!project || project.deletingAt !== undefined) return null
   return session
 }
 

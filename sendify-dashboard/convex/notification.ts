@@ -211,7 +211,7 @@ export const createNotifications = internalMutation({
     const userIds = [...new Set(requestedUserIds)]
     const projectId = ctx.db.normalizeId("projects", parsed.data.projectId)
     const project = projectId ? await ctx.db.get(projectId) : null
-    if (!project) return { error: "UNAUTHORIZED" }
+    if (!project || project.deletingAt !== undefined) return { error: "UNAUTHORIZED" }
 
     const owner = await ctx.db.get(project.ownerId)
     if (!owner) return { error: "UNAUTHORIZED" }
