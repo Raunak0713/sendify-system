@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef, useState, type Ref } from "react"
 import { useQuery } from "convex/react"
 import { api } from "../convex/_generated/api"
 import type { Id } from "../convex/_generated/dataModel"
@@ -10,7 +10,10 @@ import { Button } from "./ui/button"
 
 const TEST_CONTENT = "Your Sendify test notification arrived."
 
-export function ProjectSetup({ projectId }: { projectId: Id<"projects"> }) {
+export function ProjectSetup({ projectId, headingRef }: {
+  projectId: Id<"projects">;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   const developerUserId = getProjectSetupRecipient(projectId)
   const preview = useQuery(api.notification.getPlaygroundNotifications, { projectId, developerUserId })
   const [isSending, setIsSending] = useState(false)
@@ -47,7 +50,9 @@ export function ProjectSetup({ projectId }: { projectId: Id<"projects"> }) {
   return (
     <div className="grid gap-6 rounded-2xl border border-white/5 bg-[#1A1A1D]/80 p-6 lg:grid-cols-2">
       <section aria-labelledby="project-test-heading">
-        <h2 id="project-test-heading" className="text-lg font-semibold text-white">Send a test notification</h2>
+        <h2 ref={headingRef} id="project-test-heading" tabIndex={-1} className="text-lg font-semibold text-white">
+          Send a test notification
+        </h2>
         <p className="mt-2 text-sm text-[#9A9A9A]">
           Use your project credentials above for your server integration. You can test from the dashboard with your current session.
         </p>

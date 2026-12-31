@@ -342,3 +342,62 @@ it.each([
   rerender(<ProjectPage />)
   expect(screen.getAllByText(content)).toHaveLength(1)
 }, 15_000)
+
+it("recovers a project history query without losing its filter and opens the same project's test setup", async () => {
+  const projectId = "history-project"
+  const user = userEvent.setup()
+  const project = { project: { _id: projectId, name: "History fixture" }, sendKey: { configured: false, version: 0 } }
+  let tab = "history"
+  let historyStatus: "LoadingFirstPage" | "Exhausted" = "LoadingFirstPage"
+  let failReference = true
+  vi.mocked(useParams).mockReturnValue({ projectId })
+  vi.mocked(useSearchParams).mockImplementation(() => new ReadonlyURLSearchParams({ tab }))
+  vi.mocked(usePaginatedQuery).mockImplementation(() => {
+    const page = { results: [], loadMore: vi.fn() }
+    return historyStatus === "LoadingFirstPage"
+      ? { ...page, status: "LoadingFirstPage", isLoading: true }
+      : { ...page, status: "Exhausted", isLoading: false }
+  })
+  vi.mocked(useQuery).mockImplementation((reference, args = {}) => {
+    if (args === "skip") return undefined
+    switch (getFunctionName(reference)) {
+      case "project:getProjectById":
+        return project
+      case "notification:getPlaygroundNotifications":
+        expect(args).toMatchObject({ projectId, developerUserId: "sendify-setup-test-history-project" })
+        return []
+      case "notification:getNotificationByProjectReference":
+        expect(args).toMatchObject({ projectId, reference: "known-reference" })
+        if (failReference) throw new Error("Synthetic upstream history trace")
+        return {
+          _id: "known-reference", projectId, _creationTime: Date.now(),
+          content: "Matching notification", acceptedRecipientCount: 1,
+        }
+      default:
+        throw new Error("Unexpected project history fixture query")
+    }
+  })
+
+  const view = render(<ProjectPage />, { onCaughtError: () => {} })
+  expect(screen.getByRole("status", { name: "Loading notification history" })).toBeVisible()
+  await user.type(screen.getByRole("searchbox", { name: "Notification reference" }), "known-reference")
+  await user.click(screen.getByRole("button", { name: "Apply filters" }))
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not load notification history for this project")
+  expect(screen.queryByText("Synthetic upstream history trace")).not.toBeInTheDocument()
+  expect(screen.getByRole("heading", { name: "History fixture" })).toBeVisible()
+  failReference = false
+  await user.click(screen.getByRole("button", { name: "Retry history" }))
+  expect(screen.getByRole("searchbox", { name: "Notification reference" })).toHaveValue("known-reference")
+  expect(screen.getByRole("region", { name: "History results" })).toHaveFocus()
+  expect(screen.getByText("Matching notification")).toBeVisible()
+
+  historyStatus = "Exhausted"
+  await user.click(screen.getByRole("button", { name: "Clear filters" }))
+  expect(screen.getByText("No notifications yet")).toBeVisible()
+  await user.click(screen.getByRole("button", { name: "Go to test send" }))
+  expect(replace).toHaveBeenCalledWith("/dashboard/projects/history-project?tab=setup", { scroll: false })
+  tab = "setup"
+  view.rerender(<ProjectPage />)
+  expect(screen.getByRole("tab", { name: "Setup" })).toHaveAttribute("aria-selected", "true")
+  expect(screen.getByRole("heading", { name: "Send a test notification" })).toHaveFocus()
+})

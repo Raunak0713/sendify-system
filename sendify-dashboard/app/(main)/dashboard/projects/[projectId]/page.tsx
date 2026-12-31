@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useState, useEffect, useRef } from "react"
+import { Suspense, useState, useEffect, useRef, useCallback } from "react"
 import { useQuery, useMutation, usePaginatedQuery } from "convex/react"
 import { api } from "../../../../../convex/_generated/api"
 import { Button } from "../../../../../components/ui/button"
@@ -54,6 +54,12 @@ function ProjectDetails() {
 
   const projectHeading = useRef<HTMLHeadingElement>(null)
   const focusSetupOnArrival = useRef(activeTab === "setup")
+  const focusTestOnArrival = useRef(false)
+  const focusTestHeading = useCallback((heading: HTMLHeadingElement | null) => {
+    if (!heading || !focusTestOnArrival.current) return
+    focusTestOnArrival.current = false
+    heading.focus()
+  }, [])
   const projectName = projectData?.project?.name ?? ""
   const [newName, setNewName] = useState(projectName)
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false)
@@ -102,6 +108,12 @@ function ProjectDetails() {
     } finally {
       setIsUpdating(false)
     }
+  }
+
+  const selectTab = (nextTab: string) => {
+    const nextParams = new URLSearchParams(searchParams.toString())
+    nextParams.set("tab", nextTab)
+    router.replace(`/dashboard/projects/${projectId}?${nextParams}`, { scroll: false })
   }
 
   const openComposer = (target: ComposerTarget, opener: HTMLButtonElement) => {
@@ -224,11 +236,7 @@ function ProjectDetails() {
         {/* Tabs */}
         <Tabs
           value={activeTab}
-          onValueChange={(nextTab) => {
-            const nextParams = new URLSearchParams(searchParams.toString())
-            nextParams.set("tab", nextTab)
-            router.replace(`/dashboard/projects/${projectId}?${nextParams}`, { scroll: false })
-          }}
+          onValueChange={selectTab}
           className="animate-fade-in-up delay-200"
         >
           <TabsList className="h-auto max-w-full flex-wrap justify-start bg-white/5 p-1 rounded-xl border border-white/5">
@@ -264,7 +272,7 @@ function ProjectDetails() {
           </TabsList>
 
           <TabsContent value="setup">
-            <ProjectSetup key={projectId} projectId={projectId} />
+            <ProjectSetup key={projectId} projectId={projectId} headingRef={focusTestHeading} />
           </TabsContent>
 
           {/* Members tab */}
@@ -430,7 +438,14 @@ function ProjectDetails() {
 
           {/* History tab */}
           <TabsContent value="history">
-            <NotificationHistory projectId={projectId} />
+            <NotificationHistory
+              key={projectId}
+              projectId={projectId}
+              onSendTest={() => {
+                focusTestOnArrival.current = true
+                selectTab("setup")
+              }}
+            />
           </TabsContent>
         </Tabs>
       </div>

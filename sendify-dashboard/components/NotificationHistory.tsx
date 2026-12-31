@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useRef, useState, type FormEvent } from "react"
 import { usePaginatedQuery, useQuery } from "convex/react"
 import { api } from "../convex/_generated/api"
 import type { Id } from "../convex/_generated/dataModel"
@@ -10,6 +10,7 @@ import { Button } from "./ui/button"
 import { Input } from "./ui/input"
 import { HISTORY_PAGE_SIZE } from "../lib/history-pagination"
 import { useCopyToClipboard } from "../hooks/use-copy-to-clipboard"
+import { ErrorBoundary } from "./ErrorBoundary"
 
 type HistoryFilter = { from?: number; before?: number; reference?: string }
 type HistoryRow = (typeof api.notification.getNotificationPageByProject)["_returnType"]["page"][number]
@@ -22,9 +23,14 @@ function localDate(value: string, days = 0) {
   return date.getTime()
 }
 
-export function NotificationHistory({ projectId }: { projectId: Id<"projects"> }) {
+export function NotificationHistory({ projectId, onSendTest }: {
+  projectId: Id<"projects">;
+  onSendTest: () => void;
+}) {
   const [draft, setDraft] = useState(emptyDraft)
   const [filter, setFilter] = useState<HistoryFilter>({})
+  const [retry, setRetry] = useState(0)
+  const resultsRegion = useRef<HTMLDivElement>(null)
   const invalidRange = !!(draft.from && draft.through && draft.from > draft.through)
 
   function applyFilter(event: FormEvent<HTMLFormElement>) {
@@ -79,12 +85,35 @@ export function NotificationHistory({ projectId }: { projectId: Id<"projects"> }
           </p>
         )}
       </form>
-      <HistoryResults key={JSON.stringify(filter)} projectId={projectId} filter={filter} />
+      <div ref={resultsRegion} role="region" aria-label="History results" tabIndex={-1}>
+        <ErrorBoundary
+          key={JSON.stringify([filter, retry])}
+          fallback={(
+            <div className="space-y-3 rounded-2xl border border-white/5 bg-[#1A1A1D]/80 p-6">
+              <p role="alert" className="text-sm text-red-300">
+                Could not load notification history for this project. Try again.
+              </p>
+              <Button variant="outline" onClick={() => {
+                resultsRegion.current?.focus()
+                setRetry((attempt) => attempt + 1)
+              }}>
+                Retry history
+              </Button>
+            </div>
+          )}
+        >
+          <HistoryResults projectId={projectId} filter={filter} onSendTest={onSendTest} />
+        </ErrorBoundary>
+      </div>
     </section>
   )
 }
 
-function HistoryResults({ projectId, filter }: { projectId: Id<"projects">; filter: HistoryFilter }) {
+function HistoryResults({ projectId, filter, onSendTest }: {
+  projectId: Id<"projects">;
+  filter: HistoryFilter;
+  onSendTest: () => void;
+}) {
   const { from, before, reference } = filter
   const args = { projectId, from, before }
   const { results, status, loadMore } = usePaginatedQuery(
@@ -101,8 +130,11 @@ function HistoryResults({ projectId, filter }: { projectId: Id<"projects">; filt
   if (loading) {
     return (
       <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl border border-white/5 p-6 space-y-4">
+        <p role="status" aria-label="Loading notification history" className="text-sm text-[#9A9A9A]">
+          Loading notification history…
+        </p>
         {[...Array(3)].map((_, i) => (
-          <Skeleton key={i} className="h-16 rounded-xl bg-white/5" />
+          <Skeleton key={i} aria-hidden="true" className="h-16 rounded-xl bg-white/5" />
         ))}
       </div>
     )
@@ -118,6 +150,7 @@ function HistoryResults({ projectId, filter }: { projectId: Id<"projects">; filt
         <p className="text-sm text-[#9A9A9A] max-w-sm">
           {filtered ? "Change the dates or notification reference and try again." : "Notifications sent to this project will appear here."}
         </p>
+        {!filtered && <Button className="mt-4" variant="outline" onClick={onSendTest}>Go to test send</Button>}
       </div>
     )
   }
