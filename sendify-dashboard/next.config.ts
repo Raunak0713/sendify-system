@@ -4,6 +4,7 @@ import withBundleAnalyzer from "@next/bundle-analyzer";
 const analyze = withBundleAnalyzer({ enabled: process.env.ANALYZE === "true" });
 
 const nextConfig: NextConfig = {
+  output: process.env.SENDIFY_RELEASE_STANDALONE === "1" ? "standalone" : undefined,
   devIndicators: false,
   experimental: {
     reactCompiler: true,

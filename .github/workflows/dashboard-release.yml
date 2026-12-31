@@ -1,0 +1,143 @@
+name: Dashboard release
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Staging candidate run ID. Leave empty to build a candidate.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main' && inputs.candidate_run == ''
+    name: Build staging candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: dashboard-staging
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-dashboard/.node-version
+          cache: npm
+          cache-dependency-path: |
+            sendify/package-lock.json
+            sendify-socket/package-lock.json
+            sendify-dashboard/package-lock.json
+      - name: Install reviewed dependencies
+        run: |
+          npm ci --prefix sendify --legacy-peer-deps
+          npm ci --prefix sendify-socket --legacy-peer-deps
+          npm ci --prefix sendify-dashboard --legacy-peer-deps
+      - name: Verify dashboard
+        working-directory: sendify-dashboard
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+      - name: Build the staging archive
+        working-directory: sendify-dashboard
+        env:
+          SENDIFY_RELEASE_STANDALONE: "1"
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
+          NEXT_PUBLIC_SOCKET_SERVER_URL: ${{ vars.NEXT_PUBLIC_SOCKET_SERVER_URL }}
+          NEXT_PUBLIC_SENDIFY_BILLING_ENABLED: "false"
+          NEXT_PUBLIC_CLERK_SIGN_IN_URL: /sign-in
+          NEXT_PUBLIC_CLERK_SIGN_UP_URL: /sign-up
+        run: |
+          : "${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:?Set the staging Clerk key}"
+          : "${NEXT_PUBLIC_CONVEX_URL:?Set the staging Convex URL}"
+          : "${NEXT_PUBLIC_APP_URL:?Set the staging dashboard URL}"
+          : "${NEXT_PUBLIC_SOCKET_SERVER_URL:?Set the staging relay URL}"
+          npm run build
+          cp -R public .next/standalone/
+          cp -R .next/static .next/standalone/.next/
+          mkdir -p "$RUNNER_TEMP/dashboard-release"
+          jq -n \
+            --arg revision "$GITHUB_SHA" \
+            --arg buildId "$(cat .next/BUILD_ID)" \
+            --arg lockDigest "$(sha256sum package-lock.json | cut -d ' ' -f 1)" \
+            --arg runtime "$(node --version)" \
+            '{revision: $revision, buildId: $buildId, lockDigest: $lockDigest, runtime: $runtime}' \
+            > .next/standalone/public/__sendify-build.json
+          tar -C .next/standalone -czf "$RUNNER_TEMP/dashboard-release/dashboard.tar.gz" .
+          (
+            cd "$RUNNER_TEMP/dashboard-release"
+            sha256sum dashboard.tar.gz | tee dashboard.sha256
+          )
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dashboard-staging-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dashboard-release/
+          if-no-files-found: error
+          compression-level: 0
+
+  promotion:
+    if: github.ref == 'refs/heads/main' && inputs.candidate_run != ''
+    name: Verify staging for production promotion
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: dashboard-production
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Verify candidate provenance
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.candidate_run }}
+        run: |
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          run_json=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          attempt=$(jq -er --arg revision "$GITHUB_SHA" '
+            select(.event == "workflow_dispatch"
+              and (.path | split("@")[0]) == ".github/workflows/dashboard-release.yml"
+              and .head_branch == "main"
+              and .head_sha == $revision
+              and .conclusion == "success")
+            | .run_attempt
+          ' <<< "$run_json")
+          echo "attempt=$attempt" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v7
+        with:
+          name: dashboard-staging-${{ steps.candidate.outputs.attempt }}
+          path: ${{ runner.temp }}/dashboard-release
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.candidate_run }}
+      - name: Confirm staging serves the reviewed artifact
+        env:
+          STAGING_URL: ${{ vars.DASHBOARD_STAGING_URL }}
+        working-directory: ${{ runner.temp }}/dashboard-release
+        run: |
+          staging_url=${STAGING_URL%/}
+          [[ "$staging_url" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]]
+          sha256sum --check dashboard.sha256
+          tar -xOzf dashboard.tar.gz ./public/__sendify-build.json > expected.json
+          build_id=$(jq -er --arg revision "$GITHUB_SHA" '
+            select(.revision == $revision) | .buildId | select(test("^[a-zA-Z0-9_-]+$"))
+          ' expected.json)
+          curl_args=(--fail --silent --show-error --proto '=https' --max-time 15)
+          curl "${curl_args[@]}" "$staging_url/__sendify-build.json" -o staged.json
+          cmp expected.json staged.json
+          asset="/_next/static/$build_id/_buildManifest.js"
+          tar -xOzf dashboard.tar.gz "./.next/static/$build_id/_buildManifest.js" > expected.js
+          curl "${curl_args[@]}" "$staging_url$asset" -o staged.js
+          cmp expected.js staged.js
+          curl "${curl_args[@]}" "$staging_url/" -o staged.html
+          grep -q '<title>Sendify.*Real-time Notifications' staged.html
+          {
+            printf 'Staging verified revision %s, build %s.\n\n' "$GITHUB_SHA" "$build_id"
+            printf 'Archive SHA-256: `%s`\n' "$(cut -d ' ' -f 1 dashboard.sha256)"
+          } >> "$GITHUB_STEP_SUMMARY"
