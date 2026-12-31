@@ -62,7 +62,7 @@ describe("NotificationFeed", () => {
       </form>,
     )
 
-    const [first, second] = screen.getAllByRole("button", { name: "Notifications" })
+    const [first, second] = screen.getAllByRole("button", { name: "Notifications (0 notifications)" })
     const firstPanelId = first.getAttribute("aria-controls")
     const secondPanelId = second.getAttribute("aria-controls")
     expect(firstPanelId).toBeTruthy()
@@ -208,32 +208,17 @@ describe("NotificationFeed", () => {
     expect(screen.getByText("View")).toBeDefined()
   })
 
-  it("shows badge count when notifications exist", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        success: true,
-        notifications: [
-          { _id: "n1", content: "One", _creationTime: "2025-01-01T00:00:00.000Z" },
-        ],
-      }),
-    })
-
-    render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
-
-    await waitFor(() => {
-      const bell = screen.getByRole("button", { name: /1 unread/i })
-      expect(bell).toBeDefined()
-    })
-  })
-
-  it("shows 9+ badge when more than 9 notifications", async () => {
-    const notifications = Array.from({ length: 10 }, (_, i) => ({
-      _id: `n${i}`,
-      content: `Notification ${i}`,
-      _creationTime: "2025-01-01T00:00:00.000Z",
+  it.each([
+    { count: 0, label: "Notifications (0 notifications)", badge: "" },
+    { count: 1, label: "Notifications (1 notification)", badge: "1" },
+    { count: 9, label: "Notifications (9 notifications)", badge: "9" },
+    { count: 10, label: "Notifications (10 notifications)", badge: "9+" },
+    { count: 99, label: "Notifications (99 notifications)", badge: "9+" },
+  ])("announces the complete count of $count notifications", async ({ count, label, badge }) => {
+    const notifications = Array.from({ length: count }, (_, index) => ({
+      _id: `n${index}`,
+      content: `Notification ${index}`,
     }))
-
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({ success: true, notifications }),
@@ -241,10 +226,8 @@ describe("NotificationFeed", () => {
 
     render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
 
-    await waitFor(() => {
-      const bell = screen.getByRole("button", { name: /9\+ unread/i })
-      expect(bell).toBeDefined()
-    })
+    const bell = await screen.findByRole("button", { name: label })
+    expect(bell.textContent).toBe(badge)
   })
 
   it("dismisses a notification after the authorized API confirms it", async () => {
@@ -506,7 +489,7 @@ describe("NotificationFeed", () => {
     const view = render(<NotificationFeed userId="first-recipient" getRecipientSession={getRecipientSession} />)
     fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
     expect(await screen.findByText("Previous recipient history")).toBeDefined()
-    expect(screen.getByRole("button", { name: "Notifications (1 unread)" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
 
     const previousSocketListener = socketHandlers["new-notification"]
     act(() => triggerSocket("connect"))
@@ -517,7 +500,7 @@ describe("NotificationFeed", () => {
 
     view.rerender(<NotificationFeed userId="second-recipient" getRecipientSession={getNextSession} />)
     expect(screen.queryByText("Previous recipient history")).toBeNull()
-    expect(screen.getByRole("button", { name: "Notifications" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Notifications (0 notifications)" })).toBeDefined()
     expect(previousRefresh.signal.aborted).toBe(true)
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3))
     expect(mockFetch.mock.calls[2][1].headers.Authorization).toBe(`Bearer ${nextToken}`)
@@ -535,11 +518,11 @@ describe("NotificationFeed", () => {
     act(() => previousSocketListener({ notificationId: "old-live", content: "Previous recipient live event" }))
     expect(screen.queryByText("Previous recipient refresh")).toBeNull()
     expect(screen.queryByText("Previous recipient live event")).toBeNull()
-    expect(screen.getByRole("button", { name: "Notifications (1 unread)" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
 
     act(() => triggerSocket("new-notification", { notificationId: "new-live", content: "Current recipient live event" }))
     expect(screen.getByText("Current recipient live event")).toBeDefined()
-    expect(screen.getByRole("button", { name: "Notifications (2 unread)" })).toBeDefined()
+    expect(screen.getByRole("button", { name: "Notifications (2 notifications)" })).toBeDefined()
 
     fireEvent.click(screen.getAllByRole("button", { name: /delete notification/i })[0])
     await waitFor(() => expect(screen.queryByText("Current recipient live event")).toBeNull())

@@ -15,6 +15,9 @@ type BellIconProps = {
   onClick: () => void
 }
 
+const countFormat = new Intl.NumberFormat("en")
+const countPlural = new Intl.PluralRules("en")
+
 export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }: BellIconProps) {
   const styles = createStyles(theme)
   const [prevCount, setPrevCount] = useState(count)
@@ -24,16 +27,13 @@ export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }
   }, [count])
 
   const justIncreased = count > prevCount
+  const countNoun = countPlural.select(count) === "one" ? "notification" : "notifications"
 
   return (
     <motion.button
       ref={buttonRef}
       type="button"
-      aria-label={
-        count > 0
-          ? `Notifications (${count > 9 ? "9+" : count} unread)`
-          : "Notifications"
-      }
+      aria-label={`Notifications (${countFormat.format(count)} ${countNoun})`}
       aria-expanded={expanded}
       aria-controls={panelId}
       onKeyDown={(event) => {
