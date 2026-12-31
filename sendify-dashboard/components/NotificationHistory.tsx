@@ -194,9 +194,9 @@ function HistoryItem({ notification: n }: { notification: HistoryRow }) {
         </time>
         {n.acceptedRecipientCount !== undefined ? (
           <span>{n.acceptedRecipientCount} accepted recipient{n.acceptedRecipientCount !== 1 ? "s" : ""}</span>
-        ) : n.recipientCount !== undefined ? (
-          <span>{n.recipientCount} current recipient association{n.recipientCount !== 1 ? "s" : ""}</span>
-        ) : null}
+        ) : (
+          <span>Accepted recipient count unavailable</span>
+        )}
         {n.buttonText && <span>Has button</span>}
       </div>
       <details className="mt-3 text-sm text-[#9A9A9A]">

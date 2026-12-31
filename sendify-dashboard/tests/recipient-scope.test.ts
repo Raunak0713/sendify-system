@@ -3,7 +3,7 @@
 
 import { createHash } from "node:crypto"
 import { convexTest } from "convex-test"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { api, internal } from "../convex/_generated/api"
 import schema from "../convex/schema"
 
@@ -53,8 +53,11 @@ async function setup() {
 }
 
 describe("project-scoped recipients", () => {
+  afterEach(() => vi.useRealTimers())
+
   it("sends, reads, and dismisses independently when projects reuse an external ID", async () => {
-    const { backend, firstProject, secondProject } = await setup()
+    vi.useFakeTimers()
+    const { backend, first, firstProject, secondProject } = await setup()
     const firstSend = await backend.mutation(internal.notification.createNotifications, {
       subject: "scope-owner-a",
       projectId: firstProject,
@@ -67,6 +70,9 @@ describe("project-scoped recipients", () => {
       members: [externalId],
       content: "Second project only",
     })
+
+    await vi.advanceTimersByTimeAsync(1)
+    await backend.finishInProgressScheduledFunctions()
 
     if ("error" in firstSend || "error" in secondSend) throw new Error("Fixture send failed")
     const { notificationId: firstId } = firstSend
@@ -89,6 +95,16 @@ describe("project-scoped recipients", () => {
       }
     })
 
+    const page = () => first.query(api.notification.getNotificationPageByProject, {
+      projectId: firstProject, paginationOpts: { cursor: null, numItems: 25 },
+    })
+    const byReference = () => first.query(api.notification.getNotificationByProjectReference, {
+      projectId: firstProject, reference: firstId,
+    })
+    const accepted = { _id: firstId, acceptedRecipientCount: 1, recipientCount: 1 }
+    expect((await page()).page).toEqual([expect.objectContaining(accepted)])
+    await expect(byReference()).resolves.toMatchObject(accepted)
+
     const history = (recipientSessionToken: string) =>
       backend.action(api.member.getNotifications, { recipientSessionToken })
     expect((await history(firstToken))?.map((notification) => notification._id)).toEqual([firstId])
@@ -105,6 +121,8 @@ describe("project-scoped recipients", () => {
       recipientSessionToken: firstToken,
     })
     expect(await history(firstToken)).toEqual([])
+    expect((await page()).page).toEqual([expect.objectContaining(accepted)])
+    await expect(byReference()).resolves.toMatchObject(accepted)
     expect((await history(secondToken))?.map((notification) => notification._id)).toEqual([secondId])
     await backend.run(async (ctx) => {
       const links = (notificationId: typeof firstId) =>
@@ -138,9 +156,24 @@ describe("project-scoped recipients", () => {
       },
     )
 
-    expect(
-      (await first.query(api.notification.getNotificationsByProject, { projectId: firstProject }))[0],
-    ).toMatchObject({ _id: notificationId, recipientCount: 1 })
+    const legacy = { _id: notificationId, projectId: firstProject, content: "Legacy" }
+    const assertLegacyAudienceUnknown = async () => {
+      const { page: [row] } = await first.query(api.notification.getNotificationPageByProject, {
+        projectId: firstProject, paginationOpts: { cursor: null, numItems: 25 },
+      })
+      const matched = await first.query(api.notification.getNotificationByProjectReference, {
+        projectId: firstProject, reference: notificationId,
+      })
+      expect(row).toMatchObject(legacy)
+      expect(matched).toEqual(row)
+      expect(row).not.toHaveProperty("acceptedRecipientCount")
+      expect(row).not.toHaveProperty("recipientCount")
+    }
+    await assertLegacyAudienceUnknown()
+    const originalHistory = () => first.query(api.notification.getNotificationsByProject, {
+      projectId: firstProject,
+    })
+    await expect(originalHistory()).resolves.toEqual([expect.objectContaining({ ...legacy, recipientCount: 1 })])
 
     const runReconciliation = (dryRun: boolean) =>
       backend.mutation(internal.migrations.reconcileNotificationRecipients, { cursor: null, dryRun })
@@ -168,6 +201,13 @@ describe("project-scoped recipients", () => {
       ),
     ).toEqual([notificationId])
     expect(await backend.action(api.member.getNotifications, { recipientSessionToken: secondToken })).toEqual([])
+    await backend.mutation(api.notification.deleteNotificationForMember, {
+      notificationId,
+      recipientSessionToken: firstToken,
+    })
+    expect(await backend.action(api.member.getNotifications, { recipientSessionToken: firstToken })).toEqual([])
+    await assertLegacyAudienceUnknown()
+    await expect(originalHistory()).resolves.toEqual([expect.objectContaining({ ...legacy, recipientCount: 0 })])
   })
 
   it("resumes a reconciliation past the first batch", async () => {
