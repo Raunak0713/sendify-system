@@ -80,14 +80,18 @@ export function NotificationItem({
         style={{
           display: "flex",
           justifyContent: "space-between",
-          alignItems: "center",
+          alignItems: "flex-start",
+          gap: tokens.spacing.sm,
         }}
       >
         <p
           style={{
             color: styles.notificationText.color,
             fontSize: tokens.fontSize.body,
-            flex: 1,
+            flex: "1 1 auto",
+            minWidth: 0,
+            overflowWrap: "anywhere",
+            wordBreak: "break-word",
             lineHeight: "1.4",
             margin: 0,
           }}
@@ -108,8 +112,9 @@ export function NotificationItem({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            width: "30px",
-            height: "30px",
+            flexShrink: 0,
+            minWidth: "30px",
+            minHeight: "30px",
             borderRadius: tokens.radius.pill,
             opacity: dismissing ? 0.6 : 1,
           }}
@@ -150,6 +155,10 @@ export function NotificationItem({
             fontWeight: tokens.fontWeight.buttonLabel,
             textAlign: "center",
             width: "fit-content",
+            maxWidth: "100%",
+            boxSizing: "border-box",
+            overflowWrap: "anywhere",
+            whiteSpace: "normal",
             border: "1px solid rgba(255, 77, 0, 0.4)",
           }}
           whileHover={prefersReducedMotion
