@@ -54,3 +54,29 @@ jobs:
           path: ${{ runner.temp }}/sendify-archive
       - run: npm run verify:consumer -- "$RUNNER_TEMP"/sendify-archive/*.tgz
         working-directory: sendify
+  peers:
+    name: Packed SDK peers (${{ matrix.profile }})
+    needs: archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - react-18-motion-11
+          - react-18-motion-12
+          - react-19-motion-11
+          - react-19-motion-12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sendify-archive
+          path: ${{ runner.temp }}/sendify-archive
+      - run: npm run verify:consumer -- "$RUNNER_TEMP"/sendify-archive/*.tgz "${{ matrix.profile }}"
+        working-directory: sendify

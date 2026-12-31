@@ -140,6 +140,29 @@ npm run build   # production build
 npm test        # run tests
 ```
 
+### Packed browser compatibility
+
+The SDK package gate installs the same freshly packed archive in each consumer.
+It type-checks the public imports, builds the standalone React app, and opens the
+feed in Chromium.
+
+| React and React DOM | Framer Motion | Fixture profile |
+|---|---|---|
+| 18.0.0 | 11.0.0 | `react-18-motion-11` |
+| 18.0.0 | 12.0.0 | `react-18-motion-12` |
+| 19.0.0 | 11.18.2 | `react-19-motion-11` |
+| 19.0.0 | 12.0.0 | `react-19-motion-12` |
+
+React 19 uses Motion 11.18.2 because that release declares React 19 peer support.
+Each consumer installs React and the DOM renderer at the same version and uses
+type declarations for that React major. The Motion 12.0.0 fixture pins
+`motion-dom` and `motion-utils` to 12.0.0 because newer releases in Motion's semver
+ranges removed exports its bundle imports.
+
+Run a profile from the SDK directory with
+`npm run verify:consumer -- /absolute/path/to/sendify.tgz react-18-motion-11`.
+Omit the profile to check the Next.js App Router and standalone React consumers.
+
 ## License
 
 MIT
