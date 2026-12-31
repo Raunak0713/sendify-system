@@ -5,9 +5,18 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const target = process.argv[2]
-if (target !== "next" && target !== "react") {
-  throw new Error("Usage: npm run verify:consumer -- <next|react>")
+const profiles = {
+  "react18-motion11": { react: "18.0.0", motion: "11.0.0" },
+  "react18-motion12": { react: "18.0.0", motion: "12.0.0" },
+  "react19-motion11": { react: "19.0.0", motion: "11.18.2" },
+  "react19-motion12": { react: "19.0.0", motion: "12.0.0" },
+}
+const [target, profile] = process.argv.slice(2)
+if (
+  (target !== "next" && target !== "react") ||
+  (profile && (target !== "react" || !Object.hasOwn(profiles, profile)))
+) {
+  throw new Error(`Usage: npm run verify:consumer -- <next|react> [${Object.keys(profiles).join("|")}]`)
 }
 
 const sdk = fileURLToPath(new URL("../", import.meta.url))
@@ -36,6 +45,21 @@ try {
   manifest.dependencies.sendify = `file:${archive}`
   if (target === "next") manifest.dependencies.next = "15.5.31"
   else manifest.devDependencies.vite = "7.3.5"
+  if (profile) {
+    const { react, motion } = profiles[profile]
+    manifest.dependencies.react = react
+    manifest.dependencies["react-dom"] = react
+    manifest.dependencies["framer-motion"] = motion
+    if (motion === "12.0.0") {
+      // The initial Motion 12 release imports symbols removed by later 12.x motion-dom builds.
+      manifest.overrides = { "framer-motion": { "motion-dom": "12.0.0", "motion-utils": "12.0.0" } }
+    }
+    if (react.startsWith("18.")) {
+      manifest.devDependencies["@types/react"] = "18.3.24"
+      manifest.devDependencies["@types/react-dom"] = "18.3.7"
+    }
+    console.log(`Checking ${profile} with React/React DOM ${react} and Framer Motion ${motion}`)
+  }
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2))
 
   npm(["install", "--no-package-lock", "--no-audit", "--no-fund", "--strict-peer-deps", "--legacy-peer-deps=false"])

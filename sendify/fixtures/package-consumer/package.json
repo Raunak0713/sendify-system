@@ -6,8 +6,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit --strict --module Node16 --target ES2022 node/entries.cts node/entries.mts",
     "build:next": "next build",
     "build:react": "vite build",
-    "start:next": "next start --hostname 127.0.0.1 --port 4173",
-    "start:react": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "start:next": "next start --hostname 127.0.0.1",
+    "start:react": "vite preview --host 127.0.0.1 --strictPort",
     "smoke": "playwright test"
   },
   "dependencies": {

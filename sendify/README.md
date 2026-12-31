@@ -144,6 +144,19 @@ npm run build   # production build
 npm test        # run tests
 ```
 
+The SDK package gate installs a fresh tarball and opens the widget in Chromium. It covers Next.js App Router and these standalone React combinations. React DOM uses the same version as React, and the type packages match the React major.
+
+| Fixture | React | Framer Motion |
+| --- | --- | --- |
+| `react18-motion11` | 18.0.0 | 11.0.0 |
+| `react18-motion12` | 18.0.0 | 12.0.0 |
+| `react19-motion11` | 19.0.0 | 11.18.2 |
+| `react19-motion12` | 19.0.0 | 12.0.0 |
+
+Motion 11.0.0 declares React 18 peers. Motion 11.18.2 declares React 19 peer support. A fresh install of Motion 12.0.0 can select a newer `motion-dom` through its transitive range and fail to bundle because `isBezierDefinition` is missing. The two Motion 12.0.0 fixtures pin `motion-dom` and `motion-utils` to 12.0.0. The Next.js fixture uses Motion 12.40.0 without overrides.
+
+To run a profile locally, set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable and run `npm run verify:consumer -- react react18-motion11` from this directory. Run `npm run verify:consumer -- next` for the App Router fixture.
+
 ## License
 
 MIT

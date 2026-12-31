@@ -29,13 +29,27 @@ jobs:
         run: npm run verify:archive
 
   consumer:
-    name: Packed SDK consumer (${{ matrix.target }})
+    name: Packed SDK consumer (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        target: [next, react]
+        include:
+          - name: Next App Router
+            target: next
+          - name: React 18 with Motion 11
+            target: react
+            profile: react18-motion11
+          - name: React 18 with Motion 12
+            target: react
+            profile: react18-motion12
+          - name: React 19 with Motion 11
+            target: react
+            profile: react19-motion11
+          - name: React 19 with Motion 12
+            target: react
+            profile: react19-motion12
     steps:
       - uses: actions/checkout@v6
         with:
@@ -47,5 +61,9 @@ jobs:
           cache-dependency-path: sendify/package-lock.json
       - run: npm ci --legacy-peer-deps
         working-directory: sendify
-      - run: npm run verify:consumer -- ${{ matrix.target }}
+      - name: Type-check and open the packed widget
+        env:
+          TARGET: ${{ matrix.target }}
+          PROFILE: ${{ matrix.profile }}
+        run: npm run verify:consumer -- "$TARGET" "$PROFILE"
         working-directory: sendify
