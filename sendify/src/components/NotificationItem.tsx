@@ -2,6 +2,7 @@
 
 import { XIcon } from "lucide-react"
 import { motion } from "framer-motion"
+import { usePrefersReducedMotion } from "../hooks/useMediaPreference"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 import type { NotificationPayload } from "../types"
@@ -38,26 +39,31 @@ export function NotificationItem({
 }: NotificationItemProps) {
   const styles = createStyles(theme)
   const action = getNotificationAction(notification)
+  const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
     <motion.li
-      layout
-      layoutId={notification.notificationId}
-      initial={{ opacity: 0, y: 15, scale: 0.97 }}
+      layout={!prefersReducedMotion}
+      layoutId={prefersReducedMotion ? undefined : notification.notificationId}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 15, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={styles.notificationItemExit}
-      transition={{
-        layout: { type: "spring", stiffness: 300, damping: 25 },
-        duration: 0.4,
-        type: "spring",
-        stiffness: 300,
-        damping: 25,
-      }}
-      whileHover={{
-        scale: styles.notificationItemHover.scale,
-        boxShadow: styles.notificationItemHover.boxShadow,
-        borderColor: "rgba(255, 77, 0, 0.3)",
-      }}
+      exit={prefersReducedMotion ? { opacity: 0, transition: { duration: 0 } } : styles.notificationItemExit}
+      transition={prefersReducedMotion
+        ? { duration: 0 }
+        : {
+          layout: { type: "spring", stiffness: 300, damping: 25 },
+          duration: 0.4,
+          type: "spring",
+          stiffness: 300,
+          damping: 25,
+        }}
+      whileHover={prefersReducedMotion
+        ? undefined
+        : {
+          scale: styles.notificationItemHover.scale,
+          boxShadow: styles.notificationItemHover.boxShadow,
+          borderColor: "rgba(255, 77, 0, 0.3)",
+        }}
       style={{
         background: styles.notificationItem.background,
         borderRadius: styles.notificationItem.borderRadius,
@@ -107,11 +113,13 @@ export function NotificationItem({
             borderRadius: tokens.radius.pill,
             opacity: dismissing ? 0.6 : 1,
           }}
-          whileHover={{
-            background: "rgba(248, 113, 113, 0.15)",
-            scale: 1.1,
-          }}
-          whileTap={{ scale: 0.9 }}
+          whileHover={prefersReducedMotion
+            ? undefined
+            : {
+              background: "rgba(248, 113, 113, 0.15)",
+              scale: 1.1,
+            }}
+          whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
           onFocus={(e) => {
             e.currentTarget.style.outline = styles.focusRing.outline
             e.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
@@ -120,7 +128,7 @@ export function NotificationItem({
             e.currentTarget.style.outline = ""
             e.currentTarget.style.outlineOffset = ""
           }}
-          transition={{ duration: 0.2 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
           onClick={() => onDelete(notification.notificationId)}
         >
           <XIcon size={18} />
@@ -144,12 +152,14 @@ export function NotificationItem({
             width: "fit-content",
             border: "1px solid rgba(255, 77, 0, 0.4)",
           }}
-          whileHover={{
-            scale: 1.03,
-            boxShadow: "0 6px 15px rgba(255, 77, 0, 0.4)",
-          }}
-          whileTap={{ scale: 0.97 }}
-          transition={{ duration: 0.2 }}
+          whileHover={prefersReducedMotion
+            ? undefined
+            : {
+              scale: 1.03,
+              boxShadow: "0 6px 15px rgba(255, 77, 0, 0.4)",
+            }}
+          whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
         >
           {action.label}
         </motion.a>

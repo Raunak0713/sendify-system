@@ -2,6 +2,7 @@
 
 import { BellIcon } from "lucide-react"
 import { motion } from "framer-motion"
+import { usePrefersReducedMotion } from "../hooks/useMediaPreference"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 
@@ -11,6 +12,7 @@ type EmptyStateProps = {
 
 export function EmptyState({ theme }: EmptyStateProps) {
   const styles = createStyles(theme)
+  const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
     <div
@@ -37,13 +39,16 @@ export function EmptyState({ theme }: EmptyStateProps) {
                 ? "radial-gradient(circle, rgba(255,77,0,0.15), transparent 70%)"
                 : "radial-gradient(circle, rgba(255,77,0,0.1), transparent 70%)",
             pointerEvents: "none",
+            opacity: prefersReducedMotion ? 0.85 : undefined,
           }}
-          animate={{ opacity: [0.6, 1, 0.6] }}
-          transition={{
-            repeat: Number.POSITIVE_INFINITY,
-            duration: 3,
-            ease: "easeInOut",
-          }}
+          animate={prefersReducedMotion ? undefined : { opacity: [0.6, 1, 0.6] }}
+          transition={prefersReducedMotion
+            ? undefined
+            : {
+              repeat: Number.POSITIVE_INFINITY,
+              duration: 3,
+              ease: "easeInOut",
+            }}
         />
         <motion.div
           style={{
@@ -58,15 +63,19 @@ export function EmptyState({ theme }: EmptyStateProps) {
             boxShadow: styles.emptyIconContainer.boxShadow,
             border: styles.emptyIconContainer.border,
           }}
-          animate={{
-            y: [0, -6, 0],
-            rotate: [0, 2, 0, -2, 0],
-          }}
-          transition={{
-            repeat: Number.POSITIVE_INFINITY,
-            duration: 4,
-            ease: "easeInOut",
-          }}
+          animate={prefersReducedMotion
+            ? undefined
+            : {
+              y: [0, -6, 0],
+              rotate: [0, 2, 0, -2, 0],
+            }}
+          transition={prefersReducedMotion
+            ? undefined
+            : {
+              repeat: Number.POSITIVE_INFINITY,
+              duration: 4,
+              ease: "easeInOut",
+            }}
         >
           <BellIcon color="#FF4D00" size={35} />
         </motion.div>

@@ -1,6 +1,7 @@
 "use client"
 
 import { motion } from "framer-motion"
+import { usePrefersReducedMotion } from "../hooks/useMediaPreference"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 
@@ -14,6 +15,7 @@ const skeletonWidths = ["75%", "90%", "60%"]
 
 export function LoadingState({ theme }: LoadingStateProps) {
   const styles = createStyles(theme)
+  const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
     <div
@@ -31,12 +33,14 @@ export function LoadingState({ theme }: LoadingStateProps) {
     >
       {/* Spinner */}
       <motion.div
-        animate={{ rotate: 360 }}
-        transition={{
-          repeat: Number.POSITIVE_INFINITY,
-          duration: 1.2,
-          ease: "linear",
-        }}
+        animate={prefersReducedMotion ? undefined : { rotate: 360 }}
+        transition={prefersReducedMotion
+          ? undefined
+          : {
+            repeat: Number.POSITIVE_INFINITY,
+            duration: 1.2,
+            ease: "linear",
+          }}
         style={{
           width: "36px",
           height: "36px",
@@ -62,17 +66,20 @@ export function LoadingState({ theme }: LoadingStateProps) {
         {skeletonWidths.map((width, i) => (
           <motion.div
             key={i}
-            animate={{ opacity: [0.25, 0.55, 0.25] }}
-            transition={{
-              repeat: Number.POSITIVE_INFINITY,
-              duration: 1.5,
-              delay: i * 0.2,
-              ease: "easeInOut",
-            }}
+            animate={prefersReducedMotion ? undefined : { opacity: [0.25, 0.55, 0.25] }}
+            transition={prefersReducedMotion
+              ? undefined
+              : {
+                repeat: Number.POSITIVE_INFINITY,
+                duration: 1.5,
+                delay: i * 0.2,
+                ease: "easeInOut",
+              }}
             style={{
               height: "12px",
               width,
               borderRadius: tokens.radius.button,
+              opacity: prefersReducedMotion ? 0.4 : undefined,
               background:
                 theme === "dark"
                   ? "rgba(255, 255, 255, 0.05)"

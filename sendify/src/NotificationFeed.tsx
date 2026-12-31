@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { X } from "lucide-react"
 import { useNotifications } from "./hooks/useNotifications"
 import { useNotificationSocket } from "./hooks/useNotificationSocket"
-import { useForcedColors } from "./hooks/useMediaPreference"
+import { useForcedColors, usePrefersReducedMotion } from "./hooks/useMediaPreference"
 import { BellIcon } from "./components/BellIcon"
 import { NotificationAnnouncements } from "./components/NotificationAnnouncements"
 import { NotificationList } from "./components/NotificationList"
@@ -91,6 +91,7 @@ function NotificationFeed({
   const panelRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const pendingDismissalFocus = useRef<{ id: string; index: number } | null>(null)
+  const prefersReducedMotion = usePrefersReducedMotion()
   const forcedColors = useForcedColors()
 
   const apiBase = useMemo(
@@ -316,15 +317,17 @@ function NotificationFeed({
         <AnimatePresence onExitComplete={hideExitedPanel}>
           {isCardOpen && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{
-                duration: 0.4,
-                type: "spring",
-                stiffness: 300,
-                damping: 25,
-              }}
+              exit={prefersReducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.95 }}
+              transition={prefersReducedMotion
+                ? { duration: 0 }
+                : {
+                  duration: 0.4,
+                  type: "spring",
+                  stiffness: 300,
+                  damping: 25,
+                }}
               style={{
                 boxSizing: "border-box",
                 width: "100%",
