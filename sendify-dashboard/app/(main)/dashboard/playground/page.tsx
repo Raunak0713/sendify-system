@@ -154,7 +154,7 @@ export default function PlaygroundPage() {
           <h1 className="text-3xl font-bold tracking-tight text-white">
             Playground
           </h1>
-          <p className="text-[#9A9A9A] mt-1">Send test notifications and see them appear live in the feed</p>
+          <p className="text-[#9A9A9A] mt-1">Send a test notification and check when the selected recipient preview receives it.</p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

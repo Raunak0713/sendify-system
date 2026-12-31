@@ -7,6 +7,7 @@ import { io } from "socket.io-client"
 import { api } from "../../convex/_generated/api"
 import type { Id } from "../../convex/_generated/dataModel"
 import { Button } from "../ui/button"
+import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard"
 
 type Props = {
   projectId: Id<"projects">
@@ -17,6 +18,25 @@ type Props = {
 
 type RecipientSession = { recipientSession: string; expiresAt: number }
 
+function NotificationReference({ id }: { id: string }) {
+  const { copy, status } = useCopyToClipboard()
+
+  return (
+    <div className="mb-3 space-y-2 text-sm">
+      <p className="text-[#9A9A9A]">
+        Notification reference <code className="break-all text-white">{id}</code>
+      </p>
+      <Button type="button" variant="outline" disabled={status === "pending"} onClick={() => void copy(id)}>
+        Copy notification reference
+      </Button>
+      <p role="status" className="text-[#9A9A9A]">
+        {status === "copied" && "Notification reference copied."}
+        {status === "failed" && "Could not copy the notification reference. Select and copy it manually."}
+      </p>
+    </div>
+  )
+}
+
 export function RecipientPreview({ projectId, recipientId, acceptedId, socketUrl }: Props) {
   const history = useQuery(api.notification.getPlaygroundNotifications, {
     projectId, developerUserId: recipientId,
@@ -25,6 +45,7 @@ export function RecipientPreview({ projectId, recipientId, acceptedId, socketUrl
   const [connection, setConnection] = useState<"connecting" | "live" | "disconnected">("connecting")
   const [retry, setRetry] = useState(0)
   const [receiptIds, setReceiptIds] = useState<string[]>([])
+  const [receivedId, setReceivedId] = useState<string>()
 
   useEffect(() => {
     if (!socketUrl) return
@@ -91,7 +112,11 @@ export function RecipientPreview({ projectId, recipientId, acceptedId, socketUrl
     }
   }, [projectId, recipientId, retry, socketUrl])
 
-  const received = acceptedId !== undefined && receiptIds.includes(acceptedId)
+  // Recent events can arrive before the send response. Once matched, keep the
+  // receipt for the current send even as later events fill the recent buffer.
+  const matchedReceipt = acceptedId !== undefined && receiptIds.includes(acceptedId)
+  if (matchedReceipt && receivedId !== acceptedId) setReceivedId(acceptedId)
+  const received = acceptedId !== undefined && (matchedReceipt || receivedId === acceptedId)
   const recovered = acceptedId !== undefined && history?.some((item) => item._id === acceptedId)
 
   return (
@@ -114,13 +139,12 @@ export function RecipientPreview({ projectId, recipientId, acceptedId, socketUrl
           Reconnect live preview
         </Button>
       )}
-      {acceptedId && (
-        <p role="status" className="mb-3 text-sm text-white">
-          {received ? "Test received live."
-            : recovered ? "Test accepted and available in history."
-            : "Test accepted. Waiting for it to appear in the preview…"}
-        </p>
-      )}
+      <p role="status" className="not-empty:mb-3 text-sm text-white">
+        {acceptedId && (received ? "Received · live preview"
+          : recovered ? "Accepted · available in preview history"
+          : "Accepted · waiting for receipt")}
+      </p>
+      {acceptedId && <NotificationReference key={acceptedId} id={acceptedId} />}
       <details className="rounded-xl border border-white/10 p-4">
         <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium">
           <Bell size={16} aria-hidden="true" className="shrink-0" />

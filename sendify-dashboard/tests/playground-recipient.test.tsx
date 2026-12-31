@@ -105,10 +105,17 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     await user.type(content, "Default recipient live message")
     await user.click(screen.getByText(`Notifications for ${defaultRecipient}`))
     await user.click(sendButton)
-    await screen.findByText("Test accepted. Waiting for it to appear in the preview…")
+    await screen.findByText("Accepted · waiting for receipt")
     await waitFor(() => expect(offer).toHaveBeenCalledOnce())
-    expect(screen.queryByText("Test received live.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Received · live preview")).not.toBeInTheDocument()
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument()
+    const [firstRecipient] = relay.io.sockets.sockets.values()
+    firstRecipient?.emit("new-notification", { notificationId: "unrelated-live-message" })
+    await user.click(screen.getByRole("button", { name: "Copy notification reference" }))
+    await screen.findByText("Notification reference copied.")
+    const [firstNotification] = await readHistory(defaultRecipient)
+    await expect(navigator.clipboard.readText()).resolves.toBe(firstNotification?._id)
+    expect(screen.getByText("Accepted · waiting for receipt")).toBeVisible()
     expect(JSON.parse(String(offer.mock.calls[0]?.[1].body))).toMatchObject({
       projectId, userIds: [defaultRecipient], content: "Default recipient live message",
     })
@@ -117,7 +124,7 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
       releaseLiveOffer()
       await expect(offer.mock.results[0]?.value).resolves.toMatchObject({ status: 200 })
     })
-    await screen.findByText("Test received live.")
+    await screen.findByText("Received · live preview")
     preview.set(defaultRecipient, await readHistory(defaultRecipient))
     page.rerender(<PlaygroundPage />)
     expect(screen.getAllByRole("listitem")).toHaveLength(1)
@@ -137,6 +144,7 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     await screen.findByText("Live preview connected.")
     expect(requestedSessions).toEqual([defaultRecipient, changedRecipient])
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Copy notification reference" })).not.toBeInTheDocument()
     await user.click(screen.getByText(`Notifications for ${changedRecipient}`))
     const [connected] = relay.io.sockets.sockets.values()
     expect(connected?.data.scope).toMatchObject({ projectId, developerUserId: changedRecipient })
@@ -146,7 +154,7 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     await user.clear(content)
     await user.type(content, "Changed recipient offline message")
     await user.click(sendButton)
-    await screen.findByText("Test accepted. Waiting for it to appear in the preview…")
+    await screen.findByText("Accepted · waiting for receipt")
     await waitFor(() => expect(offer).toHaveBeenCalledTimes(2))
     expect(JSON.parse(String(offer.mock.calls[1]?.[1].body))).toMatchObject({
       projectId, userIds: [changedRecipient], content: "Changed recipient offline message",
@@ -159,10 +167,10 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     preview.set(changedRecipient, history)
     page.rerender(<PlaygroundPage />)
 
-    expect(screen.getByText("Test accepted and available in history.")).toBeVisible()
+    expect(screen.getByText("Accepted · available in preview history")).toBeVisible()
     expect(screen.getAllByRole("listitem")).toHaveLength(1)
     expect(screen.getByRole("listitem")).toHaveTextContent("Changed recipient offline message")
-    expect(screen.queryByText("Test received live.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Received · live preview")).not.toBeInTheDocument()
     expect(await readHistory(defaultRecipient)).toEqual(preview.get(defaultRecipient))
   } finally {
     cleanup()
