@@ -225,7 +225,7 @@ export default function BillingPage() {
     )
   }
 
-  const { allocation, charged, remaining, usagePercent } = getNotificationBalance(owner)
+  const { allocation, charged, remaining, usagePercent, freeRemaining, purchasedRemaining } = getNotificationBalance(owner)
   const lowNotifs = remaining <= 100
 
   return (
@@ -280,6 +280,16 @@ export default function BillingPage() {
           {lowNotifs && <Info size={12} aria-hidden="true" />}
           {remaining.toLocaleString("en-IN")} notifications remaining
         </p>
+        <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#9A9A9A]">
+          <div className="flex gap-1.5">
+            <dt>Free remaining</dt>
+            <dd className="text-white">{freeRemaining.toLocaleString("en-IN")}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt>Purchased remaining</dt>
+            <dd className="text-white">{purchasedRemaining.toLocaleString("en-IN")}</dd>
+          </div>
+        </dl>
       </div>
 
       {/* ─── Notification packs ──────────────────────── */}

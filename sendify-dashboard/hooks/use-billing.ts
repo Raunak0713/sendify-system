@@ -1,21 +1,21 @@
 import { useQuery } from "convex/react"
 import { api } from "../convex/_generated/api"
+import { OWNER_DEFAULTS } from "../lib/constants"
+import { getNotificationBalance } from "../lib/notification-balance"
 
 export function useBilling() {
   const owner = useQuery(api.owner.checkExisting, {})
 
-  const totalCredits = owner?.totalCredits ?? 5
-  const usedCredits = totalCredits - (owner?.remainingCredits ?? 5)
-  const totalNotifications = totalCredits * 100
-  const sent = owner?.notificationSent ?? 0
+  const totalCredits = owner?.totalCredits ?? OWNER_DEFAULTS.TOTAL_CREDITS
+  const { allocation, charged, freeCreditsRemaining } = getNotificationBalance(owner ?? null)
 
   return {
     owner,
     totalCredits,
-    usedCredits,
-    remainingCredits: owner?.remainingCredits ?? 5,
-    totalNotifications,
-    sent,
+    usedCredits: totalCredits - freeCreditsRemaining,
+    remainingCredits: freeCreditsRemaining,
+    totalNotifications: allocation,
+    sent: charged,
     isLoading: owner === undefined,
   }
 }

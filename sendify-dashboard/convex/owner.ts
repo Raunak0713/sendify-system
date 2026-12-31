@@ -1,6 +1,7 @@
 import { v } from "convex/values"
 import { mutation, query } from "./_generated/server"
 import { getAuthenticatedOwner } from "./ownerIdentity"
+import { getNotificationBalance } from "../lib/notification-balance"
 
 export const checkExisting = query({
   args: {},
@@ -19,7 +20,8 @@ export const checkExisting = query({
     const owner = await getAuthenticatedOwner(ctx)
     if (!owner) return null
 
-    const { _id, maxProjects, totalCredits, remainingCredits, notificationSent, totalPurchasedNotifications } = owner
+    const { _id, maxProjects, totalCredits, notificationSent, totalPurchasedNotifications } = owner
+    const { freeCreditsRemaining: remainingCredits } = getNotificationBalance(owner)
     return { _id, maxProjects, totalCredits, remainingCredits, notificationSent, totalPurchasedNotifications }
   },
 })

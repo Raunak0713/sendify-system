@@ -126,3 +126,19 @@ For latency dashboards, ingest the structured `metric` records. Their names are
 `notification_accept_latency`, `notification_queue_lag`, `notification_dispatch_latency`,
 and `notification_history_recovery`. Each records milliseconds and a bounded
 outcome dimension. Keep request references in logs, outside metric dimensions.
+
+## Notification quota reconciliation
+
+An accepted recipient costs one notification. The owner projection combines
+the free entitlement (100 notifications per credit) and the net purchased
+entitlement. The billing ledger records capture and refund adjustments in
+notification units. Charged usage draws down free capacity first.
+
+Each accepted send writes an owner debit and updates the owner's charged total
+in the same transaction as notification acceptance. A debit records the charged
+total before the send and the number of notifications accepted. Add the first
+debit's preceding total to subsequent debit quantities to reconcile an owner
+with usage predating the debit ledger. Retries of the same accepted intent and
+rejected sends produce no debit. The ledger stores only owner-level counts and
+survives notification expiry and project deletion. The legacy credit field
+represents the remaining free credit blocks.

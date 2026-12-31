@@ -17,6 +17,7 @@ vi.mock("next/link", () => ({ default: (props: React.ComponentProps<"a">) => <a 
 const modules = import.meta.glob("../convex/**/*.ts")
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.resetAllMocks()
 })
@@ -90,4 +91,72 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   })).resolves.toMatchObject({ outcome: "credited", creditedNotifications: 1_000 })
   await refresh()
   expectUsage("6,000", "4,999", "1,001", "83")
+})
+
+it("spends free notification units before purchases and records only accepted debits", async () => {
+  vi.useFakeTimers()
+  const backend = convexTest(schema, modules)
+  const owner = backend.withIdentity({ subject: "mixed-quota-owner" })
+  const ownerId = await owner.mutation(api.owner.createOwner, {
+    name: "Mixed quota fixture", email: "mixed-quota@example.test", profileImg: "",
+  })
+  const { projectId } = await owner.mutation(api.project.createProject, { name: "Mixed quota project" })
+  const projects = await owner.query(api.project.getAllProjects, {})
+  await backend.run(({ db }) => db.patch(ownerId, {
+    remainingCredits: -1, notificationSent: 490, totalPurchasedNotifications: 101,
+  }))
+
+  let balance = await owner.query(api.owner.checkExisting, {})
+  vi.mocked(useQuery).mockImplementation((reference, _args = {}) =>
+    getFunctionName(reference) === getFunctionName(api.owner.checkExisting) ? balance : projects,
+  )
+  function Pages() {
+    return <><DashboardPage /><BillingPage /></>
+  }
+  const { rerender } = render(<Pages />)
+
+  function expectRemaining(total: number, free: number, purchased: number) {
+    expect(screen.getByText("Notifications Remaining").nextElementSibling?.textContent).toBe(String(total))
+    expect(screen.getByText(`${total} notifications remaining`)).toBeVisible()
+    expect(screen.getByText("Free remaining").nextElementSibling?.textContent).toBe(String(free))
+    expect(screen.getByText("Purchased remaining").nextElementSibling?.textContent).toBe(String(purchased))
+  }
+  async function refresh() {
+    balance = await owner.query(api.owner.checkExisting, {})
+    rerender(<Pages />)
+  }
+  function send(count: number, idempotencyKey: string) {
+    return owner.action(api.notification.sendNotifications, {
+      projectId, content: "Mixed quota fixture notification", idempotencyKey,
+      userIds: Array.from({ length: count }, (_, index) => `quota-test-recipient-${index}`),
+    })
+  }
+
+  expect(balance).toMatchObject({ notificationSent: 490, remainingCredits: 1 })
+  expectRemaining(111, 10, 101)
+  const first = await send(15, "cross-free-boundary")
+  expect(first).toMatchObject({ delivery: "queued" })
+  await expect(send(15, "cross-free-boundary")).resolves.toEqual(first)
+  await refresh()
+  expect(balance).toMatchObject({ notificationSent: 505, remainingCredits: 0 })
+  expectRemaining(96, 0, 96)
+  await expect(send(97, "above-budget")).resolves.toEqual({ error: "SEND_LIMIT" })
+
+  await expect(send(96, "exhaust-budget")).resolves.toMatchObject({ delivery: "queued" })
+  await expect(send(1, "after-budget")).resolves.toEqual({ error: "SEND_LIMIT" })
+  await refresh()
+  expect(balance).toMatchObject({ notificationSent: 601, remainingCredits: 0 })
+  expectRemaining(0, 0, 0)
+
+  await backend.run(async ({ db }) => {
+    const debits = await db.query("notificationDebits")
+      .withIndex("by_owner", (q) => q.eq("ownerId", ownerId))
+      .collect()
+    expect(debits).toMatchObject([
+      { chargedBefore: 490, notifications: 15 },
+      { chargedBefore: 505, notifications: 96 },
+    ])
+    expect(await db.get(ownerId)).toMatchObject({ notificationSent: 601, remainingCredits: 0 })
+  })
+  await expect(owner.query(api.notification.getNotificationsByProject, { projectId })).resolves.toHaveLength(2)
 })

@@ -9,7 +9,7 @@ import { getOwnedProject } from "./ownerIdentity"
 import { getScopedRecipientNotificationPage, hasScopedNotificationLink, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
 import { MAX_SEND_RECIPIENTS, sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../lib/validations"
 import { getNotificationBalance } from "../lib/notification-balance"
-import { NOTIFICATIONS_PER_CREDIT, RATE_LIMITS } from "../lib/constants"
+import { RATE_LIMITS } from "../lib/constants"
 
 import { consumeBudget, enforceBudget } from "./requestLimits"
 import { notificationFields } from "./notificationFields"
@@ -323,12 +323,15 @@ export const createNotifications = internalMutation({
     }
 
     const totalSent = charged + notificationsToSend
-    const creditsUsed = Math.floor(totalSent / NOTIFICATIONS_PER_CREDIT)
-    const newRemainingCredits = owner.totalCredits - creditsUsed
-
+    const { freeCreditsRemaining } = getNotificationBalance({ ...owner, notificationSent: totalSent })
+    await ctx.db.insert("notificationDebits", {
+      ownerId: owner._id,
+      chargedBefore: charged,
+      notifications: notificationsToSend,
+    })
     await ctx.db.patch(owner._id, {
       notificationSent: totalSent,
-      remainingCredits: newRemainingCredits,
+      remainingCredits: freeCreditsRemaining,
     })
 
     const outboxId = await ctx.db.insert("notificationOutbox", {

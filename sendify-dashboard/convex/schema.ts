@@ -63,6 +63,12 @@ export default defineSchema({
     refundedAmount: v.number(),
   }).index("by_order", ["orderId"]),
 
+  notificationDebits: defineTable({
+    ownerId: v.id("owners"),
+    chargedBefore: v.number(),
+    notifications: v.number(),
+  }).index("by_owner", ["ownerId"]),
+
   projects: defineTable({
     ownerId: v.id("owners"),
     name: v.string(),
