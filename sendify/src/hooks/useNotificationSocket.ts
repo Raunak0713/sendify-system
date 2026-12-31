@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react"
 import { io, type Socket } from "socket.io-client"
+import { parseLiveNotification } from "../payloads"
 import type { RecipientSession, RecipientSessionSource } from "../recipientSession"
 import type { NotificationPayload } from "../types"
 
@@ -42,8 +43,9 @@ export function useNotificationSocket({
     currentSocket.current = socket
 
     socket.on("new-notification", (data: NotificationPayload) => {
-      if (active && data?.notificationId && session && session.expiresAt > Date.now()) {
-        onNewNotification(data, session.expiresAt)
+      const notification = parseLiveNotification(data)
+      if (active && notification && session && session.expiresAt > Date.now()) {
+        onNewNotification(notification, session.expiresAt)
       }
     })
 

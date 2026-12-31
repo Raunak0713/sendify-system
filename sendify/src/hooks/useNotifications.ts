@@ -1,26 +1,9 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo } from "react"
+import { parseHistoryPage } from "../payloads"
 import { sessionUnavailable, type RecipientSessionSource } from "../recipientSession"
 import type { NotificationPayload } from "../types"
-
-type ApiNotification = {
-  _id: string
-  content: string
-  buttonText?: string
-  buttonUrl?: string
-  _creationTime?: number
-}
-
-function parseNotification(notif: ApiNotification): NotificationPayload {
-  return {
-    notificationId: notif._id,
-    content: notif.content,
-    buttonText: notif.buttonText,
-    buttonUrl: notif.buttonUrl,
-    timestamp: notif._creationTime ? new Date(notif._creationTime).toISOString() : undefined,
-  }
-}
 
 type FeedState = {
   source: RecipientSessionSource
@@ -134,23 +117,21 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       }
 
       if (!result.response.ok) throw new Error("History request failed")
-      const data = await result.response.json()
-      if (!data?.success || !Array.isArray(data.notifications)) throw new Error("Invalid history")
+      const page = parseHistoryPage(await result.response.json())
+      if (!page) throw new Error("Invalid history")
       if (signal.aborted) return
       if (result.expiresAt <= Date.now()) {
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
         return
       }
 
-      const rows = data.notifications as ApiNotification[]
-      const nextCursor = typeof data.nextCursor === "string" && data.nextCursor && data.nextCursor !== cursor
-        ? data.nextCursor : null
+      const nextCursor = page.cursor && page.cursor !== cursor ? page.cursor : null
       update((previous) => {
         const notifications = loadingOlder
           ? new Map(previous.notifications.map((item) => [item.notificationId, item]))
           : new Map(Array.from(request.received).reverse())
-        for (const row of rows) {
-          if (!notifications.has(row._id)) notifications.set(row._id, parseNotification(row))
+        for (const record of page.records) {
+          if (!notifications.has(record.notificationId)) notifications.set(record.notificationId, record)
         }
         request.dismissed.forEach((id) => notifications.delete(id))
         return {
