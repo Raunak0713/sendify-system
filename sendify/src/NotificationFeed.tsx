@@ -10,11 +10,9 @@ import { NotificationAnnouncements } from "./components/NotificationAnnouncement
 import { NotificationList } from "./components/NotificationList"
 import { EmptyState } from "./components/EmptyState"
 import { ErrorState } from "./components/ErrorState"
-import { LoadingState } from "./components/LoadingState"
+import { LoadingState, loadingNotificationsMessage } from "./components/LoadingState"
 import { FeedFooter } from "./components/FeedFooter"
-import { createStyles } from "./styles"
-import type { Theme } from "./styles"
-import { tokens } from "./styles"
+import { createStyles, tokens, visuallyHidden, type Theme } from "./styles"
 import { createRecipientSessionSource, sessionUnavailable, type RecipientSessionProvider } from "./recipientSession"
 
 type Align = "start" | "center" | "end"
@@ -107,6 +105,7 @@ function NotificationFeed({
     notifications,
     liveArrivalCount,
     isLoading,
+    hasLoadedHistory,
     nextCursor,
     isLoadingMore,
     historyPageError,
@@ -224,6 +223,9 @@ function NotificationFeed({
     )
   }
 
+  const initialLoadStatus = isLoading ? loadingNotificationsMessage : error
+  const loadingStatus = isCardOpen && !hasLoadedHistory ? initialLoadStatus : null
+
   return (
     <div
       ref={anchorRef}
@@ -235,6 +237,8 @@ function NotificationFeed({
         closeAndFocusBell()
       }}
     >
+      <span role="status" style={visuallyHidden}>{loadingStatus}</span>
+
       <BellIcon
         count={notifications.length}
         theme={currentTheme}
@@ -317,6 +321,7 @@ function NotificationFeed({
               {dismissalError && <p role="alert">{dismissalError}</p>}
 
               <div
+                aria-busy={isLoading}
                 style={{
                   display: "flex",
                   flexDirection: "column",

@@ -28,6 +28,7 @@ type FeedState = {
   liveArrivalCount: number
   expiresAt: number | null
   isLoading: boolean
+  hasLoadedHistory: boolean
   nextCursor: string | null
   isLoadingMore: boolean
   historyPageError: string | null
@@ -42,6 +43,7 @@ function initialState(source: RecipientSessionSource): FeedState {
     liveArrivalCount: 0,
     expiresAt: null,
     isLoading: source.enabled,
+    hasLoadedHistory: false,
     nextCursor: null,
     isLoadingMore: false,
     historyPageError: null,
@@ -152,6 +154,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           expiresAt: result.expiresAt,
           nextCursor,
           isLoading: false,
+          hasLoadedHistory: true,
           isLoadingMore: false,
           error: null,
         }

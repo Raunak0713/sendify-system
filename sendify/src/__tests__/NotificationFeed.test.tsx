@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { act, render, screen, waitFor, fireEvent } from "@testing-library/react"
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react"
 import { NotificationFeed } from "../NotificationFeed"
 
 // Must use vi.hoisted so it's defined before the vi.mock factory runs
@@ -111,17 +111,42 @@ describe("NotificationFeed", () => {
     })
   })
 
-  it("shows loading state while fetching", () => {
-    // Don't resolve the fetch — keep it pending
-    mockFetch.mockReturnValueOnce(new Promise(() => {}))
+  it.each([
+    { result: "success", visible: "No notifications yet", announcement: "" },
+    { result: "failure", visible: "Failed to load notifications", announcement: "Unable to load notifications. Please try again." },
+  ])("announces a delayed first load before $result", async ({ result, visible, announcement }) => {
+    let completeRequest: (response: Response) => void = () => {}
+    mockFetch.mockReturnValueOnce(new Promise<Response>((resolve) => {
+      completeRequest = resolve
+    }))
 
     render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
-    const bell = screen.getByRole("button", { name: /notifications/i })
-    fireEvent.click(bell)
+    const closedStatuses = screen.getAllByRole("status")
+    expect(closedStatuses.every((status) => !status.textContent)).toBe(true)
 
-    // Card renders with skeleton bars (the spinner element)
+    fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
     const dialog = screen.getByRole("dialog", { name: "Notifications" })
-    expect(dialog).toBeDefined()
+    const loadingLabel = within(dialog).getByText("Loading notifications…")
+    const busyContent = loadingLabel.closest("[aria-busy]")
+    expect(busyContent?.getAttribute("aria-busy")).toBe("true")
+    expect(loadingLabel.closest('[aria-hidden="true"]')).toBeTruthy()
+
+    const announcements = screen.getAllByRole("status").filter((status) => status.textContent)
+    expect(announcements.map((status) => status.textContent)).toEqual(["Loading notifications…"])
+    const [loadingStatus] = announcements
+    expect(closedStatuses).toContain(loadingStatus)
+
+    await act(async () => {
+      completeRequest(result === "success"
+        ? Response.json({ success: true, notifications: [] })
+        : new Response(null, { status: 500 }))
+    })
+
+    expect(within(dialog).getByText(visible)).toBeDefined()
+    expect(busyContent?.getAttribute("aria-busy")).toBe("false")
+    expect(screen.getAllByRole("status")).toContain(loadingStatus)
+    expect(loadingStatus.textContent).toBe(announcement)
+    expect(within(dialog).queryByText("Loading notifications…")).toBeNull()
   })
 
   it("shows error state on fetch failure", async () => {
@@ -144,7 +169,7 @@ describe("NotificationFeed", () => {
     fireEvent.click(bell)
 
     await waitFor(() => {
-      expect(screen.getByText("Unable to load notifications. Please try again.")).toBeDefined()
+      expect(within(screen.getByRole("dialog")).getByText("Unable to load notifications. Please try again.")).toBeDefined()
     })
   })
 
@@ -407,12 +432,12 @@ describe("NotificationFeed", () => {
   it("disables the feed when a recipient session is missing or already expired", async () => {
     const view = render(<NotificationFeed userId="test-user" />)
     fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
-    expect(await screen.findByText("Your notification session is unavailable or expired.")).toBeDefined()
+    expect(await within(screen.getByRole("dialog")).findByText("Your notification session is unavailable or expired.")).toBeDefined()
 
     const expiredSession = vi.fn(async () => ({ recipientSession: recipientToken, expiresAt: Date.now() - 1 }))
     view.rerender(<NotificationFeed userId="test-user" getRecipientSession={expiredSession} />)
     await waitFor(() => expect(expiredSession).toHaveBeenCalledTimes(1))
-    expect(await screen.findByText("Your notification session is unavailable or expired.")).toBeDefined()
+    expect(await within(screen.getByRole("dialog")).findByText("Your notification session is unavailable or expired.")).toBeDefined()
     expect(mockFetch).not.toHaveBeenCalled()
   })
 
@@ -433,7 +458,7 @@ describe("NotificationFeed", () => {
     mockFetch.mockResolvedValue({ status: 401, ok: false })
     act(() => triggerSocket("connect"))
 
-    expect(await screen.findByText("Your notification session is unavailable or expired.")).toBeDefined()
+    expect(await within(screen.getByRole("dialog")).findByText("Your notification session is unavailable or expired.")).toBeDefined()
     expect(provideSession).toHaveBeenCalledTimes(2)
     expect(mockFetch).toHaveBeenCalledTimes(3)
     act(() => oldSocketListener({ notificationId: "late-1", content: "Late private delivery" }))

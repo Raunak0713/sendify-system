@@ -8,6 +8,8 @@ type LoadingStateProps = {
   theme: Theme
 }
 
+export const loadingNotificationsMessage = "Loading notifications…"
+
 const skeletonWidths = ["75%", "90%", "60%"]
 
 export function LoadingState({ theme }: LoadingStateProps) {
@@ -15,6 +17,7 @@ export function LoadingState({ theme }: LoadingStateProps) {
 
   return (
     <div
+      aria-hidden="true"
       style={{
         display: "flex",
         flexDirection: "column",
@@ -43,6 +46,8 @@ export function LoadingState({ theme }: LoadingStateProps) {
           marginBottom: tokens.spacing.sm,
         }}
       />
+
+      <p style={{ ...styles.emptyTitle, margin: 0 }}>{loadingNotificationsMessage}</p>
 
       {/* Skeleton bars */}
       <div
