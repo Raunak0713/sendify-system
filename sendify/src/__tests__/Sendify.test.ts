@@ -165,15 +165,59 @@ describe("Sendify", () => {
       await expect(s.sendNotifications(["user-1"], "hello")).rejects.toThrow()
     })
 
-    it("returns { success: boolean } on success", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      })
+    it.each([
+      { success: true },
+      {
+        success: true,
+        notificationId: "notification-1",
+        delivery: "queued",
+        data: { notificationId: "notification-1", delivery: "queued" },
+      },
+    ])("preserves an accepted response: %j", async (response) => {
+      mockFetch.mockResolvedValueOnce(Response.json(response))
 
       const s = new Sendify("key-1", "project-1")
-      const result = await s.sendNotifications(["user-1"], "hello")
-      expect(result).toEqual({ success: true })
+      await expect(s.sendNotifications(["user-1"], "hello")).resolves.toEqual(response)
+    })
+
+    it.each([
+      { name: "malformed JSON", body: '{"success":', type: "application/json" },
+      { name: "non-JSON body", body: "<html>Upstream error</html>", type: "text/html" },
+    ])("reports an invalid response code for $name", async ({ body, type }) => {
+      mockFetch.mockResolvedValueOnce(new Response(body, { headers: { "Content-Type": type } }))
+
+      const s = new Sendify("key-1", "project-1")
+      await expect(s.sendNotifications(["user-1"], "hello")).rejects.toMatchObject({
+        code: "INVALID_SEND_RESPONSE",
+        message: "Sendify: Invalid send response",
+      })
+    })
+
+    it.each([
+      { name: "null", response: null },
+      { name: "an array", response: [{ success: true }] },
+      { name: "a missing success flag", response: { delivery: "queued" } },
+      { name: "a string success flag", response: { success: "true" } },
+      { name: "a non-string notification ID", response: { success: true, notificationId: 123 } },
+      { name: "a blank notification ID", response: { success: true, notificationId: " " } },
+      { name: "an unknown delivery state", response: { success: true, delivery: "pending" } },
+    ])("rejects a JSON response with $name", async ({ response }) => {
+      mockFetch.mockResolvedValueOnce(Response.json(response))
+
+      const s = new Sendify("key-1", "project-1")
+      await expect(s.sendNotifications(["user-1"], "hello")).rejects.toMatchObject({
+        code: "INVALID_SEND_RESPONSE",
+      })
+    })
+
+    it("reports a negative acknowledgment as a rejection", async () => {
+      mockFetch.mockResolvedValueOnce(Response.json({ success: false, error: "Rejected by upstream" }))
+
+      const s = new Sendify("key-1", "project-1")
+      await expect(s.sendNotifications(["user-1"], "hello")).rejects.toMatchObject({
+        code: "SEND_REJECTED",
+        message: "Sendify: Notification was rejected",
+      })
     })
 
     it("uses custom baseUrl when provided", async () => {

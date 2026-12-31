@@ -32,6 +32,8 @@ await sendify.sendNotifications(
 
 A successful send returns a `notificationId` and `delivery: "queued"` after the notification and its dispatch work are stored. If the result is uncertain, retry with the same payload (including recipient order) and idempotency key to recover the same notification ID. Use a new key for each new send. Keys accept 1–128 letters, digits, periods, underscores, colons, or hyphens.
 
+The SDK requires a JSON acknowledgment with `success: true`. It throws an error with code `SEND_REJECTED` for `success: false` in a successful HTTP response and `INVALID_SEND_RESPONSE` when that response cannot be decoded as a valid acknowledgment.
+
 ### Client-side: Displaying notifications
 
 ```tsx

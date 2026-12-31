@@ -10,6 +10,26 @@ export type SendNotificationOptions = {
   idempotencyKey?: string
 }
 
+type SendNotificationResult = {
+  success: true
+  notificationId?: string
+  delivery?: "queued" | "published" | "unavailable"
+}
+
+function invalidSendResponse() {
+  return Object.assign(new Error("Sendify: Invalid send response"), { code: "INVALID_SEND_RESPONSE" });
+}
+
+function isAcceptedSend(value: unknown): value is SendNotificationResult {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const result = value as Record<string, unknown>;
+  return result.success === true &&
+    (result.notificationId === undefined ||
+      (typeof result.notificationId === "string" && result.notificationId.trim().length > 0)) &&
+    (result.delivery === undefined || result.delivery === "queued" ||
+      result.delivery === "published" || result.delivery === "unavailable");
+}
+
 const defaultBaseUrl = "https://sendify.100xbuild.com";
 const loopbackHostnames = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -78,11 +98,17 @@ class Sendify {
       throw new Error(`Sendify: Failed to send notification (${response.status}): ${response.statusText}`);
     }
 
-    return response.json() as Promise<{
-      success: boolean
-      notificationId?: string
-      delivery?: "queued" | "published" | "unavailable"
-    }>;
+    let result: unknown;
+    try {
+      result = await response.json();
+    } catch {
+      throw invalidSendResponse();
+    }
+    if (typeof result === "object" && result !== null && "success" in result && result.success === false) {
+      throw Object.assign(new Error("Sendify: Notification was rejected"), { code: "SEND_REJECTED" });
+    }
+    if (!isAcceptedSend(result)) throw invalidSendResponse();
+    return result;
   }
 }
 
