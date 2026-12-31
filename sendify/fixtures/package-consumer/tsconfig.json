@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "isolatedModules": true,
+    "esModuleInterop": true
+  },
+  "include": ["app/**/*.tsx", "vite-app.tsx", "feed.tsx", "next-env.d.ts", ".next/types/**/*.ts"]
+}

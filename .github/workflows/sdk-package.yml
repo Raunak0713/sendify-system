@@ -27,3 +27,25 @@ jobs:
       - name: Build, pack, and install from a clean checkout
         working-directory: sendify
         run: npm run verify:archive
+
+  consumer:
+    name: Packed SDK consumer (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [next, react]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: sendify/package-lock.json
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify
+      - run: npm run verify:consumer -- ${{ matrix.target }}
+        working-directory: sendify

@@ -87,6 +87,23 @@ try {
     `import { Sendify } from "sendify/server";
      new Sendify("fixture-key", "fixture-project");`,
   ])
+  // The package root must also select the server-only build under the RSC condition.
+  runInConsumer(consumer, [
+    "--conditions=react-server",
+    "--input-type=commonjs",
+    "--eval",
+    `const { Sendify } = require("sendify");
+     const sender = new Sendify("fixture-key", "fixture-project");
+     if (typeof sender.sendNotifications !== "function") process.exit(1);`,
+  ])
+  runInConsumer(consumer, [
+    "--conditions=react-server",
+    "--input-type=module",
+    "--eval",
+    `import { Sendify } from "sendify";
+     const sender = new Sendify("fixture-key", "fixture-project");
+     if (typeof sender.sendNotifications !== "function") process.exit(1);`,
+  ])
 
   // The browser entries now get the declared peer dependencies.
   for (const entry of readdirSync(join(packageRoot, "node_modules"))) {

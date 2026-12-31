@@ -1,0 +1,26 @@
+{
+  "name": "sendify-package-consumer-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit --strict --module Node16 --target ES2022 node/entries.cts node/entries.mts",
+    "build:next": "next build",
+    "build:react": "vite build",
+    "start:next": "next start --hostname 127.0.0.1 --port 4173",
+    "start:react": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "smoke": "playwright test"
+  },
+  "dependencies": {
+    "framer-motion": "12.40.0",
+    "lucide-react": "0.477.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "22.19.19",
+    "@types/react": "19.0.10",
+    "@types/react-dom": "19.0.4",
+    "typescript": "5.9.3"
+  }
+}
