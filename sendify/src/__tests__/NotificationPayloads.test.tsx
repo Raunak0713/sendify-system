@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { NotificationFeed } from "../NotificationFeed"
+import { parseHistoryPage } from "../payloads"
 
 const socketHandlers = vi.hoisted(() => ({}) as Record<string, (...args: unknown[]) => void>)
 
@@ -21,16 +22,30 @@ const session = async () => ({
 afterEach(() => {
   Object.keys(socketHandlers).forEach((key) => delete socketHandlers[key])
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
-it("keeps valid history records and drops malformed ones, including invalid timestamps", async () => {
-  const fetchHistory = vi.fn().mockResolvedValueOnce(Response.json({
+it("normalizes history dates and keeps valid rows with missing or unusable dates", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date("2026-12-31T12:00:00.000Z"))
+
+  const page = {
     success: true,
+    nextCursor: "fixture-next-page",
     notifications: [
-      { _id: "valid", content: "Valid row", buttonText: "View", buttonUrl: "https://example.test/item", _creationTime: 1_700_000_000_000 },
-      { _id: "bad-timestamp", content: "Kept without timestamp", _creationTime: 1e30 },
-      { _id: "bad-timestamp-type", content: "Kept with string timestamp", _creationTime: "not-a-date" },
+      {
+        _id: "valid",
+        projectId: "fixture-project",
+        content: "Valid row",
+        buttonText: "View",
+        buttonUrl: "https://example.test/item",
+        _creationTime: 1_700_000_000_000,
+      },
       { _id: "empty-content", content: "" },
+      { _id: "legacy-date", content: "Legacy date", _creationTime: "2024-01-01T00:30:00+02:00" },
+      { _id: "missing-date", content: "Missing date" },
+      { _id: "bad-timestamp", content: "Out of range date", _creationTime: 1e30 },
+      { _id: "bad-timestamp-type", content: "Malformed date", _creationTime: "not-a-date" },
       { _id: "oversized-content", content: "x".repeat(281) },
       { _id: "field-shape-v2", content: { body: "unsupported revision" } },
       { _id: 42, content: "Numeric id" },
@@ -38,16 +53,35 @@ it("keeps valid history records and drops malformed ones, including invalid time
       "string row",
       { content: "Missing id" },
     ],
-  }))
-  vi.stubGlobal("fetch", fetchHistory)
+  }
+  expect(parseHistoryPage(page)).toStrictEqual({
+    cursor: "fixture-next-page",
+    dropped: 7,
+    records: [
+      {
+        notificationId: "valid",
+        content: "Valid row",
+        buttonText: "View",
+        buttonUrl: "https://example.test/item",
+        timestamp: "2023-11-14T22:13:20.000Z",
+      },
+      { notificationId: "legacy-date", content: "Legacy date", timestamp: "2023-12-31T22:30:00.000Z" },
+      { notificationId: "missing-date", content: "Missing date" },
+      { notificationId: "bad-timestamp", content: "Out of range date" },
+      { notificationId: "bad-timestamp-type", content: "Malformed date" },
+    ],
+  })
 
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(page)))
   render(<NotificationFeed userId="payload-fixture" getRecipientSession={session} />)
   fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
   const list = await screen.findByRole("list", { name: "Notifications" })
   expect(within(list).getAllByRole("listitem").map((row) => row.querySelector("p")?.textContent)).toEqual([
     "Valid row",
-    "Kept without timestamp",
-    "Kept with string timestamp",
+    "Legacy date",
+    "Missing date",
+    "Out of range date",
+    "Malformed date",
   ])
 })
 

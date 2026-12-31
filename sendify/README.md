@@ -68,6 +68,8 @@ Implement `/api/notification-session` on your backend. Verify the host's signed-
 
 The example uses a same-origin REST proxy with `realtime={false}`, so it makes no relay connection. Forward `POST /api/v1/get-notifications` and `POST /api/v1/delete-notifications` to your Sendify API, including the request's `Authorization` header and any JSON body.
 
+History returns `{ success: true, notifications, nextCursor? }`. Each row uses `_id`, `content`, optional action fields, and an optional `_creationTime` in Unix milliseconds. The SDK normalizes valid timestamps, including legacy ISO date strings, to UTC. Missing or invalid dates are omitted from otherwise valid rows. Rows with invalid IDs or content are skipped, and a malformed page envelope fails the history request.
+
 Dismissal is scoped to the recipient, not a global delete: the row is removed only after `POST /api/v1/delete-notifications` confirms the recipient-scoped dismissal. A denied or offline request keeps the row and shows a retryable message, and other recipients and projects keep their own view.
 
 The feed requests a session when it mounts, when the current session expires, and when the live connection reconnects. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged. Render with `enabled={false}` while consent or sign-in is pending: the feed then makes no history or relay requests until `enabled` becomes `true`.
