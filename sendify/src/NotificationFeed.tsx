@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useMemo, useCallback } from "react"
+import { useState, useMemo, useCallback, useId } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { useNotifications } from "./hooks/useNotifications"
 import { useNotificationSocket } from "./hooks/useNotificationSocket"
@@ -61,6 +61,7 @@ function NotificationFeed({
   socketUrl,
 }: NotificationFeedProps) {
   const [isCardOpen, setIsCardOpen] = useState(false)
+  const panelId = useId()
 
   const apiBase = useMemo(
     () => (baseUrl ?? "https://sendify.100xbuild.com").replace(/\/+$/, ""),
@@ -130,61 +131,67 @@ function NotificationFeed({
 
   return (
     <div style={{ position: "relative", display: "inline-block" }}>
-      <BellIcon count={notifications.length} theme={currentTheme} onClick={toggleCard} />
+      <BellIcon
+        count={notifications.length}
+        theme={currentTheme}
+        expanded={isCardOpen}
+        panelId={panelId}
+        onClick={toggleCard}
+      />
 
-      <AnimatePresence>
-        {isCardOpen && (
-          <motion.div
-            role="dialog"
-            aria-label="Notifications"
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            transition={{
-              duration: 0.4,
-              type: "spring",
-              stiffness: 300,
-              damping: 25,
-            }}
-            style={{
-              position: "absolute",
-              top: "60px",
-              left: cardLeft,
-              transform: cardTransform,
-              width: "min(420px, 90vw)",
-              maxHeight: "80vh",
-              minHeight: "400px",
-              background: styles.card.background,
-              borderRadius: styles.card.borderRadius,
-              boxShadow: styles.card.boxShadow,
-              padding: tokens.spacing.xl,
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-              border: styles.card.border,
-              backdropFilter: "blur(12px)",
-              WebkitBackdropFilter: "blur(12px)",
-            }}
-          >
-            <h2 style={styles.title}>Notifications</h2>
-            {dismissalError && <p role="alert">{dismissalError}</p>}
-
-            <div
+      <div id={panelId} role="dialog" aria-label="Notifications" aria-hidden={!isCardOpen}>
+        <AnimatePresence>
+          {isCardOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -20, scale: 0.95 }}
+              transition={{
+                duration: 0.4,
+                type: "spring",
+                stiffness: 300,
+                damping: 25,
+              }}
               style={{
+                position: "absolute",
+                top: "60px",
+                left: cardLeft,
+                transform: cardTransform,
+                width: "min(420px, 90vw)",
+                maxHeight: "80vh",
+                minHeight: "400px",
+                background: styles.card.background,
+                borderRadius: styles.card.borderRadius,
+                boxShadow: styles.card.boxShadow,
+                padding: tokens.spacing.xl,
                 display: "flex",
                 flexDirection: "column",
-                flex: 1,
-                overflow: "hidden",
-                position: "relative",
+                justifyContent: "space-between",
+                border: styles.card.border,
+                backdropFilter: "blur(12px)",
+                WebkitBackdropFilter: "blur(12px)",
               }}
             >
-              {cardContent}
-            </div>
+              <h2 style={styles.title}>Notifications</h2>
+              {dismissalError && <p role="alert">{dismissalError}</p>}
 
-            <FeedFooter theme={currentTheme} />
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  flex: 1,
+                  overflow: "hidden",
+                  position: "relative",
+                }}
+              >
+                {cardContent}
+              </div>
+
+              <FeedFooter theme={currentTheme} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </div>
   )
 }

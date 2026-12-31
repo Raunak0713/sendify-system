@@ -48,7 +48,40 @@ describe("NotificationFeed", () => {
 
     const bell = screen.getByRole("button", { name: /notifications/i })
     expect(bell).toBeDefined()
-    expect(bell.getAttribute("tabindex")).toBe("0")
+    expect(bell).toBeInstanceOf(HTMLButtonElement)
+    expect(bell.getAttribute("type")).toBe("button")
+    expect(bell.getAttribute("aria-expanded")).toBe("false")
+  })
+
+  it("exposes independent expansion and stable panel relationships in a host form", () => {
+    const submit = vi.fn((event) => event.preventDefault())
+    render(
+      <form onSubmit={submit}>
+        <NotificationFeed userId="first-user" />
+        <NotificationFeed userId="second-user" />
+      </form>,
+    )
+
+    const [first, second] = screen.getAllByRole("button", { name: "Notifications" })
+    const firstPanelId = first.getAttribute("aria-controls")
+    const secondPanelId = second.getAttribute("aria-controls")
+    expect(firstPanelId).toBeTruthy()
+    expect(secondPanelId).toBeTruthy()
+    expect(firstPanelId).not.toBe(secondPanelId)
+
+    fireEvent.click(first)
+    expect(first.getAttribute("aria-expanded")).toBe("true")
+    expect(second.getAttribute("aria-expanded")).toBe("false")
+    expect(screen.getByRole("dialog").id).toBe(firstPanelId)
+
+    fireEvent.click(second)
+    expect(screen.getAllByRole("dialog").map(({ id }) => id)).toEqual([firstPanelId, secondPanelId])
+
+    fireEvent.click(first)
+    expect(first.getAttribute("aria-expanded")).toBe("false")
+    expect(screen.getByRole("dialog").id).toBe(secondPanelId)
+    expect(document.getElementById(firstPanelId!)?.getAttribute("aria-hidden")).toBe("true")
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it("toggles card open and shows empty state", async () => {

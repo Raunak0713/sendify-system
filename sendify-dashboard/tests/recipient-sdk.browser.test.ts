@@ -265,8 +265,8 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
     async function open(mode: string) {
       await command("Page.navigate", { url: `${hostUrl}/?mode=${mode}` })
       await until("the requested host page", async () => (await evaluate("location.href")) === `${hostUrl}/?mode=${mode}`)
-      await until("the feed button", () => evaluate(`Boolean(document.querySelector('[role=button][aria-label^="Notifications"]'))`))
-      await evaluate(`document.querySelector('[role=button][aria-label^="Notifications"]').click()`)
+      await until("the feed button", () => evaluate(`Boolean(document.querySelector(':is(button,[role=button])[aria-label^="Notifications"]'))`))
+      await evaluate(`document.querySelector(':is(button,[role=button])[aria-label^="Notifications"]').click()`)
     }
 
     const visible = (text: string) => evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`)

@@ -9,10 +9,12 @@ import { createStyles, tokens } from "../styles"
 type BellIconProps = {
   count: number
   theme: Theme
+  expanded: boolean
+  panelId: string
   onClick: () => void
 }
 
-export function BellIcon({ count, theme, onClick }: BellIconProps) {
+export function BellIcon({ count, theme, expanded, panelId, onClick }: BellIconProps) {
   const styles = createStyles(theme)
   const [prevCount, setPrevCount] = useState(count)
 
@@ -22,27 +24,23 @@ export function BellIcon({ count, theme, onClick }: BellIconProps) {
 
   const justIncreased = count > prevCount
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault()
-      onClick()
-    }
-  }
-
   return (
-    <motion.div
-      role="button"
-      tabIndex={0}
+    <motion.button
+      type="button"
       aria-label={
         count > 0
           ? `Notifications (${count > 9 ? "9+" : count} unread)`
           : "Notifications"
       }
-      aria-expanded={false}
-      onKeyDown={handleKeyDown}
+      aria-expanded={expanded}
+      aria-controls={panelId}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+      }}
       style={{
         position: "relative",
         fontSize: "2rem",
+        fontFamily: "inherit",
         cursor: "pointer",
         color: styles.bellIcon.color,
         display: "flex",
@@ -71,11 +69,12 @@ export function BellIcon({ count, theme, onClick }: BellIconProps) {
       transition={{ type: "spring", stiffness: 400, damping: 17 }}
       onClick={onClick}
     >
-      <Bell />
+      <Bell aria-hidden="true" />
 
       {count > 0 && (
-        <motion.div
+        <motion.span
           key="badge"
+          aria-hidden="true"
           initial={
             justIncreased ? { scale: 1.3 } : { scale: 0 }
           }
@@ -105,8 +104,8 @@ export function BellIcon({ count, theme, onClick }: BellIconProps) {
           }}
         >
           {count > 9 ? "9+" : count}
-        </motion.div>
+        </motion.span>
       )}
-    </motion.div>
+    </motion.button>
   )
 }
