@@ -3,7 +3,9 @@ name: SDK package gate
 on:
   pull_request:
   push:
-    branches: [main]
+    paths:
+      - "sendify/**"
+      - ".github/workflows/sdk-package.yml"
 
 permissions:
   contents: read
@@ -27,3 +29,28 @@ jobs:
       - name: Build, pack, and install from a clean checkout
         working-directory: sendify
         run: npm run verify:archive
+        env:
+          SDK_ARCHIVE_OUTPUT: ${{ runner.temp }}/sendify-archive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sendify-archive
+          path: ${{ runner.temp }}/sendify-archive/*.tgz
+          if-no-files-found: error
+  browser:
+    name: Packed React and App Router consumers
+    needs: archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sendify-archive
+          path: ${{ runner.temp }}/sendify-archive
+      - run: npm run verify:consumer -- "$RUNNER_TEMP"/sendify-archive/*.tgz
+        working-directory: sendify

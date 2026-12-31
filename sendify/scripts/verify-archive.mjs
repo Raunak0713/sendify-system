@@ -111,6 +111,11 @@ try {
   ])
   assert(rendered.endsWith("rendered"), "client entry did not render")
 
+  if (process.env.SDK_ARCHIVE_OUTPUT) {
+    mkdirSync(process.env.SDK_ARCHIVE_OUTPUT, { recursive: true })
+    cpSync(archivePath, join(process.env.SDK_ARCHIVE_OUTPUT, archiveName))
+  }
+
   console.log(`verify-archive: ${archiveName} sha256=${checksum}`)
   console.log(`verify-archive: ${entries.length} entries; server and client entries resolved`)
 } finally {
