@@ -35,6 +35,7 @@ export default defineSchema({
     providerOrderId: v.optional(v.string()),
     settledPaymentId: v.optional(v.string()),
   })
+    .index("by_owner", ["ownerId"])
     .index("by_owner_and_intent", ["ownerId", "idempotencyKey"])
     .index("by_provider_order", ["providerOrderId"]),
 
@@ -43,7 +44,9 @@ export default defineSchema({
     providerPaymentId: v.string(),
     status: v.union(v.literal("authorized"), v.literal("failed"), v.literal("captured"), v.literal("refunded")),
     refundedAmount: v.number(),
-  }).index("by_provider_payment", ["providerPaymentId"]),
+  })
+    .index("by_provider_payment", ["providerPaymentId"])
+    .index("by_order_and_status", ["orderId", "status"]),
 
   billingProviderEvents: defineTable({
     providerEventId: v.string(),

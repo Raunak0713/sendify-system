@@ -38,6 +38,7 @@ async function setupOrder() {
     t,
     owner,
     ownerId,
+    receipt,
     signal: { fulfillmentToken, providerOrderId, providerPaymentId: "pay_ledgerFixture", amount, currency },
   }
 }
@@ -88,6 +89,48 @@ it("posts one capture under duplicate concurrent signals and reconciles cumulati
   ])
   const events = await t.run((ctx) => ctx.db.query("billingProviderEvents").collect())
   expect(events.filter((event) => event.providerEventId === "captured")).toHaveLength(1)
+})
+
+it("pages only the current owner's purchase references and follows the verified payment state", async () => {
+  const { t, owner, receipt, signal } = await setupOrder()
+  const otherOwner = t.withIdentity({ subject: "ledger-unrelated-owner" })
+  await otherOwner.mutation(api.owner.createOwner, {
+    name: "Unrelated owner", email: "unrelated@example.test", profileImg: "",
+  })
+  const args = { paginationOpts: { numItems: 1, cursor: null } }
+  await expect(t.query(api.billing.getPurchaseHistory, args)).resolves.toMatchObject({ page: [] })
+  await expect(otherOwner.query(api.billing.getPurchaseHistory, args)).resolves.toMatchObject({ page: [] })
+
+  const newReceipt = "fixture-newer-receipt"
+  await owner.mutation(api.billing.reserveOrder, {
+    fulfillmentToken, idempotencyKey: randomUUID(), quote: { packId: "pack-3000" }, receipt: newReceipt,
+  })
+  const newest = await owner.query(api.billing.getPurchaseHistory, args)
+  expect(newest.page).toMatchObject([{ reference: newReceipt, status: "started" }])
+  expect(newest.isDone).toBe(false)
+  const original = () => owner.query(api.billing.getPurchaseHistory, {
+    paginationOpts: { numItems: 1, cursor: newest.continueCursor },
+  })
+
+  await t.action(api.billing.applyProviderSignal, { ...signal, status: "authorized" })
+  const pending = await original()
+  expect(pending.page).toEqual([{
+    reference: receipt, amountPaise: 9_900, currency: "INR", notifications: 1_000,
+    createdAt: expect.any(Number), status: "pending",
+  }])
+
+  // Another failed attempt cannot hide a payment that is still awaiting capture.
+  await t.action(api.billing.applyProviderSignal, {
+    ...signal, providerPaymentId: "pay_failedFixture", status: "failed",
+  })
+  expect((await original()).page[0]?.status).toBe("pending")
+
+  await t.action(api.billing.applyProviderSignal, { ...signal, status: "captured" })
+  expect((await original()).page).toMatchObject([{ reference: receipt, status: "credited", creditedNotifications: 1_000 }])
+  await t.action(api.billing.applyProviderSignal, { ...signal, status: "refunded", amountRefunded: signal.amount / 4 })
+  expect((await original()).page).toMatchObject([{ reference: receipt, status: "partially_refunded", creditedNotifications: 750 }])
+  await t.action(api.billing.applyProviderSignal, { ...signal, status: "refunded", amountRefunded: signal.amount })
+  expect((await original()).page).toEqual([{ ...pending.page[0], status: "refunded" }])
 })
 
 it("ignores an uncaptured fully refunded attempt and credits the current payment net of a prior partial refund", async () => {

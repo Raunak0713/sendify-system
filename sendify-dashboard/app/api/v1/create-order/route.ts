@@ -127,6 +127,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         orderId,
+        reference: reserved.receipt,
         amount: reserved.amount,
         currency: reserved.currency,
         notifications: reserved.notifications,

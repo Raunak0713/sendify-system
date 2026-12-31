@@ -1,24 +1,30 @@
 /// <reference types="vite/client" />
 
-import { render, screen } from "@testing-library/react"
+import { render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { convexTest } from "convex-test"
-import { useQuery } from "convex/react"
+import { usePaginatedQuery, useQuery } from "convex/react"
 import { getFunctionName } from "convex/server"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import DashboardPage from "../app/(main)/dashboard/page"
 import BillingPage from "../app/(main)/dashboard/billing/page"
 import { api } from "../convex/_generated/api"
 import schema from "../convex/schema"
 
 vi.mock("@clerk/nextjs", () => ({ useAuth: () => ({ isLoaded: true }) }))
-vi.mock("convex/react", () => ({ useQuery: vi.fn() }))
+vi.mock("convex/react", () => ({ usePaginatedQuery: vi.fn(), useQuery: vi.fn() }))
 vi.mock("next/link", () => ({ default: (props: React.ComponentProps<"a">) => <a {...props} /> }))
 
 const modules = import.meta.glob("../convex/**/*.ts")
 
+beforeEach(() => {
+  vi.mocked(usePaginatedQuery).mockReturnValue({ results: [], status: "Exhausted", isLoading: false, loadMore: vi.fn() })
+})
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   vi.resetAllMocks()
 })
 
@@ -38,11 +44,15 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   function Pages() {
     return <><DashboardPage /><BillingPage /></>
   }
-  const { rerender } = render(<Pages />)
+  let view = render(<Pages />)
 
   async function refresh() {
     balance = await owner.query(api.owner.checkExisting, {})
-    rerender(<Pages />)
+    const history = await owner.query(api.billing.getPurchaseHistory, { paginationOpts: { numItems: 15, cursor: null } })
+    vi.mocked(usePaginatedQuery).mockReturnValue({
+      results: history.page, status: "Exhausted", isLoading: false, loadMore: vi.fn(),
+    })
+    view.rerender(<Pages />)
   }
 
   function expectUsage(allocation: string, charged: string, remaining: string, percent: string) {
@@ -86,10 +96,35 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   if (order.status !== "reserved") throw new Error("Could not reserve the usage fixture order")
   const { id, amount, currency } = order
   await owner.mutation(api.billing.attachProviderOrder, { fulfillmentToken, id, providerOrderId, amount, currency, receipt })
-  await expect(backend.action(api.billing.applyProviderSignal, {
-    fulfillmentToken, providerOrderId, providerPaymentId: "pay_usageFixture", amount, currency, status: "captured",
-  })).resolves.toMatchObject({ outcome: "credited", creditedNotifications: 1_000 })
+  const signal = { fulfillmentToken, providerOrderId, providerPaymentId: "pay_usageFixture", amount, currency }
+  await expect(backend.action(api.billing.applyProviderSignal, { ...signal, status: "authorized" }))
+    .resolves.toMatchObject({ outcome: "pending" })
   await refresh()
+  view.unmount()
+
+  const user = userEvent.setup()
+  const copy = vi.spyOn(navigator.clipboard, "writeText")
+  view = render(<Pages />)
+  const history = within(screen.getByRole("region", { name: "Purchase history" }))
+  expect(history.getByText("Awaiting capture")).toBeVisible()
+  expect(history.getByText(/INR\s*99/)).toBeVisible()
+  expect(history.getByText("1,000 notifications in order")).toBeVisible()
+  expect(history.getByText(receipt)).toBeVisible()
+  expect(history.getByRole("time")).toHaveAttribute("datetime")
+  expectUsage("5,000", "4,999", "1", "99")
+  const copyButton = history.getByRole("button", { name: `Copy support reference ${receipt}` })
+  await user.click(copyButton)
+  expect(copy).toHaveBeenCalledWith(receipt)
+  expect(history.getByText("Support reference copied.")).toBeVisible()
+  copy.mockRejectedValueOnce(new Error("Clipboard denied"))
+  await user.click(copyButton)
+  expect(history.getByText("Could not copy the support reference. Select and copy it manually.")).toBeVisible()
+
+  await expect(backend.action(api.billing.applyProviderSignal, { ...signal, status: "captured" }))
+    .resolves.toMatchObject({ outcome: "credited", creditedNotifications: 1_000 })
+  await refresh()
+  expect(history.getByText("Credited")).toBeVisible()
+  expect(history.getByText(receipt)).toBeVisible()
   expectUsage("6,000", "4,999", "1,001", "83")
 })
 

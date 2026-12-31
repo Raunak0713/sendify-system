@@ -1,11 +1,14 @@
 import { v } from "convex/values"
-import { action, internalMutation, mutation, query } from "./_generated/server"
+import { paginationOptsValidator } from "convex/server"
+import { action, internalMutation, mutation, query, type QueryCtx } from "./_generated/server"
 import { internal } from "./_generated/api"
+import type { Doc } from "./_generated/dataModel"
 import { getAuthenticatedOwner } from "./ownerIdentity"
 import { calculateNotifications, NOTIFICATION_PACKS } from "../lib/constants"
 
 const quoteInput = v.union(v.object({ packId: v.string() }), v.object({ amountPaise: v.number() }))
 const quoteVersion = 1
+const purchasePageSize = 15
 
 async function requireFulfillmentToken(fulfillmentToken: string) {
   const expected = process.env.BILLING_FULFILLMENT_TOKEN
@@ -118,6 +121,63 @@ export const getOrder = query({
     if (!order || order.ownerId !== owner._id) return null
 
     return { providerOrderId, ownerId: order.ownerId, amount: order.amount, currency: order.currency }
+  },
+})
+
+function notificationsAfterRefund(order: Doc<"billingOrders">, refundedAmount: number) {
+  return Math.floor(order.notifications * (order.amount - refundedAmount) / order.amount)
+}
+
+async function getPurchaseStatus(ctx: QueryCtx, order: Doc<"billingOrders">) {
+  const { settledPaymentId } = order
+  if (settledPaymentId) {
+    const payment = await ctx.db.query("billingPayments")
+      .withIndex("by_provider_payment", (q) => q.eq("providerPaymentId", settledPaymentId))
+      .unique()
+    if (payment?.status === "captured") {
+      const status = payment.refundedAmount > 0 ? "partially_refunded" : "credited"
+      return { status, creditedNotifications: notificationsAfterRefund(order, payment.refundedAmount) } as const
+    }
+    if (payment?.status === "refunded") return { status: "refunded" } as const
+  }
+
+  const findAttempt = (status: "authorized" | "failed" | "refunded") =>
+    ctx.db.query("billingPayments")
+      .withIndex("by_order_and_status", (q) => q.eq("orderId", order._id).eq("status", status))
+      .order("desc")
+      .first()
+
+  if (await findAttempt("authorized")) return { status: "pending" } as const
+  const [failed, refunded] = await Promise.all([findAttempt("failed"), findAttempt("refunded")])
+  if (refunded && (!failed || refunded._creationTime > failed._creationTime)) return { status: "refunded" } as const
+  return { status: failed ? "failed" : "started" } as const
+}
+
+export const getPurchaseHistory = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const owner = await getAuthenticatedOwner(ctx)
+    if (!owner) return { page: [], continueCursor: "", isDone: true }
+
+    const result = await ctx.db.query("billingOrders")
+      .withIndex("by_owner", (q) => q.eq("ownerId", owner._id))
+      .order("desc")
+      .paginate({
+        ...paginationOpts,
+        numItems: Number.isFinite(paginationOpts.numItems)
+          ? Math.max(1, Math.min(purchasePageSize, Math.floor(paginationOpts.numItems)))
+          : purchasePageSize,
+      })
+
+    const page = await Promise.all(result.page.map(async (order) => ({
+      reference: order.receipt,
+      amountPaise: order.amount,
+      currency: order.currency,
+      notifications: order.notifications,
+      createdAt: order._creationTime,
+      ...await getPurchaseStatus(ctx, order),
+    })))
+    return { ...result, page }
   },
 })
 
@@ -240,7 +300,7 @@ export const fulfillOrder = internalMutation({
 
     // A checkout may see the first capture after a partial refund occurred. Credit only
     // the unrefunded portion, rounding down to whole notifications.
-    const purchased = Math.floor(order.notifications * (order.amount - refundedAmount) / order.amount)
+    const purchased = notificationsAfterRefund(order, refundedAmount)
     if (!alreadySettled) {
       if (signal.status === "refunded" || refundedAmount === order.amount) return finish("refunded")
       await ctx.db.patch(order._id, { settledPaymentId: signal.providerPaymentId })
@@ -261,7 +321,7 @@ export const fulfillOrder = internalMutation({
       return finish(refundedAmount === order.amount ? "refunded" : "duplicate", { totalPurchasedNotifications: balance })
     }
 
-    const previousPurchased = Math.floor(order.notifications * (order.amount - previousRefund) / order.amount)
+    const previousPurchased = notificationsAfterRefund(order, previousRefund)
     const adjustment = purchased - previousPurchased
     await ctx.db.patch(owner._id, { totalPurchasedNotifications: balance + adjustment })
     await ctx.db.insert("billingLedger", {

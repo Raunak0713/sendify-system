@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
 import { getNotificationBalance } from "../../../../lib/notification-balance"
 import { isBillingEnabled } from "../../../../lib/billing-config"
+import BillingPurchaseHistory from "../../../../components/BillingPurchaseHistory"
 
 type PaymentCallback = {
   razorpay_order_id: string
@@ -40,8 +41,8 @@ declare global {
 
 type CheckoutStatus =
   | { phase: "idle" }
-  | { phase: "launching" | "open" | "verifying" | "credited" | "cancelled" | "failed"; message: string; orderId?: string }
-  | { phase: "pending" | "unconfirmed"; message: string; orderId: string; payment: PaymentCallback }
+  | { phase: "launching" | "open" | "verifying" | "credited" | "cancelled" | "failed"; message: string; reference?: string }
+  | { phase: "pending" | "unconfirmed"; message: string; reference: string; payment: PaymentCallback }
 
 type CheckoutProvider = "loading" | "ready" | "unavailable"
 
@@ -153,14 +154,14 @@ export default function BillingPage() {
   const sliderAmount = customAmount ?? MIN_AMOUNT
   const sliderPercent = (sliderAmount - MIN_AMOUNT) / (MAX_AMOUNT - MIN_AMOUNT) * 100
 
-  async function verifyPayment(payment: PaymentCallback, orderId: string) {
-    setCheckout({ phase: "verifying", message: "Verifying payment…", orderId })
+  async function verifyPayment(payment: PaymentCallback, reference: string) {
+    setCheckout({ phase: "verifying", message: "Verifying payment…", reference })
     try {
       const response = await checkoutRequest("/api/v1/verify-payment", payment)
       const result = await response.json()
 
       if (response.status === 202 && result.status === "pending") {
-        setCheckout({ phase: "pending", message: "Payment is awaiting capture.", orderId, payment })
+        setCheckout({ phase: "pending", message: "Payment is awaiting capture.", reference, payment })
         return
       }
       if (response.ok && result.success === true && result.status === "credited" && typeof result.notificationsAdded === "number") {
@@ -168,26 +169,26 @@ export default function BillingPage() {
         setCheckout({
           phase: "credited",
           message: `${result.notificationsAdded.toLocaleString("en-IN")} notifications added.`,
-          orderId,
+          reference,
         })
         return
       }
       if (response.ok && result.success === true && result.status === "already_processed") {
         checkoutIntent.current = null
-        setCheckout({ phase: "credited", message: "Payment already processed.", orderId })
+        setCheckout({ phase: "credited", message: "Payment already processed.", reference })
         return
       }
       if (response.status === 409 && (result.status === "failed" || result.status === "refunded")) {
         checkoutIntent.current = null
-        setCheckout({ phase: "failed", message: result.status === "failed" ? "Payment failed." : "Payment was refunded.", orderId })
+        setCheckout({ phase: "failed", message: result.status === "failed" ? "Payment failed." : "Payment was refunded.", reference })
         return
       }
       throw new Error("Unexpected verification result")
     } catch {
       setCheckout({
         phase: "unconfirmed",
-        message: "Payment status could not be confirmed. Check this payment again or contact support with the order reference.",
-        orderId,
+        message: "Payment status could not be confirmed. Check this payment again or contact support with the support reference.",
+        reference,
         payment,
       })
     }
@@ -211,7 +212,7 @@ export default function BillingPage() {
     }
 
     const launch = ++latestLaunch.current
-    let orderId: string | undefined
+    let reference: string | undefined
     setPurchaseOpen(false)
     setCheckout({ phase: "launching", message: "Opening Razorpay…" })
     try {
@@ -219,7 +220,8 @@ export default function BillingPage() {
       const order = await orderRes.json()
       if (!orderRes.ok || !order.success) throw new Error(order.error || "Failed to create order.")
       const providerOrderId: string = order.orderId
-      orderId = providerOrderId
+      const supportReference: string = order.reference
+      reference = supportReference
 
       let returned = false
       let paymentFailed = false
@@ -235,18 +237,18 @@ export default function BillingPage() {
         modal: { ondismiss: () => {
           if (returned || launch !== latestLaunch.current) return
           setCheckout(paymentFailed
-            ? { phase: "failed", message: "Payment failed.", orderId: providerOrderId }
-            : { phase: "cancelled", message: "Checkout cancelled.", orderId: providerOrderId })
+            ? { phase: "failed", message: "Payment failed.", reference: supportReference }
+            : { phase: "cancelled", message: "Checkout cancelled.", reference: supportReference })
         } },
         handler: async (payment) => {
           if (returned || launch !== latestLaunch.current) return
           returned = true
-          await verifyPayment(payment, providerOrderId)
+          await verifyPayment(payment, supportReference)
         },
       })
       // Razorpay can offer another payment method before dismissing its checkout.
       rzp.on("payment.failed", () => { paymentFailed = true })
-      setCheckout({ phase: "open", message: "Checkout is open in Razorpay.", orderId: providerOrderId })
+      setCheckout({ phase: "open", message: "Checkout is open in Razorpay.", reference: supportReference })
       rzp.open()
     } catch (error) {
       setCheckout({
@@ -254,7 +256,7 @@ export default function BillingPage() {
         message: error instanceof Error && error.name !== "TimeoutError" && error.name !== "SyntaxError"
           ? error.message
           : "Checkout could not be opened. Please try again.",
-        orderId,
+        reference,
       })
     }
   }
@@ -291,14 +293,14 @@ export default function BillingPage() {
         <div className="rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/60 p-4 text-sm text-white">
           <div role="status">
             <p>{checkout.message}</p>
-            {"orderId" in checkout && checkout.orderId && (
-              <p className="mt-1 break-all text-[#9A9A9A]">Order reference {checkout.orderId}</p>
+            {"reference" in checkout && checkout.reference && (
+              <p className="mt-1 break-all text-[#9A9A9A]">Support reference {checkout.reference}</p>
             )}
           </div>
           {unresolvedPayment && (
             <button
               type="button"
-              onClick={() => verifyPayment(unresolvedPayment.payment, unresolvedPayment.orderId)}
+              onClick={() => verifyPayment(unresolvedPayment.payment, unresolvedPayment.reference)}
               className="mt-3 rounded-lg bg-white/[0.08] px-3 py-2 font-medium hover:bg-white/[0.14]"
             >
               Check payment status
@@ -506,6 +508,8 @@ export default function BillingPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <BillingPurchaseHistory />
     </div>
   )
 }

@@ -1,16 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useQuery } from "convex/react"
+import { usePaginatedQuery, useQuery } from "convex/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import BillingPage from "../app/(main)/dashboard/billing/page"
 import { calculateNotifications, NOTIFICATION_PACKS } from "../lib/constants"
 
-vi.mock("convex/react", () => ({ useQuery: vi.fn() }))
+vi.mock("convex/react", () => ({ usePaginatedQuery: vi.fn(), useQuery: vi.fn() }))
 
 type RazorpayConstructor = NonNullable<typeof window.Razorpay>
 type RazorpayOptions = ConstructorParameters<RazorpayConstructor>[0]
 
 const orderId = "order_checkout_fixture"
+const reference = "sf_checkout_fixture"
 const providerCallback = {
   razorpay_order_id: orderId,
   razorpay_payment_id: "pay_checkout_fixture",
@@ -25,6 +26,7 @@ let failPayment: () => void
 
 beforeEach(() => {
   vi.mocked(useQuery).mockReturnValue(null)
+  vi.mocked(usePaginatedQuery).mockReturnValue({ results: [], status: "Exhausted", isLoading: false, loadMore: vi.fn() })
   vi.stubGlobal("Razorpay", class {
     constructor(options: RazorpayOptions) {
       providerOptions = options
@@ -44,6 +46,7 @@ beforeEach(() => {
     return Response.json({
       success: true,
       orderId,
+      reference,
       keyId: "rzp_test_fixture",
       amount,
       currency: "INR",
@@ -76,7 +79,7 @@ async function openCheckout() {
 
 function expectUnconfirmedPayment() {
   expect(screen.getByRole("status")).toHaveTextContent("Payment status could not be confirmed.")
-  expect(screen.getByRole("status")).toHaveTextContent(orderId)
+  expect(screen.getByRole("status")).toHaveTextContent(reference)
   expect(screen.getByRole("button", { name: "Check payment status" })).toBeEnabled()
   expect(screen.getByRole("button", { name: /Buy ₹500 worth/ })).toBeDisabled()
   expect(orderRequest).toHaveBeenCalledOnce()
@@ -292,7 +295,7 @@ it("keeps checkout controls disabled while a provider order is opening", async (
   expect(orderRequest).toHaveBeenCalledOnce()
 
   await act(async () => resolveOrder(Response.json({
-    success: true, orderId, keyId: "rzp_test_fixture", amount: 50000, currency: "INR", notifications: 7018,
+    success: true, orderId, reference, keyId: "rzp_test_fixture", amount: 50000, currency: "INR", notifications: 7018,
   })))
   expect(screen.getByRole("status")).toHaveTextContent("Checkout is open in Razorpay.")
   expect(providerOpen).toHaveBeenCalledOnce()
@@ -312,7 +315,7 @@ it.each([
   await user.click(screen.getByRole("button", { name: "Check payment status" }))
 
   expect(screen.getByRole("status")).toHaveTextContent("1,000 notifications added.")
-  expect(screen.getByRole("status")).toHaveTextContent(orderId)
+  expect(screen.getByRole("status")).toHaveTextContent(reference)
   expect(screen.getByRole("button", { name: /Buy ₹500 worth/ })).toBeEnabled()
   expect(verifyRequest).toHaveBeenCalledTimes(2)
   for (const [request] of verifyRequest.mock.calls) {
@@ -350,7 +353,7 @@ it("keeps capture pending and rechecks the same payment after a delayed return",
 
   await act(() => providerOptions.handler(providerCallback))
   expect(screen.getByRole("status")).toHaveTextContent("Payment is awaiting capture.")
-  expect(screen.getByRole("status")).toHaveTextContent(orderId)
+  expect(screen.getByRole("status")).toHaveTextContent(reference)
   expect(screen.getByRole("button", { name: /Buy ₹500 worth/ })).toBeDisabled()
   await user.click(screen.getByRole("button", { name: "Check payment status" }))
   expect(screen.getByRole("status")).toHaveTextContent("Payment already processed.")
@@ -365,7 +368,7 @@ it.each(["cancelled", "failed"])("restores checkout controls when the provider c
   act(() => providerOptions.modal.ondismiss())
 
   expect(screen.getByRole("status")).toHaveTextContent(outcome === "failed" ? "Payment failed." : "Checkout cancelled.")
-  expect(screen.getByRole("status")).toHaveTextContent(orderId)
+  expect(screen.getByRole("status")).toHaveTextContent(reference)
   expect(verifyRequest).not.toHaveBeenCalled()
   const buy = screen.getByRole("button", { name: /Buy ₹500 worth/ })
   expect(buy).toBeEnabled()
