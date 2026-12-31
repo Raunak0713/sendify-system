@@ -381,6 +381,14 @@ function NotificationFeed({
                   type="button"
                   aria-label="Close notifications"
                   onClick={closeAndFocusBell}
+                  onFocus={(event) => {
+                    event.currentTarget.style.outline = forcedColors ? "2px solid Highlight" : styles.focusRing.outline
+                    event.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
+                  }}
+                  onBlur={(event) => {
+                    event.currentTarget.style.outline = ""
+                    event.currentTarget.style.outlineOffset = ""
+                  }}
                   style={{
                     display: "grid",
                     placeItems: "center",
@@ -397,7 +405,7 @@ function NotificationFeed({
                   <X size={16} aria-hidden="true" />
                 </button>
               </div>
-              {dismissalError && <p role="alert">{dismissalError}</p>}
+              {dismissalError && <p role="alert" style={{ color: styles.errorMessage.color }}>{dismissalError}</p>}
 
               <div
                 aria-busy={isLoading}

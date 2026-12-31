@@ -62,6 +62,19 @@ describe("light theme contrast", () => {
   })
 })
 
+it("keeps dark theme supporting text and the focus outline readable on opaque card surfaces", () => {
+  const styles = createStyles("dark")
+  const surfaces = gradientStops(styles.card.background)
+  const [outlineColor = ""] = gradientStops(styles.focusRing.outline)
+
+  expect(surfaces).toHaveLength(2)
+  expect(styles.emptySubtitle.color).toMatch(/^#[0-9A-Fa-f]{6}$/)
+  for (const surface of surfaces) {
+    expect(contrast(styles.emptySubtitle.color, surface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(outlineColor, surface)).toBeGreaterThanOrEqual(3)
+  }
+})
+
 describe("forced colors", () => {
   it("renders the heading and footer as system text instead of transparent gradient text", async () => {
     stubMatchMedia((query) => query === "(forced-colors: active)")
@@ -75,5 +88,11 @@ describe("forced colors", () => {
     expect(footerHighlight.style.color).toBe("canvastext")
     expect(footerHighlight.style.getPropertyValue("-webkit-text-fill-color")).toBe("canvastext")
     expect(String(footerHighlight.style.background)).toBe("none")
+
+    const close = screen.getByRole("button", { name: "Close notifications" })
+    fireEvent.focus(close)
+    expect(close.style.outline).toMatch(/^2px solid highlight$/i)
+    fireEvent.blur(close)
+    expect(close.style.outline).toBe("")
   })
 })

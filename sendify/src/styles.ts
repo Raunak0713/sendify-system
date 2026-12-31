@@ -80,17 +80,15 @@ function themeValues(theme: Theme) {
         secondary: isDark
           ? "rgba(255, 255, 255, 0.7)"
           : "rgba(30, 41, 59, 0.7)",
-        muted: isDark
-          ? "rgba(255, 255, 255, 0.45)"
-          : "#475569",
+        muted: isDark ? "#A1A1AA" : "#475569",
         // Light stops clear 7:1 on the light surfaces; the brand gradient stays
         // 5:1 against the dark surfaces.
         gradient: isDark
           ? "linear-gradient(90deg, #FF4D00, #FFC700)"
           : "linear-gradient(90deg, #B23A00, #7C5000)",
       },
-      delete: "#F87171",
-      error: isDark ? "#FCA5A5" : "#EF4444",
+      delete: isDark ? "#F87171" : "#B91C1C",
+      error: isDark ? "#FCA5A5" : "#B91C1C",
     },
     shadows: {
       sm: isDark
@@ -116,7 +114,7 @@ function themeValues(theme: Theme) {
         ? "linear-gradient(135deg, #FF4D00, #FFC700)"
         : "linear-gradient(135deg, #FFD699, #FFB84D)",
       surface: isDark
-        ? "linear-gradient(135deg, rgba(26, 26, 29, 0.85), rgba(35, 35, 40, 0.7))"
+        ? "linear-gradient(135deg, #1A1A1D, #232328)"
         : "linear-gradient(135deg, #FDFCF8, #FFF8F0)",
       item: isDark
         ? "linear-gradient(135deg, rgba(26, 26, 29, 0.6), rgba(40, 40, 45, 0.4))"
@@ -146,10 +144,10 @@ export function createStyles(theme: Theme) {
     // Bell icon — matches Dashboard icon containers:
     //   w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF4D00]/15 to-[#FFC700]/15
     bellIcon: {
-      color: "#FFA500",
+      color: isDark(theme) ? "#FFA500" : "#8A3800",
       background: isDark(theme)
-        ? "linear-gradient(135deg, rgba(255, 77, 0, 0.15), rgba(255, 199, 0, 0.15))"
-        : "linear-gradient(135deg, rgba(255, 77, 0, 0.1), rgba(255, 199, 0, 0.1))",
+        ? "linear-gradient(135deg, #402820, #3D3420)"
+        : "linear-gradient(135deg, #FFEEE6, #FFF6DB)",
       boxShadow: "none",
       border: isDark(theme)
         ? "1px solid rgba(255, 255, 255, 0.06)"
@@ -317,7 +315,7 @@ export function createStyles(theme: Theme) {
       minHeight: "24px",
       padding: `${t.spacing.xs} ${t.spacing.md}`,
       background: tv.gradients.brandLight,
-      color: tv.colors.text.primary,
+      color: "#000",
       borderRadius: t.radius.button,
       border: tv.borders.card,
       fontSize: t.fontSize.small,
@@ -327,7 +325,7 @@ export function createStyles(theme: Theme) {
 
     // Shared focus ring
     focusRing: {
-      outline: `2px solid ${tv.colors.accent.primary}`,
+      outline: `2px solid ${isDark(theme) ? "#FF8A50" : "#8A3800"}`,
       outlineOffset: "2px",
     } as const,
   }
