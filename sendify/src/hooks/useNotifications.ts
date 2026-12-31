@@ -34,6 +34,7 @@ type FeedState = {
   historyPageError: string | null
   error: string | null
   dismissalError: string | null
+  dismissing: string[]
 }
 
 function initialState(source: RecipientSessionSource): FeedState {
@@ -49,6 +50,7 @@ function initialState(source: RecipientSessionSource): FeedState {
     historyPageError: null,
     error: source.enabled ? null : sessionUnavailable,
     dismissalError: null,
+    dismissing: [],
   }
 }
 
@@ -96,6 +98,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
   const network = useMemo(() => ({
     lifetime: null as AbortController | null,
     history: null as HistoryRequest | null,
+    dismissals: new Set<string>(),
   }), [source])
 
   const update = useCallback((apply: (previous: FeedState) => FeedState) => {
@@ -201,32 +204,49 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
 
   const deleteNotification = useCallback(async (notificationId: string) => {
     const signal = network.lifetime?.signal
-    if (!signal || signal.aborted) return
+    if (!signal || signal.aborted) return false
+    if (network.dismissals.has(notificationId)) return false
+    network.dismissals.add(notificationId)
 
-    update((previous) => ({ ...previous, dismissalError: null }))
+    update((previous) => ({
+      ...previous,
+      dismissalError: null,
+      dismissing: previous.dismissing.includes(notificationId)
+        ? previous.dismissing
+        : [...previous.dismissing, notificationId],
+    }))
     try {
       const result = await recipientRequest(
         `${apiBase}/api/v1/delete-notifications`, source, signal, notificationId,
       )
-      if (signal.aborted) return
+      if (signal.aborted) return false
       if (!result) {
         network.history?.controller.abort()
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
-        return
+        return false
       }
       if (!result.response.ok || !(await result.response.json())?.success) {
         throw new Error("Dismissal request failed")
       }
-      if (signal.aborted) return
+      if (signal.aborted) return false
       network.history?.dismissed.add(notificationId)
       update((previous) => ({
         ...previous,
+        dismissing: previous.dismissing.filter((id) => id !== notificationId),
         notifications: previous.notifications.filter((item) => item.notificationId !== notificationId),
       }))
+      return true
     } catch {
       if (!signal.aborted) {
-        update((previous) => ({ ...previous, dismissalError: "Unable to dismiss the notification. Please try again." }))
+        update((previous) => ({
+          ...previous,
+          dismissing: previous.dismissing.filter((id) => id !== notificationId),
+          dismissalError: "Unable to dismiss the notification. Please try again.",
+        }))
       }
+      return false
+    } finally {
+      network.dismissals.delete(notificationId)
     }
   }, [apiBase, network, source, update])
 

@@ -291,8 +291,8 @@ describe("NotificationFeed", () => {
     })
 
     // Find and click the first delete button
-    const deleteButtons = screen.getAllByRole("button", { name: /delete notification/i })
-    fireEvent.click(deleteButtons[0])
+    const dismissButtons = screen.getAllByRole("button", { name: /dismiss notification/i })
+    fireEvent.click(dismissButtons[0])
 
     // Wait for confirmed dismissal.
     await waitFor(() => {
@@ -549,7 +549,7 @@ describe("NotificationFeed", () => {
     expect(screen.getByText("Current recipient live event")).toBeDefined()
     expect(screen.getByRole("button", { name: "Notifications (2 notifications)" })).toBeDefined()
 
-    fireEvent.click(screen.getAllByRole("button", { name: /delete notification/i })[0])
+    fireEvent.click(screen.getAllByRole("button", { name: /dismiss notification/i })[0])
     await waitFor(() => expect(screen.queryByText("Current recipient live event")).toBeNull())
     expect(screen.getByText("Current recipient history")).toBeDefined()
     expect(mockFetch).toHaveBeenNthCalledWith(4, expect.stringContaining("/delete-notifications"), expect.objectContaining({
@@ -569,7 +569,7 @@ describe("NotificationFeed", () => {
     mockFetch.mockResolvedValueOnce({ status: 500, ok: false })
     render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
     fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
-    fireEvent.click(await screen.findByRole("button", { name: /delete notification/i }))
+    fireEvent.click(await screen.findByRole("button", { name: /dismiss notification/i }))
 
     expect((await screen.findByRole("alert")).textContent).toContain("Unable to dismiss")
     expect(screen.getByText("Keep this notification")).toBeDefined()

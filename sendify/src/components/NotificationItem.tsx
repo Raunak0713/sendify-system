@@ -10,6 +10,7 @@ type NotificationItemProps = {
   notification: NotificationPayload
   theme: Theme
   onDelete: (id: string) => void
+  dismissing?: boolean
 }
 
 // Older notifications may predate the write-side action validation.
@@ -33,6 +34,7 @@ export function NotificationItem({
   notification,
   theme,
   onDelete,
+  dismissing = false,
 }: NotificationItemProps) {
   const styles = createStyles(theme)
   const action = getNotificationAction(notification)
@@ -87,7 +89,9 @@ export function NotificationItem({
           {notification.content}
         </p>
         <motion.button
-          aria-label="Delete notification"
+          aria-label="Dismiss notification"
+          aria-busy={dismissing}
+          data-sendify-dismiss={notification.notificationId}
           style={{
             background: "transparent",
             border: "none",
@@ -100,6 +104,7 @@ export function NotificationItem({
             width: "30px",
             height: "30px",
             borderRadius: tokens.radius.pill,
+            opacity: dismissing ? 0.6 : 1,
           }}
           whileHover={{
             background: "rgba(248, 113, 113, 0.15)",

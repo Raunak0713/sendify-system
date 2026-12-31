@@ -88,6 +88,8 @@ function NotificationFeed({
   const anchorRef = useRef<HTMLDivElement>(null)
   const bellRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const pendingDismissalFocus = useRef<{ id: string; index: number } | null>(null)
 
   const apiBase = useMemo(
     () => (baseUrl ?? "https://sendify.100xbuild.com").replace(/\/+$/, ""),
@@ -113,6 +115,7 @@ function NotificationFeed({
     error,
     deleteNotification,
     dismissalError,
+    dismissing,
     refetch,
     addNotification,
   } = useNotifications(source, apiBase)
@@ -129,6 +132,39 @@ function NotificationFeed({
     reconnect()
     void refetch()
   }, [reconnect, refetch])
+
+  const dismiss = useCallback((notificationId: string) => {
+    if (dismissing.includes(notificationId)) return
+    const controls = Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>("[data-sendify-dismiss]") ?? [],
+    )
+    const index = controls.findIndex(
+      (control) => control.getAttribute("data-sendify-dismiss") === notificationId,
+    )
+    if (index >= 0) pendingDismissalFocus.current = { id: notificationId, index }
+    void deleteNotification(notificationId).then((removed) => {
+      if (!removed && pendingDismissalFocus.current?.id === notificationId) {
+        pendingDismissalFocus.current = null
+      }
+    })
+  }, [deleteNotification, dismissing])
+
+  // Removing the focused row drops focus to the body, so restore it to the next
+  // row, the previous row, or the panel heading once the removal commits. The
+  // exiting row can still be mounted during its exit animation, so the target is
+  // chosen from the confirmed list rather than the rendered controls.
+  useLayoutEffect(() => {
+    const pending = pendingDismissalFocus.current
+    if (!pending) return
+    if (notifications.some((item) => item.notificationId === pending.id)) return
+    pendingDismissalFocus.current = null
+    const controls = Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>("[data-sendify-dismiss]") ?? [],
+    ).filter((control) => control.getAttribute("data-sendify-dismiss") !== pending.id)
+    const next = controls[Math.min(pending.index, controls.length - 1)]
+    if (next) next.focus()
+    else headingRef.current?.focus()
+  }, [notifications])
 
   const styles = useMemo(() => createStyles(currentTheme), [currentTheme])
 
@@ -215,13 +251,15 @@ function NotificationFeed({
       <NotificationList
         notifications={notifications}
         theme={currentTheme}
-        onDelete={deleteNotification}
+        onDelete={dismiss}
+        dismissing={dismissing}
         loadOlder={nextCursor ? loadOlder : undefined}
         isLoadingMore={isLoadingMore}
         historyPageError={historyPageError}
       />
     )
   }
+
 
   const initialLoadStatus = isLoading ? loadingNotificationsMessage : error
   const loadingStatus = isCardOpen && !hasLoadedHistory ? initialLoadStatus : null
@@ -297,7 +335,7 @@ function NotificationFeed({
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.sm, marginBottom: tokens.spacing.md }}>
-                <h2 style={{ ...styles.title, margin: 0, textAlign: "start", overflowWrap: "anywhere" }}>Notifications</h2>
+                <h2 ref={headingRef} tabIndex={-1} style={{ ...styles.title, margin: 0, textAlign: "start", overflowWrap: "anywhere" }}>Notifications</h2>
                 <button
                   type="button"
                   aria-label="Close notifications"
