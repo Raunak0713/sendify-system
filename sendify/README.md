@@ -118,6 +118,7 @@ For cross-origin self-hosting, allow your application's origin and the `Authoriz
 | `socketUrl` | `string` | `https://sendify-socket.onrender.com` | Custom WebSocket URL for self-hosting |
 | `realtime` | `boolean` | `true` | Set `false` for a history-only feed with no relay connection |
 | `enabled` | `boolean` | `true` | Set `false` to suspend history and relay traffic until the host is ready |
+| `allowedActionOrigins` | `string[]` | any HTTPS origin | Restrict notification action links to the listed HTTPS origins |
 
 ### Destinations and data
 

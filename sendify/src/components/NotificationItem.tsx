@@ -12,22 +12,36 @@ type NotificationItemProps = {
   theme: Theme
   onDelete: (id: string) => void
   dismissing?: boolean
+  /** Allowed action origins. When omitted, any HTTPS destination is accepted. */
+  allowedActionOrigins?: ReadonlySet<string> | null
 }
 
-// Older notifications may predate the write-side action validation.
-function getNotificationAction({ buttonText, buttonUrl }: NotificationPayload) {
-  if (typeof buttonText !== "string" || typeof buttonUrl !== "string") return null
+type NotificationAction = {
+  label: string
+  href: string | null
+}
+
+// Older notifications may predate the write-side action validation, so the
+// destination policy is applied again at render time. A rejected destination
+// degrades to plain text instead of an outbound link.
+function getNotificationAction(
+  { buttonText, buttonUrl }: NotificationPayload,
+  allowedOrigins: ReadonlySet<string> | null | undefined,
+): NotificationAction | null {
+  if (typeof buttonText !== "string") return null
   const label = buttonText.trim()
+  if (!label || label.length > 64) return null
+  if (typeof buttonUrl !== "string") return { label, href: null }
   const href = buttonUrl.trim()
-  if (!label || label.length > 64 || !href || href.length > 512 ||
-      !/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(href) || /[\s\\]/.test(href)) {
-    return null
-  }
+  if (!href || href.length > 512 || /[\s\\]/.test(href)) return { label, href: null }
   try {
     const url = new URL(href)
-    return url.hostname && !url.username && !url.password ? { href, label } : null
+    const allowed = url.protocol === "https:" &&
+      Boolean(url.hostname) && !url.username && !url.password &&
+      (allowedOrigins == null || allowedOrigins.has(url.origin))
+    return { label, href: allowed ? href : null }
   } catch {
-    return null
+    return { label, href: null }
   }
 }
 
@@ -36,9 +50,10 @@ export function NotificationItem({
   theme,
   onDelete,
   dismissing = false,
+  allowedActionOrigins,
 }: NotificationItemProps) {
   const styles = createStyles(theme)
-  const action = getNotificationAction(notification)
+  const action = getNotificationAction(notification, allowedActionOrigins)
   const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
@@ -139,7 +154,7 @@ export function NotificationItem({
           <XIcon size={18} />
         </motion.button>
       </div>
-      {action && (
+      {action && action.href !== null && (
         <motion.a
           href={action.href}
           target="_blank"
@@ -172,6 +187,18 @@ export function NotificationItem({
         >
           {action.label}
         </motion.a>
+      )}
+      {action && action.href === null && (
+        <span
+          style={{
+            color: styles.notificationText.color,
+            fontSize: tokens.fontSize.buttonLabel,
+            fontWeight: tokens.fontWeight.buttonLabel,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {action.label}
+        </span>
       )}
     </motion.li>
   )
