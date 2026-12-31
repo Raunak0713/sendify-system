@@ -19,10 +19,7 @@ export function FeedFooter({ theme }: FeedFooterProps) {
         padding: `${tokens.spacing.sm} 0`,
         fontWeight: 600,
         borderTop: "1px solid rgba(255, 255, 255, 0.06)",
-        position: "absolute",
-        bottom: "10px",
-        width: "calc(100% - 40px)",
-        left: "20px",
+        flexShrink: 0,
       }}
     >
       Powered with{" "}

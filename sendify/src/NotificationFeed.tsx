@@ -318,7 +318,8 @@ function NotificationFeed({
                 style={{
                   display: "flex",
                   flexDirection: "column",
-                  flex: 1,
+                  flex: "1 1 0",
+                  minHeight: 0,
                   overflow: "hidden",
                   position: "relative",
                 }}

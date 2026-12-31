@@ -1,9 +1,25 @@
 "use client"
 
+import type { FocusEvent } from "react"
 import { AnimatePresence } from "framer-motion"
 import { NotificationItem } from "./NotificationItem"
 import { createStyles, tokens, type Theme } from "../styles"
 import type { NotificationPayload } from "../types"
+
+const focusInset = 5
+
+function keepFocusedControlVisible(event: FocusEvent<HTMLDivElement>) {
+  const scroller = event.currentTarget
+  if (event.target === scroller) return
+
+  const viewport = scroller.getBoundingClientRect()
+  const control = event.target.getBoundingClientRect()
+  if (control.top < viewport.top + focusInset) {
+    scroller.scrollTop += control.top - viewport.top - focusInset
+  } else if (control.bottom > viewport.bottom - focusInset) {
+    scroller.scrollTop += control.bottom - viewport.bottom + focusInset
+  }
+}
 
 type NotificationListProps = {
   notifications: NotificationPayload[]
@@ -22,22 +38,25 @@ export function NotificationList({
   isLoadingMore,
   historyPageError,
 }: NotificationListProps) {
-  const { retryButton } = createStyles(theme)
+  const { footer, retryButton } = createStyles(theme)
   return (
     <div
       role="region"
       aria-live="polite"
       aria-label="Notifications list"
+      tabIndex={0}
+      onFocus={keepFocusedControlVisible}
       style={{
         display: "flex",
         flexDirection: "column",
         gap: tokens.spacing.md,
         flex: 1,
         overflowY: "auto",
-        paddingBottom: "60px",
-        scrollbarWidth: "none",
-        msOverflowStyle: "none",
-        padding: "5px",
+        scrollbarWidth: "thin",
+        scrollbarColor: `${footer.color} transparent`,
+        overscrollBehaviorY: "contain",
+        scrollPaddingBlock: focusInset,
+        padding: focusInset,
       }}
     >
       <AnimatePresence mode="sync">
