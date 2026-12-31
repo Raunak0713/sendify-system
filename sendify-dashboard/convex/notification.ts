@@ -1,47 +1,79 @@
+import { paginationOptsValidator, type PaginationOptions } from "convex/server"
 import { v } from "convex/values"
-import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server"
+import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server"
 import { Id } from "./_generated/dataModel"
 import { internal } from "./_generated/api"
 import { hashProjectSendKey, matchesProjectSendKey } from "./projectSendKey"
 import { getRecipientSession } from "./recipientSession"
 import { getOwnedProject } from "./ownerIdentity"
-import { getScopedRecipientNotifications, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
-import { sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../lib/validations"
+import { getScopedRecipientNotificationPage, hasScopedNotificationLink, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
+import { MAX_SEND_RECIPIENTS, sendIdempotencyKeySchema, sendNotificationsApiSchema } from "../lib/validations"
 import { getNotificationBalance } from "../lib/notification-balance"
 import { NOTIFICATIONS_PER_CREDIT, RATE_LIMITS } from "../lib/constants"
 
 import { notificationFields } from "./notificationFields"
+import { HISTORY_PAGE_SIZE } from "../lib/history-pagination"
 
+const projectHistoryRow = v.object({
+  ...notificationFields.fields,
+  acceptedRecipientCount: v.optional(v.number()),
+  recipientCount: v.optional(v.number()),
+})
+
+async function readProjectHistory(
+  ctx: QueryCtx, projectId: Id<"projects">, paginationOpts: PaginationOptions,
+) {
+  if (!(await getOwnedProject(ctx, projectId))) return { page: [], continueCursor: "", isDone: true }
+
+  const results = await ctx.db.query("notifications")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .order("desc")
+    .paginate({
+      ...paginationOpts,
+      numItems: Number.isFinite(paginationOpts.numItems)
+        ? Math.max(1, Math.min(HISTORY_PAGE_SIZE, Math.floor(paginationOpts.numItems)))
+        : HISTORY_PAGE_SIZE,
+    })
+
+  const page = await Promise.all(results.page.map(async (notification): Promise<typeof projectHistoryRow.type> => {
+    if (notification.acceptedRecipientCount !== undefined) {
+      return { ...notification, recipientCount: notification.acceptedRecipientCount }
+    }
+
+    // An older record cannot establish the original audience. Bound the work
+    // for counting its current associations and leave oversized legacy counts unknown.
+    const links = await ctx.db.query("notificationMembers")
+      .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
+      .take(MAX_SEND_RECIPIENTS + 1)
+    if (links.length > MAX_SEND_RECIPIENTS) return notification
+
+    const associations = await Promise.all(links.map(async (link) => {
+      const member = await ctx.db.get(link.memberId)
+      return isRecipientLinkInProject(link, notification, member, projectId) ? member?.developerUserId : undefined
+    }))
+    return { ...notification, recipientCount: new Set(associations.filter((id) => id !== undefined)).size }
+  }))
+  return { ...results, page }
+}
+
+export const getNotificationPageByProject = query({
+  args: { projectId: v.id("projects"), paginationOpts: paginationOptsValidator },
+  returns: v.object({
+    page: v.array(projectHistoryRow),
+    continueCursor: v.string(),
+    isDone: v.boolean(),
+    splitCursor: v.optional(v.union(v.string(), v.null())),
+    pageStatus: v.optional(v.union(v.literal("SplitRecommended"), v.literal("SplitRequired"), v.null())),
+  }),
+  handler: (ctx, { projectId, paginationOpts }) => readProjectHistory(ctx, projectId, paginationOpts),
+})
+
+// Retain the array result for consumers using the original Convex function.
 export const getNotificationsByProject = query({
-  args: {
-    projectId: v.id("projects"),
-  },
-  returns: v.array(v.object({ ...notificationFields.fields, recipientCount: v.number() })),
-  handler: async (ctx, args) => {
-    if (!(await getOwnedProject(ctx, args.projectId))) return []
-
-    const notifications = await ctx.db
-      .query("notifications")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
-      .order("desc")
-      .collect()
-
-    // For each notification, count the number of recipients
-    const withCounts = await Promise.all(
-      notifications.map(async (n) => {
-        const links = await ctx.db
-          .query("notificationMembers")
-          .withIndex("by_notification", (q) => q.eq("notificationId", n._id))
-          .collect()
-        const scopedLinks = await Promise.all(links.map(async (link) =>
-          isRecipientLinkInProject(link, n, await ctx.db.get(link.memberId), args.projectId),
-        ))
-        return { ...n, recipientCount: scopedLinks.filter(Boolean).length }
-      }),
-    )
-
-    return withCounts
-  },
+  args: { projectId: v.id("projects") },
+  returns: v.array(projectHistoryRow),
+  handler: async (ctx, { projectId }) =>
+    (await readProjectHistory(ctx, projectId, { cursor: null, numItems: HISTORY_PAGE_SIZE })).page,
 })
 
 const relayRecipientScope = v.union(v.null(), v.object({
@@ -75,14 +107,20 @@ export const getRelayRecipientScope = internalQuery({
 })
 
 export const getPlaygroundNotifications = query({
-  args: { projectId: v.id("projects"), developerUserId: v.string() },
+  args: { projectId: v.id("projects"), developerUserId: v.string(), acceptedId: v.optional(v.string()) },
   returns: v.array(v.object({ _id: v.id("notifications"), content: v.string() })),
-  handler: async (ctx, { projectId, developerUserId }) => {
+  handler: async (ctx, { projectId, developerUserId, acceptedId }) => {
     if (!await getOwnedProject(ctx, projectId)) return []
 
-    const recent = await getScopedRecipientNotifications(ctx, projectId, developerUserId)
-    return recent.sort((a, b) => b._creationTime - a._creationTime)
-      .slice(0, 10).map(({ _id, content }) => ({ _id, content }))
+    const { page } = await getScopedRecipientNotificationPage(ctx, projectId, developerUserId, null, 10)
+    const pendingId = acceptedId ? ctx.db.normalizeId("notifications", acceptedId) : null
+    if (pendingId && !page.some((notification) => notification._id === pendingId)) {
+      const notification = await ctx.db.get(pendingId)
+      if (notification && await hasScopedNotificationLink(ctx, projectId, developerUserId, notification)) {
+        page.unshift(notification)
+      }
+    }
+    return page.slice(0, 10).map(({ _id, content }) => ({ _id, content }))
   },
 })
 
@@ -254,6 +292,7 @@ export const createNotifications = internalMutation({
 
     const notificationId = await ctx.db.insert("notifications", {
       projectId: project._id,
+      acceptedRecipientCount: notificationsToSend,
       content,
       buttonText,
       buttonUrl,

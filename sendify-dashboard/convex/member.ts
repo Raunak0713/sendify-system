@@ -5,26 +5,53 @@ import type { Doc } from "./_generated/dataModel"
 import { notificationFields } from "./notificationFields"
 import { getOwnedProject } from "./ownerIdentity"
 import { getRecipientSession } from "./recipientSession"
-import { getScopedRecipientNotifications, isRecipientLinkInProject } from "./recipientScope"
+import { getScopedRecipientNotificationPage, isRecipientLinkInProject } from "./recipientScope"
 
-const recipientHistory = v.union(v.array(notificationFields), v.null())
+import { HISTORY_PAGE_SIZE, isHistoryCursor } from "../lib/history-pagination"
+
+const historyPage = v.object({
+  page: v.array(notificationFields),
+  continueCursor: v.string(),
+  isDone: v.boolean(),
+})
+const recipientHistoryPage = v.union(historyPage, v.null())
+
+type HistoryPage = typeof historyPage.type
 
 export const getNotifications = action({
   args: { recipientSessionToken: v.string() },
-  returns: recipientHistory,
+  returns: v.union(v.array(notificationFields), v.null()),
   handler: async (ctx, { recipientSessionToken }): Promise<Doc<"notifications">[] | null> => {
-    return ctx.runQuery(internal.member.getRecipientHistory, { recipientSessionToken, now: Date.now() })
+    const history = await ctx.runQuery(internal.member.getRecipientHistory, {
+      recipientSessionToken, now: Date.now(), cursor: null,
+    })
+    return history?.page ?? null
+  },
+})
+
+export const getNotificationPage = action({
+  args: { recipientSessionToken: v.string(), cursor: v.optional(v.string()) },
+  returns: recipientHistoryPage,
+  handler: (ctx, { recipientSessionToken, cursor }): Promise<HistoryPage | null> => {
+    if (cursor !== undefined && !isHistoryCursor(cursor)) throw new ConvexError("Invalid history cursor")
+    return ctx.runQuery(internal.member.getRecipientHistory, { recipientSessionToken, now: Date.now(), cursor: cursor ?? null })
   },
 })
 
 export const getRecipientHistory = internalQuery({
-  args: { recipientSessionToken: v.string(), now: v.number() },
-  returns: recipientHistory,
-  handler: async (ctx, { recipientSessionToken, now }) => {
+  args: { recipientSessionToken: v.string(), now: v.number(), cursor: v.union(v.string(), v.null()) },
+  returns: recipientHistoryPage,
+  handler: async (ctx, { recipientSessionToken, now, cursor }) => {
     const session = await getRecipientSession(ctx, recipientSessionToken, now)
     if (!session) return null
 
-    return getScopedRecipientNotifications(ctx, session.projectId, session.developerUserId)
+    const history = await getScopedRecipientNotificationPage(ctx, session.projectId, session.developerUserId, cursor, HISTORY_PAGE_SIZE)
+    return {
+      ...history,
+      page: history.page.map(({ _id, _creationTime, projectId, content, buttonText, buttonUrl }) => ({
+        _id, _creationTime, projectId, content, buttonText, buttonUrl,
+      })),
+    }
   },
 })
 

@@ -4,6 +4,7 @@ import { api } from "../../../../convex/_generated/api"
 import { apiFailure } from "../../../../lib/api-logger"
 import { checkRateLimit } from "../../../../lib/rate-limiter"
 import { recipientPreflight, recipientResponse } from "../../../../lib/browser-api-policy"
+import { isHistoryCursor } from "../../../../lib/history-pagination"
 import { getRecipientBearerToken } from "../../../../lib/recipient-session"
 
 const responseHeaders = { "Cache-Control": "no-store" }
@@ -33,12 +34,21 @@ async function handlePost(request: Request) {
     })
   }
 
+  const cursor = new URL(request.url).searchParams.get("cursor") ?? undefined
+  if (cursor !== undefined && !isHistoryCursor(cursor)) {
+    return NextResponse.json({ success: false, error: "Invalid history cursor" }, { status: 400, headers: responseHeaders })
+  }
+
   try {
-    const notifications = await fetchAction(api.member.getNotifications, { recipientSessionToken })
-    if (!notifications) {
+    const history = await fetchAction(api.member.getNotificationPage, { recipientSessionToken, cursor })
+    if (!history) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers: responseHeaders })
     }
-    return NextResponse.json({ success: true, notifications }, { headers: responseHeaders })
+    return NextResponse.json({
+      success: true,
+      notifications: history.page,
+      ...(history.isDone ? {} : { nextCursor: history.continueCursor }),
+    }, { headers: responseHeaders })
   } catch {
     return apiFailure("get-notifications", "RECIPIENT_HISTORY_UNAVAILABLE", "Unable to load notifications", 500, responseHeaders)
   }

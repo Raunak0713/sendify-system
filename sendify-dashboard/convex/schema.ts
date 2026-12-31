@@ -74,6 +74,7 @@ export default defineSchema({
   notifications: defineTable({
     projectId: v.id("projects"),
     content: v.string(),
+    acceptedRecipientCount: v.optional(v.number()),
     buttonText: v.optional(v.string()),
     buttonUrl: v.optional(v.string()),
   }).index("by_project", ["projectId"]),
@@ -118,6 +119,7 @@ export default defineSchema({
     quarantineReason: v.optional(v.union(v.literal("missing_reference"), v.literal("project_mismatch"))),
   })
     .index("by_notification", ["notificationId"])
+    .index("by_notification_and_member", ["notificationId", "memberId"])
     .index("by_member", ["memberId"]),
 
   notificationDismissalAudits: defineTable({

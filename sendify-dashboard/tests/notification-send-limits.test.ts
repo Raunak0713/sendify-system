@@ -148,7 +148,10 @@ it("charges and queues one delivery per exact project-scoped recipient through e
     await db.patch(ownerId, { totalPurchasedNotifications: 9, totalCredits: 0, remainingCredits: 0 })
     await db.insert("members", { projectId: neighbor, developerUserId: "Case" })
   })
-  vi.mocked(fetchAction).mockImplementation((reference, args = {}) => backend.action(reference, args))
+  vi.mocked(fetchAction).mockImplementation((...parameters) => {
+    const [reference, args = {}] = parameters
+    return backend.action(reference, args)
+  })
 
   const send = (ids: string[]) => POST(new NextRequest(endpoint, {
     method: "POST",

@@ -534,3 +534,46 @@ describe("NotificationFeed", () => {
     expect(screen.getByText("Keep this notification")).toBeDefined()
   })
 })
+
+it("loads older pages on demand and retains displayed notifications on page failure", async () => {
+  mockFetch.mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({
+      success: true,
+      notifications: [{ _id: "latest", content: "Latest notification" }],
+      nextCursor: "member:part/one",
+    }),
+  }).mockRejectedValueOnce(new Error("Temporary history failure"))
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        notifications: [
+          { _id: "latest", content: "Duplicate page row" },
+          { _id: "older", content: "Older notification" },
+        ],
+      }),
+    })
+
+  render(<NotificationFeed userId="test-user" getRecipientSession={getRecipientSession} />)
+  fireEvent.click(screen.getByRole("button", { name: /notifications/i }))
+
+  expect(await screen.findByText("Latest notification")).toBeDefined()
+  expect(mockFetch).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole("button", { name: "Load older notifications" }))
+  expect((await screen.findByRole("alert")).textContent).toContain("Unable to load older notifications")
+  expect(screen.getByText("Latest notification")).toBeDefined()
+
+  fireEvent.click(screen.getByRole("button", { name: "Load older notifications" }))
+  expect(await screen.findByText("Older notification")).toBeDefined()
+  expect(screen.queryByText("Duplicate page row")).toBeNull()
+  expect(screen.queryByRole("button", { name: "Load older notifications" })).toBeNull()
+  expect(mockFetch).toHaveBeenLastCalledWith(
+    expect.stringContaining("/get-notifications?cursor=member%3Apart%2Fone"),
+    expect.objectContaining({
+      headers: { Authorization: `Bearer ${recipientToken}` },
+      method: "POST",
+      credentials: "omit",
+    }),
+  )
+})

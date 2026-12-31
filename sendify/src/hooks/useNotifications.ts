@@ -27,6 +27,9 @@ type FeedState = {
   notifications: NotificationPayload[]
   expiresAt: number | null
   isLoading: boolean
+  nextCursor: string | null
+  isLoadingMore: boolean
+  historyPageError: string | null
   error: string | null
   dismissalError: string | null
 }
@@ -37,6 +40,9 @@ function initialState(source: RecipientSessionSource): FeedState {
     notifications: [],
     expiresAt: null,
     isLoading: source.enabled,
+    nextCursor: null,
+    isLoadingMore: false,
+    historyPageError: null,
     error: source.enabled ? null : sessionUnavailable,
     dismissalError: null,
   }
@@ -92,8 +98,9 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     setSnapshot((previous) => previous.source === source ? apply(previous) : previous)
   }, [source])
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchHistory = useCallback(async (cursor?: string) => {
     if (!source.enabled || !network.lifetime || network.lifetime.signal.aborted) return
+    if (cursor !== undefined && network.history) return
 
     network.history?.controller.abort()
     const request: HistoryRequest = {
@@ -103,10 +110,14 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     }
     network.history = request
     const { signal } = request.controller
-    update((previous) => ({ ...previous, isLoading: true, error: null, dismissalError: null }))
+    const loadingOlder = cursor !== undefined
+    update((previous) => loadingOlder
+      ? { ...previous, isLoadingMore: true, historyPageError: null }
+      : { ...previous, isLoading: true, isLoadingMore: false, error: null, historyPageError: null, dismissalError: null })
 
     try {
-      const result = await recipientRequest(`${apiBase}/api/v1/get-notifications`, source, signal)
+      const url = `${apiBase}/api/v1/get-notifications${loadingOlder ? `?cursor=${encodeURIComponent(cursor)}` : ""}`
+      const result = await recipientRequest(url, source, signal)
       if (signal.aborted) return
       if (!result || result.expiresAt <= Date.now()) {
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
@@ -122,26 +133,42 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         return
       }
 
-      const notifications = new Map(Array.from(request.received).reverse())
-      for (const row of data.notifications as ApiNotification[]) {
-        if (!notifications.has(row._id)) notifications.set(row._id, parseNotification(row))
-      }
-      request.dismissed.forEach((id) => notifications.delete(id))
-      update((previous) => ({
-        ...previous,
-        notifications: Array.from(notifications.values()),
-        expiresAt: result.expiresAt,
-        isLoading: false,
-        error: null,
-      }))
+      const rows = data.notifications as ApiNotification[]
+      const nextCursor = typeof data.nextCursor === "string" && data.nextCursor && data.nextCursor !== cursor
+        ? data.nextCursor : null
+      update((previous) => {
+        const notifications = loadingOlder
+          ? new Map(previous.notifications.map((item) => [item.notificationId, item]))
+          : new Map(Array.from(request.received).reverse())
+        for (const row of rows) {
+          if (!notifications.has(row._id)) notifications.set(row._id, parseNotification(row))
+        }
+        request.dismissed.forEach((id) => notifications.delete(id))
+        return {
+          ...previous,
+          notifications: Array.from(notifications.values()),
+          expiresAt: result.expiresAt,
+          nextCursor,
+          isLoading: false,
+          isLoadingMore: false,
+          error: null,
+        }
+      })
     } catch {
       if (!signal.aborted) {
-        update((previous) => ({ ...previous, isLoading: false, error: "Unable to load notifications. Please try again." }))
+        update((previous) => loadingOlder
+          ? { ...previous, isLoadingMore: false, historyPageError: "Unable to load older notifications. Please try again." }
+          : { ...previous, isLoading: false, error: "Unable to load notifications. Please try again." })
       }
     } finally {
       if (network.history === request) network.history = null
     }
   }, [apiBase, network, source, update])
+
+  const fetchNotifications = useCallback(() => fetchHistory(), [fetchHistory])
+  const loadOlder = useCallback(() => {
+    if (!state.isLoading && state.nextCursor) void fetchHistory(state.nextCursor)
+  }, [fetchHistory, state.isLoading, state.nextCursor])
 
   useEffect(() => {
     const lifetime = new AbortController()
@@ -223,6 +250,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     notifications: state.expiresAt !== null && state.expiresAt <= Date.now() ? [] : state.notifications,
     deleteNotification,
     refetch: fetchNotifications,
+    loadOlder,
     addNotification,
   }
 }

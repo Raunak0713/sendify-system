@@ -1,15 +1,19 @@
 "use client"
 
-import { useQuery } from "convex/react"
+import { usePaginatedQuery } from "convex/react"
 import { api } from "../convex/_generated/api"
 import type { Id } from "../convex/_generated/dataModel"
 import { Skeleton } from "./ui/skeleton"
 import { Bell, Calendar } from "lucide-react"
+import { Button } from "./ui/button"
+import { HISTORY_PAGE_SIZE } from "../lib/history-pagination"
 
 export function NotificationHistory({ projectId }: { projectId: Id<"projects"> }) {
-  const notifications = useQuery(api.notification.getNotificationsByProject, { projectId })
+  const { results: notifications, status, loadMore } = usePaginatedQuery(
+    api.notification.getNotificationPageByProject, { projectId }, { initialNumItems: HISTORY_PAGE_SIZE },
+  )
 
-  if (notifications === undefined) {
+  if (status === "LoadingFirstPage") {
     return (
       <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl border border-white/5 p-6 space-y-4">
         {[...Array(3)].map((_, i) => (
@@ -19,7 +23,7 @@ export function NotificationHistory({ projectId }: { projectId: Id<"projects"> }
     )
   }
 
-  if (notifications.length === 0) {
+  if (notifications.length === 0 && status === "Exhausted") {
     return (
       <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl border border-white/5 p-12 flex flex-col items-center text-center">
         <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#FF4D00]/10 to-[#FFC700]/10 flex items-center justify-center mb-4">
@@ -51,7 +55,11 @@ export function NotificationHistory({ projectId }: { projectId: Id<"projects"> }
                       minute: "2-digit",
                     })}
                   </span>
-                  <span>{n.recipientCount} recipient{n.recipientCount !== 1 ? "s" : ""}</span>
+                  {n.acceptedRecipientCount !== undefined ? (
+                    <span>{n.acceptedRecipientCount} accepted recipient{n.acceptedRecipientCount !== 1 ? "s" : ""}</span>
+                  ) : n.recipientCount !== undefined ? (
+                    <span>{n.recipientCount} current recipient association{n.recipientCount !== 1 ? "s" : ""}</span>
+                  ) : null}
                   {n.buttonText && <span>Has button</span>}
                 </div>
               </div>
@@ -59,6 +67,13 @@ export function NotificationHistory({ projectId }: { projectId: Id<"projects"> }
           </div>
         ))}
       </div>
+      {(status === "CanLoadMore" || status === "LoadingMore") && (
+        <div className="border-t border-white/5 p-4">
+          <Button variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(HISTORY_PAGE_SIZE)}>
+            {status === "LoadingMore" ? "Loading…" : "Load older notifications"}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

@@ -77,6 +77,10 @@ function NotificationFeed({
   const {
     notifications,
     isLoading,
+    nextCursor,
+    isLoadingMore,
+    historyPageError,
+    loadOlder,
     error,
     deleteNotification,
     dismissalError,
@@ -109,7 +113,7 @@ function NotificationFeed({
     cardContent = <LoadingState theme={currentTheme} />
   } else if (error) {
     cardContent = <ErrorState theme={currentTheme} message={error} onRetry={retry} />
-  } else if (notifications.length === 0) {
+  } else if (notifications.length === 0 && !nextCursor) {
     cardContent = <EmptyState theme={currentTheme} />
   } else {
     cardContent = (
@@ -117,6 +121,9 @@ function NotificationFeed({
         notifications={notifications}
         theme={currentTheme}
         onDelete={deleteNotification}
+        loadOlder={nextCursor ? loadOlder : undefined}
+        isLoadingMore={isLoadingMore}
+        historyPageError={historyPageError}
       />
     )
   }

@@ -20,6 +20,7 @@ type RecipientSession = { recipientSession: string; expiresAt: number }
 export function RecipientPreview({ projectId, recipientId, acceptedId, socketUrl }: Props) {
   const history = useQuery(api.notification.getPlaygroundNotifications, {
     projectId, developerUserId: recipientId,
+    ...(acceptedId ? { acceptedId } : {}),
   })
   const [connection, setConnection] = useState<"connecting" | "live" | "disconnected">("connecting")
   const [retry, setRetry] = useState(0)

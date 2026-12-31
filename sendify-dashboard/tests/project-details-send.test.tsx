@@ -6,7 +6,7 @@ import { webcrypto } from "node:crypto"
 import { NotificationFeed } from "../../sendify/src/client"
 import { auth, currentUser } from "@clerk/nextjs/server"
 import { fetchAction, fetchMutation, fetchQuery } from "convex/nextjs"
-import { useMutation, useQuery } from "convex/react"
+import { useMutation, usePaginatedQuery, useQuery } from "convex/react"
 import { getFunctionName } from "convex/server"
 import { convexTest } from "convex-test"
 import { redirect, ReadonlyURLSearchParams, useParams, useSearchParams } from "next/navigation"
@@ -27,7 +27,8 @@ const { push, replace } = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() })
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn(), currentUser: vi.fn() }))
 vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn(), fetchMutation: vi.fn(), fetchQuery: vi.fn() }))
-vi.mock("convex/react", () => ({ useQuery: vi.fn(), useMutation: vi.fn(), useAction: vi.fn() }))
+vi.mock("convex/react", () => ({
+  usePaginatedQuery: vi.fn(), useQuery: vi.fn(), useMutation: vi.fn(), useAction: vi.fn() }))
 vi.mock("next/navigation", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/navigation")>(),
   redirect: vi.fn(),
@@ -224,8 +225,13 @@ it.each([
   vi.mocked(useParams).mockReturnValue({ projectId })
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) return project
-    if (getFunctionName(reference) === getFunctionName(api.notification.getNotificationsByProject)) return history
     throw new Error("Unexpected project page query")
+  })
+  vi.mocked(usePaginatedQuery).mockImplementation((reference) => {
+    if (getFunctionName(reference) === getFunctionName(api.notification.getNotificationPageByProject)) {
+      return { results: history, status: "Exhausted", isLoading: false, loadMore: vi.fn() }
+    }
+    throw new Error("Unexpected project history query")
   })
 
   vi.mocked(auth).mockResolvedValue({

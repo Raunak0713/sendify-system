@@ -35,3 +35,8 @@ dashboard requests scoped recipient sessions through its same-origin API and use
 them to subscribe to the relay over WebSocket. Notification history remains available
 when the dashboard has no public relay URL or the live connection is interrupted.
 Keep `SOCKET_PUBLISHER_TOKEN` in Convex and the relay's server environment.
+
+Recipient history requests return up to 25 notifications at a time. When a
+response includes `nextCursor`, pass it as the `cursor` query parameter on the
+next `POST /api/v1/get-notifications` request with the same scoped bearer token.
+The React feed offers **Load older notifications** when a cursor is available.
