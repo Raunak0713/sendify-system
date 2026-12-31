@@ -4,7 +4,6 @@ import { useQuery } from "convex/react"
 import { getFunctionName } from "convex/server"
 import { afterEach, expect, it, vi } from "vitest"
 import PlaygroundPage from "../app/(main)/dashboard/playground/page"
-import { api } from "../convex/_generated/api"
 
 vi.mock("convex/react", () => ({ useQuery: vi.fn() }))
 
@@ -16,9 +15,13 @@ afterEach(() => {
 
 it("names the playground fields and keeps the draft through validation and a rejected send", async () => {
   const projectId = "playground-project-fixture"
-  vi.mocked(useQuery).mockImplementation((reference, _args = {}) =>
-    getFunctionName(reference) === getFunctionName(api.project.getAllProjects) ? [{ _id: projectId, name: "Fixture project" }] : [],
-  )
+  vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
+    switch (getFunctionName(reference)) {
+      case "project:getAllProjects": return [{ _id: projectId, name: "Fixture project" }]
+      case "owner:checkExisting": return { totalCredits: 5, notificationSent: 0 }
+      default: return []
+    }
+  })
   vi.stubEnv("NEXT_PUBLIC_SOCKET_SERVER_URL", "")
   const send = vi.fn()
     .mockResolvedValueOnce(Response.json({ success: false, error: "Insufficient notification quota" }, { status: 409 }))
@@ -86,4 +89,37 @@ it("names the playground fields and keeps the draft through validation and a rej
       buttonUrl: "https://example.test/details",
     })
   }
+})
+
+it("waits for account quota and prevents sending at zero balance", async () => {
+  const projectId = "playground-project-fixture"
+  let owner: { totalCredits: number; notificationSent: number } | undefined
+  vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
+    switch (getFunctionName(reference)) {
+      case "project:getAllProjects": return [{ _id: projectId, name: "Fixture project" }]
+      case "owner:checkExisting": return owner
+      default: return []
+    }
+  })
+  vi.stubEnv("NEXT_PUBLIC_SOCKET_SERVER_URL", "")
+  vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", "https://preview-test.convex.cloud")
+  const send = vi.fn()
+  vi.stubGlobal("fetch", send)
+
+  const user = userEvent.setup()
+  const page = render(<PlaygroundPage />)
+  await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), projectId)
+  await user.type(screen.getByRole("textbox", { name: "Content" }), "Draft")
+  const submit = screen.getByRole("button", { name: "Send Test Notification" })
+  expect(screen.getByText("preview-test.convex.cloud")).toBeVisible()
+  expect(submit).toHaveAccessibleDescription(/uses one notification.*Checking account quota/)
+  expect(submit).toBeDisabled()
+
+  owner = { totalCredits: 5, notificationSent: 500 }
+  page.rerender(<PlaygroundPage />)
+  expect(submit).toHaveAccessibleDescription(/Remaining account quota: 0/)
+  expect(screen.getByRole("link", { name: "View Billing" })).toHaveAttribute("href", "/dashboard/billing")
+  expect(submit).toBeDisabled()
+  await user.click(submit)
+  expect(send).not.toHaveBeenCalled()
 })

@@ -10,6 +10,8 @@ import { Input } from "../../../../components/ui/input"
 import { Textarea } from "../../../../components/ui/textarea"
 import { sendNotificationSchema } from "../../../../lib/validations"
 import { MAX_RECIPIENT_ID_LENGTH } from "../../../../lib/constants"
+import { getNotificationBalance } from "../../../../lib/notification-balance"
+import { readServiceOrigin } from "../../../../lib/service-origin"
 import { Skeleton } from "../../../../components/ui/skeleton"
 import { Rocket, Terminal, ArrowRight } from "lucide-react"
 import { RecipientPreview } from "../../../../components/playground/recipient-preview"
@@ -21,6 +23,9 @@ const unconfirmedSend = "Could not confirm the send. Check the live preview befo
 
 export default function PlaygroundPage() {
   const projects = useQuery(api.project.getAllProjects, {})
+  const owner = useQuery(api.owner.checkExisting, {})
+  const remaining = owner ? getNotificationBalance(owner).remaining : undefined
+  const environment = readServiceOrigin(process.env.NEXT_PUBLIC_CONVEX_URL)
 
   const [projectId, setProjectId] = useState("")
   const [content, setContent] = useState("")
@@ -33,13 +38,15 @@ export default function PlaygroundPage() {
   const [showValidation, setShowValidation] = useState(false)
   const [sendError, setSendError] = useState<string>()
   const recipientId = testUserId.trim()
+  const selectedProject = projects?.find((project) => project._id === projectId)
+  const quotaUnavailable = Boolean(selectedProject) && (remaining === undefined || remaining < 1)
   const acceptedId = accepted?.projectId === projectId && accepted.recipientId === recipientId
     ? accepted.notificationId
     : undefined
 
   const result = sendNotificationSchema.safeParse({ content, buttonText, buttonUrl })
   const errors: Partial<Record<Field, string>> = {}
-  if (!projects?.some((project) => project._id === projectId)) errors.projectId = "Select a project"
+  if (!selectedProject) errors.projectId = "Select a project"
   if (!recipientId) errors.recipientId = "Enter a test user ID"
   if (!result.success) {
     for (const field of fields) {
@@ -73,7 +80,7 @@ export default function PlaygroundPage() {
       if (control instanceof HTMLElement) control.focus()
       return
     }
-    if (!result.success) return
+    if (!result.success || quotaUnavailable) return
 
     setIsSending(true)
     try {
@@ -155,6 +162,12 @@ export default function PlaygroundPage() {
             Playground
           </h1>
           <p className="text-[#9A9A9A] mt-1">Send a test notification and check when the selected recipient preview receives it.</p>
+          <p className="mt-3 break-words text-sm text-[#9A9A9A]">
+            Environment <strong className="font-medium text-white">{environment ? new URL(environment).host : "Current dashboard"}</strong>
+            {selectedProject && (
+              <> <span aria-hidden="true">·</span> Project <strong className="font-medium text-white">{selectedProject.name}</strong></>
+            )}
+          </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -260,10 +273,20 @@ export default function PlaygroundPage() {
                 </div>
               </div>
 
+              <div className="mt-6 space-y-1 text-sm text-[#9A9A9A]">
+                <p id="playground-send-cost">If accepted, this test uses one notification from your account quota.</p>
+                <p id="playground-quota-balance" role="status">
+                  {remaining !== undefined ? `Remaining account quota: ${remaining.toLocaleString()}.`
+                    : owner === undefined ? "Checking account quota…"
+                    : "Account quota is unavailable. Reload to try again."}
+                </p>
+                {remaining === 0 && <Link href="/dashboard/billing" className="inline-block text-[#FFA500] underline">View Billing</Link>}
+              </div>
               <Button
                 type="submit"
-                disabled={isSending}
-                className="mt-6 w-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full h-11 hover:shadow-[#FF4D00]/25 disabled:opacity-50"
+                disabled={isSending || quotaUnavailable}
+                aria-describedby="playground-send-cost playground-quota-balance"
+                className="mt-4 w-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full h-11 hover:shadow-[#FF4D00]/25 disabled:opacity-50"
               >
                 {isSending ? (
                   <span className="flex items-center gap-2">

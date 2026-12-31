@@ -33,6 +33,8 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     const { projectId } = await fixture.project("Playground fixture project")
     const owner = backend.withIdentity({ subject: "relay-fixture-owner" })
     const projects = await owner.query(api.project.getAllProjects, {})
+    const accountBalance = () => owner.query(api.owner.checkExisting, {})
+    let account = await accountBalance()
     const defaultRecipient = "test-user-001"
     const changedRecipient = "other-fixture-recipient-" + "a".repeat(200)
     const ownerToken = "fixture-clerk-token"
@@ -52,6 +54,7 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     vi.stubEnv("SOCKET_SERVER_URL", relayUrl)
     vi.mocked(useQuery).mockImplementation((reference, args = {}) => {
       if (getFunctionName(reference) === getFunctionName(api.project.getAllProjects)) return projects
+      if (getFunctionName(reference) === getFunctionName(api.owner.checkExisting)) return account
       const recipient = args !== "skip" && args?.projectId === projectId && args.developerUserId
       return recipient ? preview.get(recipient) ?? [] : undefined
     })
@@ -100,6 +103,8 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     const sendButton = screen.getByRole("button", { name: "Send Test Notification" })
 
     expect(recipient).toHaveValue(defaultRecipient)
+    expect(sendButton).toHaveAccessibleDescription(/uses one notification.*Remaining account quota: 500/)
+    expect(screen.getByText("Playground fixture project", { selector: "strong" })).toBeVisible()
     await screen.findByText("Live preview connected.")
     expect(requestedSessions).toEqual([defaultRecipient])
     await user.type(content, "Default recipient live message")
@@ -126,7 +131,9 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     })
     await screen.findByText("Received · live preview")
     preview.set(defaultRecipient, await readHistory(defaultRecipient))
+    account = await accountBalance()
     page.rerender(<PlaygroundPage />)
+    expect(sendButton).toHaveAccessibleDescription(/Remaining account quota: 499/)
     expect(screen.getAllByRole("listitem")).toHaveLength(1)
     expect(screen.getByRole("listitem")).toHaveTextContent("Default recipient live message")
 
@@ -165,7 +172,9 @@ it("matches the playground sender to a scoped relay recipient and recovers misse
     await user.click(screen.getByRole("button", { name: "Reconnect live preview" }))
     await screen.findByText("Live preview connected.")
     preview.set(changedRecipient, history)
+    account = await accountBalance()
     page.rerender(<PlaygroundPage />)
+    expect(sendButton).toHaveAccessibleDescription(/Remaining account quota: 498/)
 
     expect(screen.getByText("Accepted · available in preview history")).toBeVisible()
     expect(screen.getAllByRole("listitem")).toHaveLength(1)
