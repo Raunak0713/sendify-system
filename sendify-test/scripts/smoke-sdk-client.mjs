@@ -93,7 +93,9 @@ globalThis.fetch = async (url) => {
 };
 
 try {
-  const trigger = container.querySelector('[role="button"]');
+  const trigger =
+    container.querySelector('button[aria-label^="Notifications"]') ??
+    container.querySelector('[role="button"]');
   assert.ok(trigger);
   await act(async () => {
     hydrated = hydrateRoot(container, feed, {
