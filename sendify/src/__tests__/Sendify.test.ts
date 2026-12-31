@@ -3,6 +3,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import { Sendify } from "../Sendify"
 
 const mockFetch = vi.fn()
+const acceptedResult = {
+  success: true,
+  projectId: "project-1",
+  notificationId: "notification-1",
+  delivery: "queued",
+  data: { projectId: "project-1", notificationId: "notification-1", delivery: "queued" },
+} as const
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -73,7 +80,7 @@ describe("Sendify", () => {
     })
 
     it("keeps a self-hosted https path in the request target", async () => {
-      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) })
+      mockFetch.mockResolvedValueOnce(Response.json(acceptedResult))
       const s = new Sendify("key-1", "project-1", { baseUrl: "https://example.com/sendify/" })
       await s.sendNotifications(["user-1"], "hello")
       expect(mockFetch).toHaveBeenCalledWith(
@@ -99,10 +106,7 @@ describe("Sendify", () => {
     })
 
     it("sends content without truncation", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      })
+      mockFetch.mockResolvedValueOnce(Response.json(acceptedResult))
 
       const s = new Sendify("key-1", "project-1")
       const longContent = "a".repeat(100)
@@ -114,10 +118,7 @@ describe("Sendify", () => {
     })
 
     it("sends buttonText without truncating to 2 words", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      })
+      mockFetch.mockResolvedValueOnce(Response.json(acceptedResult))
 
       const s = new Sendify("key-1", "project-1")
       await s.sendNotifications(
@@ -132,10 +133,7 @@ describe("Sendify", () => {
     })
 
     it("sends API key and project ID in headers", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      })
+      mockFetch.mockResolvedValueOnce(Response.json(acceptedResult))
 
       const s = new Sendify("my-api-key", "my-project")
       await s.sendNotifications(["user-1"], "hello")
@@ -165,22 +163,44 @@ describe("Sendify", () => {
       await expect(s.sendNotifications(["user-1"], "hello")).rejects.toThrow()
     })
 
-    it("returns { success: boolean } on success", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      })
+    it("returns the canonical acceptance with its notification ID and delivery", async () => {
+      mockFetch.mockResolvedValueOnce(Response.json(acceptedResult))
 
       const s = new Sendify("key-1", "project-1")
-      const result = await s.sendNotifications(["user-1"], "hello")
-      expect(result).toEqual({ success: true })
+      await expect(s.sendNotifications(["user-1"], "hello")).resolves.toEqual(acceptedResult)
+    })
+
+    it.each(["published", "unavailable"])("recognizes legacy %s delivery after acceptance", async (delivery) => {
+      const data = { ...acceptedResult.data, delivery }
+      const legacyResult = { success: true, ...data, data }
+      mockFetch.mockResolvedValueOnce(Response.json(legacyResult))
+
+      const s = new Sendify("key-1", "project-1")
+      await expect(s.sendNotifications(["user-1"], "hello")).resolves.toEqual(legacyResult)
+    })
+
+    it.each([
+      { responseType: "malformed JSON", response: () => new Response("{", { headers: { "Content-Type": "application/json" } }) },
+      { responseType: "a non-JSON body", response: () => new Response("<html>Upstream response</html>") },
+      { responseType: "an empty body", response: () => new Response(null, { status: 204 }) },
+      { responseType: "a negative acknowledgement", response: () => Response.json({ ...acceptedResult, success: false }) },
+      { responseType: "a non-object envelope", response: () => Response.json([acceptedResult]) },
+      { responseType: "a bare acknowledgement", response: () => Response.json({ success: true }) },
+      { responseType: "an invalid ID", response: () => Response.json({ ...acceptedResult, notificationId: " " }) },
+      { responseType: "a missing delivery state", response: () => Response.json({ ...acceptedResult, delivery: undefined }) },
+      { responseType: "an unsupported delivery state", response: () => Response.json({ ...acceptedResult, delivery: "unknown" }) },
+    ])("rejects $responseType with a stable error", async ({ response }) => {
+      mockFetch.mockResolvedValueOnce(response())
+
+      const s = new Sendify("key-1", "project-1")
+      await expect(s.sendNotifications(["user-1"], "hello")).rejects.toMatchObject({
+        code: "INVALID_SEND_RESPONSE",
+        message: "Sendify: The response did not confirm notification acceptance",
+      })
     })
 
     it("uses custom baseUrl when provided", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      })
+      mockFetch.mockResolvedValueOnce(Response.json(acceptedResult))
 
       const s = new Sendify("key-1", "project-1", {
         baseUrl: "https://custom.example.com",
@@ -192,10 +212,7 @@ describe("Sendify", () => {
     })
 
     it("sends projectId in body", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      })
+      mockFetch.mockResolvedValueOnce(Response.json(acceptedResult))
 
       const s = new Sendify("key-1", "project-42")
       await s.sendNotifications(["user-1"], "hello")

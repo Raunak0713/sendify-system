@@ -32,6 +32,8 @@ await sendify.sendNotifications(
 
 A successful send returns a `notificationId` and `delivery: "queued"` after the notification and its dispatch work are stored. If the result is uncertain, retry with the same payload (including recipient order) and idempotency key to recover the same notification ID. Use a new key for each new send. Keys accept 1–128 letters, digits, periods, underscores, colons, or hyphens.
 
+A successful HTTP status with a missing or invalid acceptance response throws an error with code `INVALID_SEND_RESPONSE`. Treat it as an uncertain outcome. Older self-hosted servers can confirm acceptance with `delivery: "published"` or `delivery: "unavailable"` and a notification ID.
+
 ### Client-side: Displaying notifications
 
 ```tsx

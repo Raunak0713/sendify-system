@@ -10,6 +10,28 @@ export type SendNotificationOptions = {
   idempotencyKey?: string
 }
 
+type SendAcceptance = {
+  success: true
+  notificationId: string
+  delivery: "queued" | "published" | "unavailable"
+}
+
+class InvalidSendResponseError extends Error {
+  readonly code = "INVALID_SEND_RESPONSE"
+
+  constructor() {
+    super("Sendify: The response did not confirm notification acceptance");
+  }
+}
+
+function isSendAcceptance(value: unknown): value is SendAcceptance {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { success, notificationId, delivery } = value as Record<string, unknown>;
+  return success === true &&
+    typeof notificationId === "string" && notificationId.trim().length > 0 &&
+    (delivery === "queued" || delivery === "published" || delivery === "unavailable");
+}
+
 const defaultBaseUrl = "https://sendify.100xbuild.com";
 const loopbackHostnames = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -78,11 +100,15 @@ class Sendify {
       throw new Error(`Sendify: Failed to send notification (${response.status}): ${response.statusText}`);
     }
 
-    return response.json() as Promise<{
-      success: boolean
-      notificationId?: string
-      delivery?: "queued" | "published" | "unavailable"
-    }>;
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new InvalidSendResponseError();
+    }
+
+    if (!isSendAcceptance(body)) throw new InvalidSendResponseError();
+    return body;
   }
 }
 
