@@ -33,6 +33,8 @@ interface NotificationFeedProps {
   realtime?: boolean
   /** Set `false` to suspend history and relay traffic until the host is ready. */
   enabled?: boolean
+  /** HTTPS origins allowed for notification action links. Defaults to any HTTPS origin. */
+  allowedActionOrigins?: string[]
 }
 
 const panelWidth = 420
@@ -89,6 +91,7 @@ function NotificationFeed({
   socketUrl,
   realtime = true,
   enabled = true,
+  allowedActionOrigins,
 }: NotificationFeedProps) {
   if (realtime && (baseUrl === undefined) !== (socketUrl === undefined)) {
     throw new Error("Sendify: self-hosting needs both baseUrl and socketUrl. Pass realtime={false} for a history-only feed")
@@ -178,6 +181,24 @@ function NotificationFeed({
     else headingRef.current?.focus()
   }, [notifications])
 
+  const actionOrigins = useMemo(() => {
+    if (allowedActionOrigins === undefined) return null
+    const origins = new Set<string>()
+    for (const entry of allowedActionOrigins) {
+      let url: URL
+      try {
+        url = new URL(entry)
+      } catch {
+        throw new Error("Sendify: allowedActionOrigins entries must be absolute https origins")
+      }
+      if (url.protocol !== "https:" || !url.hostname) {
+        throw new Error("Sendify: allowedActionOrigins entries must be absolute https origins")
+      }
+      origins.add(url.origin)
+    }
+    return origins
+  }, [allowedActionOrigins])
+
   const styles = useMemo(() => createStyles(currentTheme), [currentTheme])
 
   const toggleCard = useCallback(() => {
@@ -265,6 +286,7 @@ function NotificationFeed({
         theme={currentTheme}
         onDelete={dismiss}
         dismissing={dismissing}
+        allowedActionOrigins={actionOrigins}
         loadOlder={nextCursor ? loadOlder : undefined}
         isLoadingMore={isLoadingMore}
         historyPageError={historyPageError}

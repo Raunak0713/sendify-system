@@ -26,6 +26,7 @@ type NotificationListProps = {
   theme: Theme
   onDelete: (id: string) => void
   dismissing: string[]
+  allowedActionOrigins?: ReadonlySet<string> | null
   loadOlder?: () => void
   isLoadingMore: boolean
   historyPageError: string | null
@@ -36,6 +37,7 @@ export function NotificationList({
   theme,
   onDelete,
   dismissing,
+  allowedActionOrigins,
   loadOlder,
   isLoadingMore,
   historyPageError,
@@ -80,6 +82,7 @@ export function NotificationList({
               theme={theme}
               onDelete={onDelete}
               dismissing={dismissing.includes(notification.notificationId)}
+              allowedActionOrigins={allowedActionOrigins}
             />
           ))}
         </AnimatePresence>
