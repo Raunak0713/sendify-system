@@ -1,72 +1,136 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { NotificationFeed } from "../NotificationFeed"
 
-vi.mock("../hooks/useNotificationSocket", () => ({
-  useNotificationSocket: () => () => {},
+type RelayListener = (...args: unknown[]) => void
+
+type RelayFixture = {
+  callbacks: Map<string, RelayListener>
+  authorize: ReturnType<typeof vi.fn>
+  disconnect: ReturnType<typeof vi.fn>
+}
+
+const sockets = vi.hoisted(() => [] as RelayFixture[])
+
+vi.mock("socket.io-client", () => ({
+  io: (_url: string, { auth }: { auth: (cb: RelayListener) => void }) => {
+    const fixture = {
+      callbacks: new Map<string, RelayListener>(),
+      authorize: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    sockets.push(fixture)
+    return {
+      connect: () => auth(fixture.authorize),
+      on: (event: string, listener: RelayListener) => fixture.callbacks.set(event, listener),
+      disconnect: fixture.disconnect,
+    }
+  },
 }))
 
-const session = async () => ({
-  recipientSession: "A".repeat(43),
-  expiresAt: Date.now() + 60_000,
-})
+const oldToken = "A".repeat(43)
+const activeToken = "B".repeat(43)
+const oldSession = async () => ({ recipientSession: oldToken, expiresAt: Date.now() + 60_000 })
+const activeSession = async () => ({ recipientSession: activeToken, expiresAt: Date.now() + 60_000 })
 
-function activeHistory() {
-  return Response.json({
-    success: true,
-    notifications: [{ _id: "active", content: "Active account row" }],
+function deferredHistory() {
+  let resolve!: (response: Response) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<Response>((onResolve, onReject) => {
+    resolve = onResolve
+    reject = onReject
   })
+  return { promise, resolve, reject }
+}
+
+function history(id: string, content: string) {
+  return Response.json({ success: true, notifications: [{ _id: id, content }] })
 }
 
 afterEach(() => {
+  sockets.length = 0
   vi.unstubAllGlobals()
 })
 
-it("ignores a superseded session's successful history", async () => {
-  let finishSuperseded!: (response: Response) => void
-  const fetchHistory = vi.fn()
-    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishSuperseded = resolve }))
-    .mockResolvedValueOnce(activeHistory())
+it.each(["resolves", "rejects"])(
+  "ignores old account work when superseded history %s after the active response",
+  async (outcome) => {
+    const oldHistory = deferredHistory()
+    const activeHistory = deferredHistory()
+    const fetchHistory = vi.fn<typeof fetch>()
+      .mockReturnValueOnce(oldHistory.promise)
+      .mockReturnValueOnce(activeHistory.promise)
+    vi.stubGlobal("fetch", fetchHistory)
+
+    const view = render(<NotificationFeed userId="old-account" getRecipientSession={oldSession} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
+
+    const [oldRelay] = sockets
+    const [, oldRequest] = fetchHistory.mock.calls[0]
+    expect(new Headers(oldRequest?.headers).get("Authorization")).toBe(`Bearer ${oldToken}`)
+    expect(oldRelay.authorize).toHaveBeenCalledWith({ recipientSession: oldToken })
+
+    view.rerender(<NotificationFeed userId="active-account" getRecipientSession={activeSession} />)
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
+    const [, activeRelay] = sockets
+    const [, activeRequest] = fetchHistory.mock.calls[1]
+    expect(oldRequest?.signal?.aborted).toBe(true)
+    expect(activeRequest?.signal?.aborted).toBe(false)
+    expect(new Headers(activeRequest?.headers).get("Authorization")).toBe(`Bearer ${activeToken}`)
+    expect(oldRelay.disconnect).toHaveBeenCalledOnce()
+    expect(activeRelay.authorize).toHaveBeenCalledWith({ recipientSession: activeToken })
+
+    const dialog = screen.getByRole("dialog", { name: "Notifications" })
+    await act(async () => {
+      oldRelay.callbacks.get("new-notification")?.({ notificationId: "old-live", content: "Old live row" })
+      oldRelay.callbacks.get("connect")?.()
+    })
+    expect(within(dialog).getByText("Loading notifications…")).toBeDefined()
+    expect(screen.getByRole("button", { name: "Notifications (0 notifications)" })).toBeDefined()
+    expect(fetchHistory).toHaveBeenCalledTimes(2)
+
+    await act(async () => activeHistory.resolve(history("active", "Active account row")))
+    await act(async () => {
+      if (outcome === "resolves") oldHistory.resolve(history("stale", "Stale account row"))
+      else oldHistory.reject(new Error("Stale history failure"))
+      oldRelay.callbacks.get("new-notification")?.({ notificationId: "old-live", content: "Old live row" })
+      activeRelay.callbacks.get("new-notification")?.({ notificationId: "active-live", content: "Active live row" })
+    })
+
+    const rows = within(screen.getByRole("list", { name: "Notifications" })).getAllByRole("listitem")
+    expect(rows.map((row) => row.querySelector("p")?.textContent)).toEqual(["Active live row", "Active account row"])
+    expect(screen.getByRole("button", { name: "Notifications (2 notifications)" })).toBeDefined()
+    expect(within(dialog).queryByText("Loading notifications…")).toBeNull()
+    expect(within(dialog).queryByText("Unable to load notifications. Please try again.")).toBeNull()
+    expect(within(dialog).queryByRole("alert")).toBeNull()
+  },
+)
+
+it("aborts pending history and disconnects the relay on unmount", async () => {
+  const pending = deferredHistory()
+  const fetchHistory = vi.fn<typeof fetch>().mockReturnValueOnce(pending.promise)
   vi.stubGlobal("fetch", fetchHistory)
 
-  const view = render(<NotificationFeed userId="old-account" getRecipientSession={session} />)
-  fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+  const view = render(<NotificationFeed userId="active-account" getRecipientSession={activeSession} />)
   await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
+  const [, request] = fetchHistory.mock.calls[0]
+  const [relay] = sockets
+  expect(request?.signal?.aborted).toBe(false)
+  expect(relay.authorize).toHaveBeenCalledWith({ recipientSession: activeToken })
 
-  view.rerender(<NotificationFeed userId="active-account" getRecipientSession={session} />)
-  expect(await screen.findByText("Active account row")).toBeDefined()
-  expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
+  view.unmount()
+  expect(request?.signal?.aborted).toBe(true)
+  expect(relay.disconnect).toHaveBeenCalledOnce()
 
+  const response = history("late", "Late account row")
+  const decode = vi.spyOn(response, "json")
   await act(async () => {
-    finishSuperseded(Response.json({
-      success: true,
-      notifications: [{ _id: "stale", content: "Stale account row" }],
-    }))
+    pending.resolve(response)
+    relay.callbacks.get("new-notification")?.({ notificationId: "late-live", content: "Late live row" })
+    relay.callbacks.get("connect")?.()
   })
-  expect(screen.queryByText("Stale account row")).toBeNull()
-  expect(screen.getByText("Active account row")).toBeDefined()
-  expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
-})
 
-it("ignores a superseded session's failed history", async () => {
-  let failSuperseded!: (error: Error) => void
-  const fetchHistory = vi.fn()
-    .mockReturnValueOnce(new Promise<Response>((_resolve, reject) => { failSuperseded = reject }))
-    .mockResolvedValueOnce(activeHistory())
-  vi.stubGlobal("fetch", fetchHistory)
-
-  const view = render(<NotificationFeed userId="old-account" getRecipientSession={session} />)
-  fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
-  await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
-
-  view.rerender(<NotificationFeed userId="active-account" getRecipientSession={session} />)
-  expect(await screen.findByText("Active account row")).toBeDefined()
-
-  await act(async () => {
-    failSuperseded(new Error("Stale history failure"))
-  })
-  expect(screen.queryByText("Unable to load notifications. Please try again.")).toBeNull()
-  expect(screen.queryByRole("alert")).toBeNull()
-  expect(screen.getByText("Active account row")).toBeDefined()
-  expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
+  expect(decode).not.toHaveBeenCalled()
+  expect(fetchHistory).toHaveBeenCalledTimes(1)
 })
