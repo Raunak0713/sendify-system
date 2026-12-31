@@ -1,7 +1,7 @@
 import { paginationOptsValidator, type PaginationOptions } from "convex/server"
 import { v } from "convex/values"
 import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server"
-import { Id } from "./_generated/dataModel"
+import { type Doc, type Id } from "./_generated/dataModel"
 import { internal } from "./_generated/api"
 import { hashProjectSendKey, matchesProjectSendKey } from "./projectSendKey"
 import { getRecipientSession } from "./recipientSession"
@@ -22,13 +22,41 @@ const projectHistoryRow = v.object({
   recipientCount: v.optional(v.number()),
 })
 
+type ProjectHistoryDates = { from?: number; before?: number }
+
+async function toProjectHistoryRow(
+  ctx: QueryCtx, notification: Doc<"notifications">,
+): Promise<typeof projectHistoryRow.type> {
+  if (notification.acceptedRecipientCount !== undefined) {
+    return { ...notification, recipientCount: notification.acceptedRecipientCount }
+  }
+
+  // An older record cannot establish the original audience. Bound the work
+  // for counting its current associations and leave oversized legacy counts unknown.
+  const links = await ctx.db.query("notificationMembers")
+    .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
+    .take(MAX_SEND_RECIPIENTS + 1)
+  if (links.length > MAX_SEND_RECIPIENTS) return notification
+
+  const associations = await Promise.all(links.map(async (link) => {
+    const member = await ctx.db.get(link.memberId)
+    return isRecipientLinkInProject(link, notification, member, notification.projectId) ? member?.developerUserId : undefined
+  }))
+  return { ...notification, recipientCount: new Set(associations.filter((id) => id !== undefined)).size }
+}
+
 async function readProjectHistory(
   ctx: QueryCtx, projectId: Id<"projects">, paginationOpts: PaginationOptions,
+  { from, before }: ProjectHistoryDates = {},
 ) {
   if (!(await getOwnedProject(ctx, projectId))) return { page: [], continueCursor: "", isDone: true }
 
   const results = await ctx.db.query("notifications")
-    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .withIndex("by_project", (q) => {
+      const project = q.eq("projectId", projectId)
+      const lowerBound = from === undefined ? project : project.gte("_creationTime", from)
+      return before === undefined ? lowerBound : lowerBound.lt("_creationTime", before)
+    })
     .order("desc")
     .paginate({
       ...paginationOpts,
@@ -37,29 +65,17 @@ async function readProjectHistory(
         : HISTORY_PAGE_SIZE,
     })
 
-  const page = await Promise.all(results.page.map(async (notification): Promise<typeof projectHistoryRow.type> => {
-    if (notification.acceptedRecipientCount !== undefined) {
-      return { ...notification, recipientCount: notification.acceptedRecipientCount }
-    }
-
-    // An older record cannot establish the original audience. Bound the work
-    // for counting its current associations and leave oversized legacy counts unknown.
-    const links = await ctx.db.query("notificationMembers")
-      .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
-      .take(MAX_SEND_RECIPIENTS + 1)
-    if (links.length > MAX_SEND_RECIPIENTS) return notification
-
-    const associations = await Promise.all(links.map(async (link) => {
-      const member = await ctx.db.get(link.memberId)
-      return isRecipientLinkInProject(link, notification, member, projectId) ? member?.developerUserId : undefined
-    }))
-    return { ...notification, recipientCount: new Set(associations.filter((id) => id !== undefined)).size }
-  }))
+  const page = await Promise.all(results.page.map((notification) => toProjectHistoryRow(ctx, notification)))
   return { ...results, page }
 }
 
+const projectHistoryDateArgs = {
+  from: v.optional(v.number()),
+  before: v.optional(v.number()),
+}
+
 export const getNotificationPageByProject = query({
-  args: { projectId: v.id("projects"), paginationOpts: paginationOptsValidator },
+  args: { projectId: v.id("projects"), paginationOpts: paginationOptsValidator, ...projectHistoryDateArgs },
   returns: v.object({
     page: v.array(projectHistoryRow),
     continueCursor: v.string(),
@@ -67,7 +83,24 @@ export const getNotificationPageByProject = query({
     splitCursor: v.optional(v.union(v.string(), v.null())),
     pageStatus: v.optional(v.union(v.literal("SplitRecommended"), v.literal("SplitRequired"), v.null())),
   }),
-  handler: (ctx, { projectId, paginationOpts }) => readProjectHistory(ctx, projectId, paginationOpts),
+  handler: (ctx, { projectId, paginationOpts, from, before }) =>
+    readProjectHistory(ctx, projectId, paginationOpts, { from, before }),
+})
+
+export const getNotificationByProjectReference = query({
+  args: { projectId: v.id("projects"), reference: v.string(), ...projectHistoryDateArgs },
+  returns: v.union(projectHistoryRow, v.null()),
+  handler: async (ctx, { projectId, reference, from, before }) => {
+    if (!(await getOwnedProject(ctx, projectId)) || reference.length > 128) return null
+
+    const notificationId = ctx.db.normalizeId("notifications", reference)
+    const notification = notificationId ? await ctx.db.get(notificationId) : null
+    if (!notification || notification.projectId !== projectId) return null
+    if (from !== undefined && notification._creationTime < from) return null
+    if (before !== undefined && notification._creationTime >= before) return null
+
+    return toProjectHistoryRow(ctx, notification)
+  },
 })
 
 // Retain the array result for consumers using the original Convex function.

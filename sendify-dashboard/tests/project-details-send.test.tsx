@@ -230,7 +230,8 @@ it.each([
   const expectedRecipients = recipientCount === 1 ? [member.developerUserId] : recipients
   let history = await owner.query(api.notification.getNotificationsByProject, { projectId })
   vi.mocked(useParams).mockReturnValue({ projectId })
-  vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
+  vi.mocked(useQuery).mockImplementation((reference, args = {}) => {
+    if (args === "skip") return undefined
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) return project
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectBulkAudience)) return bulkAudience
     throw new Error("Unexpected project page query")

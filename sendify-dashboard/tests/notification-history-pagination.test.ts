@@ -150,3 +150,46 @@ it("continues across sparse pages and deduplicates previously stored recipient a
     projectId, developerUserId: externalId, acceptedId: original,
   })).toEqual([{ _id: original, content: "Legacy notification" }])
 })
+
+it("finds a project reference directly and paginates only the selected dates", async () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 0, 1))
+  const { backend, owner, projectId, neighbor } = await setup()
+  const seed = (tenant: Id<"projects">, count: number) => backend.run(async ({ db }) => {
+    const rows = []
+    for (let i = 0; i < count; i++) {
+      rows.push(await db.insert("notifications", { projectId: tenant, content: "Triage history", acceptedRecipientCount: 1 }))
+    }
+    return rows.reverse()
+  })
+  const [reference] = await seed(projectId, 80)
+  const [otherReference] = await seed(neighbor, 1)
+
+  const from = Date.UTC(2026, 0, 2)
+  now.mockReturnValue(from)
+  const dateRows = await seed(projectId, HISTORY_PAGE_SIZE + 6)
+  const before = Date.UTC(2026, 0, 3)
+  now.mockReturnValue(before)
+  await seed(projectId, 85)
+
+  const page = (cursor: string | null = null) =>
+    owner.query(api.notification.getNotificationPageByProject, {
+      projectId, from, before, paginationOpts: { cursor, numItems: 500 },
+    })
+  const first = await page()
+  expect(first.page.map(({ _id }) => _id)).toEqual(dateRows.slice(0, HISTORY_PAGE_SIZE))
+  expect(first.isDone).toBe(false)
+  const last = await page(first.continueCursor)
+  expect(last.page.map(({ _id }) => _id)).toEqual(dateRows.slice(HISTORY_PAGE_SIZE))
+  expect(last.isDone).toBe(true)
+
+  const lookup = (id: string, dates = {}) =>
+    owner.query(api.notification.getNotificationByProjectReference, { projectId, reference: id, ...dates })
+  expect(await lookup(reference!)).toMatchObject({ _id: reference, acceptedRecipientCount: 1 })
+  expect(await lookup(reference!, { from, before })).toBeNull()
+  expect(await lookup(dateRows[0]!, { from, before })).toMatchObject({ _id: dateRows[0] })
+  expect(await lookup(otherReference!)).toBeNull()
+  expect(await lookup("invalid-reference")).toBeNull()
+  expect(await backend.withIdentity({ subject: "neighbor" }).query(api.notification.getNotificationByProjectReference, {
+    projectId, reference: reference!,
+  })).toBeNull()
+})
