@@ -98,3 +98,71 @@ it("retains the list and offers a retry when a background refresh fails", async 
     vi.unstubAllGlobals()
   }
 })
+
+it.each(["relay", "history"] as const)("deduplicates overlapping updates when %s settles first", async (first) => {
+  let finishHistory!: (response: Response) => void
+  const fetchHistory = vi.fn(() => new Promise<Response>((resolve) => { finishHistory = resolve }))
+  vi.stubGlobal("fetch", fetchHistory)
+
+  try {
+    render(<NotificationFeed userId="overlap-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
+
+    const deliver = () => {
+      act(() => {
+        relay.deliver({ notificationId: "shared", content: "Content for shared" })
+        relay.deliver({ notificationId: "live-only", content: "Content for live-only" })
+        relay.deliver({ notificationId: "shared", content: "Conflicting replay" })
+      })
+    }
+
+    if (first === "relay") deliver()
+    await act(async () => finishHistory(history("shared", "historical")))
+    if (first === "history") deliver()
+
+    const list = screen.getByRole("list", { name: "Notifications" })
+    expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "Content for live-only",
+      "Content for shared",
+      "Content for historical",
+    ])
+    expect(screen.getByRole("button", { name: "Notifications (3 notifications)" })).toBeDefined()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("retains a live arrival when reconnect replaces pending initial history", async () => {
+  let finishInitial!: (response: Response) => void
+  let finishRefresh!: (response: Response) => void
+  const fetchHistory = vi.fn()
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishInitial = resolve }))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishRefresh = resolve }))
+  vi.stubGlobal("fetch", fetchHistory)
+
+  try {
+    render(<NotificationFeed userId="reconnect-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      relay.deliver({ notificationId: "buffered", content: "Buffered relay row" })
+      relay.refresh()
+    })
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
+    expect(fetchHistory.mock.calls[0][1].signal.aborted).toBe(true)
+
+    await act(async () => finishRefresh(history("confirmed")))
+    await act(async () => finishInitial(history("superseded")))
+
+    const list = screen.getByRole("list", { name: "Notifications" })
+    expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "Buffered relay row",
+      "Content for confirmed",
+    ])
+    expect(screen.getByRole("button", { name: "Notifications (2 notifications)" })).toBeDefined()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

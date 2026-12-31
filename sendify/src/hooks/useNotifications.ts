@@ -92,11 +92,14 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     if (!source.enabled || !network.lifetime || network.lifetime.signal.aborted) return
     if (cursor !== undefined && network.history) return
 
-    network.history?.controller.abort()
+    const superseded = network.history
+    superseded?.controller.abort()
+    // A reconnect can replace history after buffered relay events arrived.
+    // Carry forward the mutations the replacement page might not include.
     const request: HistoryRequest = {
       controller: new AbortController(),
-      received: new Map(),
-      dismissed: new Set(),
+      received: new Map(superseded?.received),
+      dismissed: new Set(superseded?.dismissed),
     }
     network.history = request
     const { signal } = request.controller
@@ -168,6 +171,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     return () => {
       lifetime.abort()
       network.history?.controller.abort()
+      network.history = null
     }
   }, [fetchNotifications, network])
 
@@ -240,7 +244,9 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     const history = network.history
     if (history) {
       if (history.dismissed.has(item.notificationId)) return
-      history.received.set(item.notificationId, item)
+      if (!history.received.has(item.notificationId)) {
+        history.received.set(item.notificationId, item)
+      }
     }
     update((previous) => {
       if (previous.error === sessionUnavailable) return previous
