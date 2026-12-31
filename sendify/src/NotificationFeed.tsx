@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useMemo, useCallback, useId } from "react"
+import { useState, useMemo, useCallback, useEffect, useId, useLayoutEffect, useRef } from "react"
 import { motion, AnimatePresence } from "framer-motion"
+import { X } from "lucide-react"
 import { useNotifications } from "./hooks/useNotifications"
 import { useNotificationSocket } from "./hooks/useNotificationSocket"
 import { BellIcon } from "./components/BellIcon"
@@ -62,6 +63,8 @@ function NotificationFeed({
 }: NotificationFeedProps) {
   const [isCardOpen, setIsCardOpen] = useState(false)
   const panelId = useId()
+  const bellRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
 
   const apiBase = useMemo(
     () => (baseUrl ?? "https://sendify.100xbuild.com").replace(/\/+$/, ""),
@@ -104,7 +107,35 @@ function NotificationFeed({
 
   const styles = useMemo(() => createStyles(currentTheme), [currentTheme])
 
-  const toggleCard = useCallback(() => setIsCardOpen((prev) => !prev), [])
+  const toggleCard = useCallback(() => {
+    bellRef.current?.focus({ preventScroll: true })
+    setIsCardOpen((prev) => !prev)
+  }, [])
+
+  const closeAndFocusBell = useCallback(() => {
+    bellRef.current?.focus({ preventScroll: true })
+    setIsCardOpen(false)
+  }, [])
+
+  useLayoutEffect(() => {
+    panelRef.current?.toggleAttribute("inert", !isCardOpen)
+  }, [isCardOpen])
+
+  useEffect(() => {
+    if (!isCardOpen) return
+    const ownerDocument = panelRef.current?.ownerDocument
+    if (!ownerDocument) return
+
+    function dismissOnOutsidePointer(event: PointerEvent) {
+      const path = event.composedPath()
+      if (bellRef.current && path.includes(bellRef.current)) return
+      if (panelRef.current && path.includes(panelRef.current)) return
+      setIsCardOpen(false)
+    }
+
+    ownerDocument.addEventListener("pointerdown", dismissOnOutsidePointer, true)
+    return () => ownerDocument.removeEventListener("pointerdown", dismissOnOutsidePointer, true)
+  }, [isCardOpen])
 
   const cardLeft = getCardLeft(align)
   const cardTransform = getCardTransform(align)
@@ -130,16 +161,31 @@ function NotificationFeed({
   }
 
   return (
-    <div style={{ position: "relative", display: "inline-block" }}>
+    <div
+      style={{ position: "relative", display: "inline-block" }}
+      onKeyDown={(event) => {
+        if (!isCardOpen || event.key !== "Escape" || event.defaultPrevented) return
+        event.preventDefault()
+        event.stopPropagation()
+        closeAndFocusBell()
+      }}
+    >
       <BellIcon
         count={notifications.length}
         theme={currentTheme}
         expanded={isCardOpen}
         panelId={panelId}
+        buttonRef={bellRef}
         onClick={toggleCard}
       />
 
-      <div id={panelId} role="dialog" aria-label="Notifications" aria-hidden={!isCardOpen}>
+      <div
+        ref={panelRef}
+        id={panelId}
+        role="dialog"
+        aria-label="Notifications"
+        aria-hidden={!isCardOpen}
+      >
         <AnimatePresence>
           {isCardOpen && (
             <motion.div
@@ -172,7 +218,28 @@ function NotificationFeed({
                 WebkitBackdropFilter: "blur(12px)",
               }}
             >
-              <h2 style={styles.title}>Notifications</h2>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.sm, marginBottom: tokens.spacing.md }}>
+                <h2 style={{ ...styles.title, margin: 0, textAlign: "start", overflowWrap: "anywhere" }}>Notifications</h2>
+                <button
+                  type="button"
+                  aria-label="Close notifications"
+                  onClick={closeAndFocusBell}
+                  style={{
+                    display: "grid",
+                    placeItems: "center",
+                    flexShrink: 0,
+                    width: "32px",
+                    height: "32px",
+                    border: styles.card.border,
+                    borderRadius: tokens.radius.button,
+                    background: styles.bellIcon.background,
+                    color: styles.notificationText.color,
+                    cursor: "pointer",
+                  }}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
               {dismissalError && <p role="alert">{dismissalError}</p>}
 
               <div

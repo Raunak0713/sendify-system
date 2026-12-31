@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, type Ref } from "react"
 import { BellIcon as Bell } from "lucide-react"
 import { motion } from "framer-motion"
 import type { Theme } from "../styles"
@@ -11,10 +11,11 @@ type BellIconProps = {
   theme: Theme
   expanded: boolean
   panelId: string
+  buttonRef?: Ref<HTMLButtonElement>
   onClick: () => void
 }
 
-export function BellIcon({ count, theme, expanded, panelId, onClick }: BellIconProps) {
+export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }: BellIconProps) {
   const styles = createStyles(theme)
   const [prevCount, setPrevCount] = useState(count)
 
@@ -26,6 +27,7 @@ export function BellIcon({ count, theme, expanded, panelId, onClick }: BellIconP
 
   return (
     <motion.button
+      ref={buttonRef}
       type="button"
       aria-label={
         count > 0
