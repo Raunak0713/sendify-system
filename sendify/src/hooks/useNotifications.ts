@@ -118,9 +118,11 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     network.history = request
     const { signal } = request.controller
     const loadingOlder = cursor !== undefined
+    // Only the first history request for a session blocks the feed. Later
+    // reconnects and refreshes keep the confirmed list mounted.
     update((previous) => loadingOlder
       ? { ...previous, isLoadingMore: true, historyPageError: null }
-      : { ...previous, isLoading: true, isLoadingMore: false, error: null, historyPageError: null, dismissalError: null })
+      : { ...previous, isLoading: !previous.hasLoadedHistory, isLoadingMore: false, error: null, historyPageError: null, dismissalError: null })
 
     try {
       const url = `${apiBase}/api/v1/get-notifications${loadingOlder ? `?cursor=${encodeURIComponent(cursor)}` : ""}`
@@ -196,6 +198,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         ...previous,
         notifications: [],
         expiresAt: null,
+        hasLoadedHistory: false,
       }))
       void fetchNotifications()
     }, Math.min(2_147_483_647, delay))

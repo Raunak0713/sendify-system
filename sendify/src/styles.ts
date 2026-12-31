@@ -286,6 +286,35 @@ export function createStyles(theme: Theme) {
       WebkitTextFillColor: "transparent" as const,
     } as const,
 
+    // Degraded sync notice above a retained list
+    syncNotice: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: t.spacing.sm,
+      flexShrink: 0,
+      marginBottom: t.spacing.sm,
+      padding: `${t.spacing.sm} ${t.spacing.md}`,
+      borderRadius: t.radius.button,
+      border: tv.borders.card,
+      background: tv.gradients.item,
+      color: tv.colors.text.secondary,
+      fontSize: t.fontSize.small,
+    } as const,
+    syncRetryButton: {
+      flexShrink: 0,
+      minWidth: "24px",
+      minHeight: "24px",
+      padding: `${t.spacing.xs} ${t.spacing.md}`,
+      background: tv.gradients.brandLight,
+      color: tv.colors.text.primary,
+      borderRadius: t.radius.button,
+      border: tv.borders.card,
+      fontSize: t.fontSize.small,
+      fontWeight: t.fontWeight.buttonLabel,
+      cursor: "pointer",
+    } as const,
+
     // Shared focus ring
     focusRing: {
       outline: `2px solid ${tv.colors.accent.primary}`,

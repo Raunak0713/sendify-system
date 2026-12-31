@@ -240,9 +240,9 @@ function NotificationFeed({
   }, [isCardOpen])
 
   let cardContent: React.ReactNode
-  if (isLoading) {
+  if (isLoading && !hasLoadedHistory) {
     cardContent = <LoadingState theme={currentTheme} />
-  } else if (error) {
+  } else if (error && (error === sessionUnavailable || notifications.length === 0)) {
     cardContent = <ErrorState theme={currentTheme} message={error} onRetry={retry} />
   } else if (notifications.length === 0 && !nextCursor) {
     cardContent = <EmptyState theme={currentTheme} />
@@ -260,6 +260,8 @@ function NotificationFeed({
     )
   }
 
+  // A failed refresh keeps the confirmed list and reports the degraded sync.
+  const syncFailed = Boolean(error) && error !== sessionUnavailable && notifications.length > 0
 
   const initialLoadStatus = isLoading ? loadingNotificationsMessage : error
   const loadingStatus = isCardOpen && !hasLoadedHistory ? initialLoadStatus : null
@@ -369,6 +371,14 @@ function NotificationFeed({
                   position: "relative",
                 }}
               >
+                {syncFailed && (
+                  <div role="status" style={styles.syncNotice}>
+                    <span style={{ overflowWrap: "anywhere" }}>{error}</span>
+                    <button type="button" aria-label="Retry loading notifications" onClick={retry} style={styles.syncRetryButton}>
+                      Retry
+                    </button>
+                  </div>
+                )}
                 {cardContent}
               </div>
 
