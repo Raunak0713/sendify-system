@@ -52,6 +52,7 @@ export function ErrorState({ theme, message, onRetry }: ErrorStateProps) {
       <p style={{ ...styles.errorMessage, margin: 0 }}>{message}</p>
 
       <motion.button
+        type="button"
         aria-label="Retry loading notifications"
         onClick={onRetry}
         style={{

@@ -89,6 +89,7 @@ export function NotificationItem({
           {notification.content}
         </p>
         <motion.button
+          type="button"
           aria-label="Dismiss notification"
           aria-busy={dismissing}
           data-sendify-dismiss={notification.notificationId}
