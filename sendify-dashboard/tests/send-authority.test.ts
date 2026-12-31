@@ -117,7 +117,7 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
     const externalSDK = process.env.SENDIFY_TEST_PACKAGE
       ? (createRequire(import.meta.url)(process.env.SENDIFY_TEST_PACKAGE) as { Sendify: typeof SourceSDK }).Sendify
       : SourceSDK
-    const sdk = new externalSDK(key, projectId, { baseUrl: host })
+    const sdk = new externalSDK(key, projectId, { baseUrl: host, allowInsecureLoopback: true })
     const sdkDelivery = nextDelivery(recipient.socket)
     const sdkSecondTabDelivery = nextDelivery(secondTab.socket)
     const sendOptions = { idempotencyKey: "external-fixture-intent" }
@@ -137,7 +137,7 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
       notificationId: sent.notificationId, content: "External SDK fixture",
     })
 
-    const wrongProjectSDK = new externalSDK(key, otherProject, { baseUrl: host })
+    const wrongProjectSDK = new externalSDK(key, otherProject, { baseUrl: host, allowInsecureLoopback: true })
     await expect(wrongProjectSDK.sendNotifications([userId], "Wrong scope")).rejects.toThrow(/401/)
     const ownerSend = { projectId, userIds: [userId], content: "Blocked fixture" }
     await expect(t.action(api.notification.sendNotifications, ownerSend)).resolves.toEqual({ error: "UNAUTHORIZED" })
@@ -160,7 +160,7 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
     await expect(dashboardDelivery).resolves.toEqual(expectedDashboardDelivery)
     await expect(dashboardSecondTabDelivery).resolves.toEqual(expectedDashboardDelivery)
 
-    const otherSDK = new externalSDK(otherKey, otherProject, { baseUrl: host })
+    const otherSDK = new externalSDK(otherKey, otherProject, { baseUrl: host, allowInsecureLoopback: true })
     const otherSdkDelivery = nextDelivery(otherRecipient.socket)
     const otherSent = await otherSDK.sendNotifications([userId], "Other project fixture")
     const expectedOtherDelivery = { notificationId: otherSent.notificationId, content: "Other project fixture" }

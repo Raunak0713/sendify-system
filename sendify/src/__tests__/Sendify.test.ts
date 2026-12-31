@@ -45,6 +45,42 @@ describe("Sendify", () => {
         })
       }).not.toThrow()
     })
+
+    it.each([
+      { baseUrl: "http://api.example.com", reason: "plain HTTP to a hosted target" },
+      { baseUrl: "ftp://example.com", reason: "an unsupported scheme" },
+      { baseUrl: "https://user:secret@example.com", reason: "embedded credentials" },
+      { baseUrl: "https://example.com#fragment", reason: "a fragment" },
+      { baseUrl: "https://example.com?tenant=1", reason: "a query string" },
+      { baseUrl: "/api", reason: "a relative URL" },
+    ])("rejects $reason before any request", ({ baseUrl }) => {
+      expect(() => new Sendify("sentinel-key", "project-1", { baseUrl })).toThrow("Sendify: baseUrl")
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it("requires the explicit loopback option for plain HTTP development targets", () => {
+      expect(() => new Sendify("key-1", "project-1", { baseUrl: "http://127.0.0.1:8787" })).toThrow(
+        "Sendify: baseUrl must use https",
+      )
+      expect(() => new Sendify("key-1", "project-1", {
+        baseUrl: "http://127.0.0.1:8787",
+        allowInsecureLoopback: true,
+      })).not.toThrow()
+      expect(() => new Sendify("key-1", "project-1", {
+        baseUrl: "http://api.example.com",
+        allowInsecureLoopback: true,
+      })).toThrow("Sendify: baseUrl must use https")
+    })
+
+    it("keeps a self-hosted https path in the request target", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) })
+      const s = new Sendify("key-1", "project-1", { baseUrl: "https://example.com/sendify/" })
+      await s.sendNotifications(["user-1"], "hello")
+      expect(mockFetch).toHaveBeenCalledWith(
+        "https://example.com/sendify/api/v1/send-notifications",
+        expect.objectContaining({ method: "POST" }),
+      )
+    })
   })
 
   describe("sendNotifications", () => {

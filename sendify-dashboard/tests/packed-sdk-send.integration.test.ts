@@ -90,7 +90,7 @@ it.skipIf(!consumerRoot)("sends from a separately installed SDK over HTTP with t
       `
       const { Sendify } = require("sendify")
       const [baseUrl, apiKey, projectId, recipient, content] = process.argv.slice(1)
-      const sdk = new Sendify(apiKey, projectId, { baseUrl })
+      const sdk = new Sendify(apiKey, projectId, { baseUrl, allowInsecureLoopback: true })
       const intent = { idempotencyKey: "packed-sdk-consumer-intent" }
       async function run() {
         const sent = await sdk.sendNotifications([recipient], content, undefined, undefined, intent)

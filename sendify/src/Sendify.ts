@@ -1,11 +1,34 @@
 export type SendifyConfig = {
   /** Base URL for the REST API. Defaults to https://sendify.100xbuild.com */
   baseUrl?: string
+  /** Allow plain HTTP to a loopback host for local development. */
+  allowInsecureLoopback?: boolean
 }
 
 export type SendNotificationOptions = {
   /** Reuse this project-scoped key when retrying the same send after an uncertain outcome. */
   idempotencyKey?: string
+}
+
+const defaultBaseUrl = "https://sendify.100xbuild.com";
+const loopbackHostnames = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function resolveBaseUrl(baseUrl: string | undefined, allowInsecureLoopback: boolean) {
+  if (baseUrl === undefined) return defaultBaseUrl;
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new Error("Sendify: baseUrl must be an absolute URL");
+  }
+  if (url.username || url.password) throw new Error("Sendify: baseUrl must not include credentials");
+  if (url.hash) throw new Error("Sendify: baseUrl must not include a fragment");
+  if (url.search) throw new Error("Sendify: baseUrl must not include a query string");
+  const loopback = loopbackHostnames.has(url.hostname.toLowerCase());
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback && allowInsecureLoopback)) {
+    throw new Error("Sendify: baseUrl must use https. Pass allowInsecureLoopback to use plain HTTP with a loopback host");
+  }
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
 }
 
 class Sendify {
@@ -21,7 +44,7 @@ class Sendify {
     if (!projectId) throw new Error("Sendify: projectId is required");
     this.apiKey = apiKey;
     this.projectId = projectId;
-    this.baseUrl = (config?.baseUrl ?? "https://sendify.100xbuild.com").replace(/\/+$/, "");
+    this.baseUrl = resolveBaseUrl(config?.baseUrl, config?.allowInsecureLoopback === true);
   }
 
   async sendNotifications(

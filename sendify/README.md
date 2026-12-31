@@ -77,6 +77,12 @@ const sendify = new Sendify("api-key", "project-id", {
   baseUrl: "https://your-selfhosted-instance.com"
 })
 
+// Local development against a loopback host
+const local = new Sendify("api-key", "project-id", {
+  baseUrl: "http://127.0.0.1:8787",
+  allowInsecureLoopback: true
+})
+
 // Client-side
 <NotificationFeed
   userId="user-id-1"
@@ -85,6 +91,8 @@ const sendify = new Sendify("api-key", "project-id", {
   socketUrl="https://your-websocket-instance.com"
 />
 ```
+
+`baseUrl` must be an absolute HTTPS URL without credentials, fragments, or a query string. Plain HTTP is only accepted for `localhost`, `127.0.0.1`, and `[::1]` when `allowInsecureLoopback` is set.
 
 For cross-origin self-hosting, allow your application's origin and the `Authorization` and `Content-Type` headers on the REST endpoint, and allow the application's origin on the relay. A same-origin REST proxy can also forward the recipient's bearer credential to Sendify.
 

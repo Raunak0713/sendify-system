@@ -33,7 +33,7 @@ export const feed = createElement(NotificationFeed, {
   baseUrl: "http://127.0.0.1:1",
   socketUrl: "http://127.0.0.1:1",
 });
-export const sender = new Sendify("fixture-key", "fixture-project", { baseUrl: "http://127.0.0.1:1" });
+export const sender = new Sendify("fixture-key", "fixture-project", { baseUrl: "https://self-hosted.example.test" });
 `);
   execFileSync(process.execPath, [
     require.resolve("typescript/bin/tsc"), "--noEmit", "--strict",
@@ -57,7 +57,7 @@ if (variant === "candidate") {
   assert.equal(/x-api-key/.test(clientBundle), false, "The browser entry must not carry sender credential handling");
   execFileSync(process.execPath, ["--conditions=react-server", "--input-type=module", "-e", `
     import { Sendify } from "sendify/server";
-    new Sendify("fixture-key", "fixture-project", { baseUrl: "http://127.0.0.1:1" });
+    new Sendify("fixture-key", "fixture-project", { baseUrl: "http://127.0.0.1:1", allowInsecureLoopback: true });
   `], { cwd: demoRoot, stdio: "inherit" });
 }
 
