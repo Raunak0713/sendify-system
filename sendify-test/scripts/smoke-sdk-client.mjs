@@ -92,10 +92,14 @@ globalThis.fetch = async (url) => {
   });
 };
 
+// The bell is a native button in current candidates and a role="button" element
+// in older published artifacts.
+const findBell = () =>
+  container.querySelector('button[aria-label^="Notifications"]') ??
+  container.querySelector('[role="button"]');
+
 try {
-  const trigger =
-    container.querySelector('button[aria-label^="Notifications"]') ??
-    container.querySelector('[role="button"]');
+  const trigger = findBell();
   assert.ok(trigger);
   await act(async () => {
     hydrated = hydrateRoot(container, feed, {
@@ -104,7 +108,7 @@ try {
       },
     });
   });
-  assert.equal(container.querySelector('[role="button"]'), trigger, "Should reuse the server-rendered element");
+  assert.equal(findBell(), trigger, "Should reuse the server-rendered element");
 
   await act(async () => {
     trigger.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
