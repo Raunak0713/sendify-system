@@ -31,25 +31,48 @@ interface NotificationFeedProps {
   socketUrl?: string
 }
 
-function getCardLeft(align: Align): string {
-  switch (align) {
-    case "start":
-      return "0px"
-    case "end":
-      return "-370px"
-    case "center":
-    default:
-      return "50%"
-  }
-}
+const panelWidth = 420
+const panelHeight = 400
+const viewportInset = 8
+const anchorGap = 8
+const minimumSideHeight = 220
 
-function getCardTransform(align: Align): string {
-  switch (align) {
-    case "center":
-      return "translateX(-50%)"
-    default:
-      return "none"
-  }
+function positionPanel(panel: HTMLDivElement, anchor: HTMLDivElement, align: Align) {
+  const viewportWindow = panel.ownerDocument.defaultView
+  if (!viewportWindow) return
+
+  const viewport = viewportWindow.visualViewport
+  const viewportLeft = viewport?.offsetLeft ?? 0
+  const viewportTop = viewport?.offsetTop ?? 0
+  const viewportWidth = viewport?.width ?? viewportWindow.innerWidth
+  const viewportHeight = viewport?.height ?? viewportWindow.innerHeight
+  const minLeft = viewportLeft + viewportInset
+  const minTop = viewportTop + viewportInset
+  const maxRight = viewportLeft + viewportWidth - viewportInset
+  const maxBottom = viewportTop + viewportHeight - viewportInset
+
+  const anchorRect = anchor.getBoundingClientRect()
+  const width = Math.max(0, Math.min(panelWidth, maxRight - minLeft))
+  const rtl = viewportWindow.getComputedStyle(anchor).direction === "rtl"
+  let desiredLeft = anchorRect.left + (anchorRect.width - width) / 2
+  if (align === "start") desiredLeft = rtl ? anchorRect.right - width : anchorRect.left
+  if (align === "end") desiredLeft = rtl ? anchorRect.left : anchorRect.right - width
+
+  const below = maxBottom - (anchorRect.bottom + anchorGap)
+  const above = anchorRect.top - anchorGap - minTop
+  const opensBelow = below >= panelHeight || below >= above
+  const sideHeight = opensBelow ? below : above
+  // A short viewport may have too little room on either side of a centered bell.
+  // Use the viewport itself in that case so the content still has room to scroll.
+  const overlaysAnchor = sideHeight < minimumSideHeight
+  const availableHeight = overlaysAnchor ? maxBottom - minTop : sideHeight
+  const height = Math.max(0, Math.min(panelHeight, availableHeight))
+  const desiredTop = opensBelow ? anchorRect.bottom + anchorGap : anchorRect.top - anchorGap - height
+
+  panel.style.left = `${Math.max(minLeft, Math.min(desiredLeft, maxRight - width))}px`
+  panel.style.top = `${Math.max(minTop, Math.min(desiredTop, maxBottom - height))}px`
+  panel.style.width = `${width}px`
+  panel.style.height = `${height}px`
 }
 
 function NotificationFeed({
@@ -63,6 +86,7 @@ function NotificationFeed({
 }: NotificationFeedProps) {
   const [isCardOpen, setIsCardOpen] = useState(false)
   const panelId = useId()
+  const anchorRef = useRef<HTMLDivElement>(null)
   const bellRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
 
@@ -137,8 +161,46 @@ function NotificationFeed({
     return () => ownerDocument.removeEventListener("pointerdown", dismissOnOutsidePointer, true)
   }, [isCardOpen])
 
-  const cardLeft = getCardLeft(align)
-  const cardTransform = getCardTransform(align)
+  useLayoutEffect(() => {
+    if (!isCardOpen) return
+    const anchor = anchorRef.current
+    const panel = panelRef.current
+    const viewportWindow = panel?.ownerDocument.defaultView
+    if (!anchor || !panel || !viewportWindow) return
+
+    function updatePosition() {
+      if (panel && anchor) positionPanel(panel, anchor, align)
+    }
+
+    updatePosition()
+    // Manual popovers enter the browser's top layer without reparenting the
+    // controls, so clipped hosts still get the original document tab order.
+    if (typeof panel.showPopover === "function" && !panel.matches(":popover-open")) {
+      panel.showPopover()
+    }
+
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(updatePosition) : null
+    observer?.observe(anchor)
+    viewportWindow.addEventListener("scroll", updatePosition, true)
+    viewportWindow.addEventListener("resize", updatePosition)
+    viewportWindow.visualViewport?.addEventListener("resize", updatePosition)
+    viewportWindow.visualViewport?.addEventListener("scroll", updatePosition)
+
+    return () => {
+      observer?.disconnect()
+      viewportWindow.removeEventListener("scroll", updatePosition, true)
+      viewportWindow.removeEventListener("resize", updatePosition)
+      viewportWindow.visualViewport?.removeEventListener("resize", updatePosition)
+      viewportWindow.visualViewport?.removeEventListener("scroll", updatePosition)
+    }
+  }, [align, isCardOpen])
+
+  const hideExitedPanel = useCallback(() => {
+    const panel = panelRef.current
+    if (!isCardOpen && typeof panel?.hidePopover === "function" && panel.matches(":popover-open")) {
+      panel.hidePopover()
+    }
+  }, [isCardOpen])
 
   let cardContent: React.ReactNode
   if (isLoading) {
@@ -162,6 +224,7 @@ function NotificationFeed({
 
   return (
     <div
+      ref={anchorRef}
       style={{ position: "relative", display: "inline-block" }}
       onKeyDown={(event) => {
         if (!isCardOpen || event.key !== "Escape" || event.defaultPrevented) return
@@ -185,13 +248,26 @@ function NotificationFeed({
         role="dialog"
         aria-label="Notifications"
         aria-hidden={!isCardOpen}
+        popover="manual"
+        style={{
+          position: "fixed",
+          inset: "auto",
+          zIndex: 1000,
+          margin: 0,
+          padding: 0,
+          border: 0,
+          overflow: "visible",
+          background: "transparent",
+          color: "inherit",
+          pointerEvents: isCardOpen ? "auto" : "none",
+        }}
       >
-        <AnimatePresence>
+        <AnimatePresence onExitComplete={hideExitedPanel}>
           {isCardOpen && (
             <motion.div
-              initial={{ opacity: 0, y: -20, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -20, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
               transition={{
                 duration: 0.4,
                 type: "spring",
@@ -199,13 +275,9 @@ function NotificationFeed({
                 damping: 25,
               }}
               style={{
-                position: "absolute",
-                top: "60px",
-                left: cardLeft,
-                transform: cardTransform,
-                width: "min(420px, 90vw)",
-                maxHeight: "80vh",
-                minHeight: "400px",
+                boxSizing: "border-box",
+                width: "100%",
+                height: "100%",
                 background: styles.card.background,
                 borderRadius: styles.card.borderRadius,
                 boxShadow: styles.card.boxShadow,
