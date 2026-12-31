@@ -98,3 +98,38 @@ it("retains the list and offers a retry when a background refresh fails", async 
     vi.unstubAllGlobals()
   }
 })
+
+it.each(["relay first", "history first"])(
+  "merges overlapping live and historical notifications in stable order (%s)",
+  async (order) => {
+    let finishHistory!: (response: Response) => void
+    const fetchHistory = vi.fn(() => new Promise<Response>((resolve) => { finishHistory = resolve }))
+    vi.stubGlobal("fetch", fetchHistory)
+
+    try {
+      render(<NotificationFeed userId="sync-fixture" getRecipientSession={session} />)
+      fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+      await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
+
+      const shared = { notificationId: "shared", content: "Content for shared" }
+      await act(async () => {
+        if (order === "relay first") relay.deliver(shared)
+        relay.deliver({ notificationId: "live-only", content: "Content for live-only" })
+      })
+      await act(async () => finishHistory(history("shared", "history-only")))
+
+      const list = await screen.findByRole("list", { name: "Notifications" })
+      const rowIds = () => within(list).getAllByRole("listitem").map((row) =>
+        within(row).getByRole("button", { name: "Dismiss notification" }).getAttribute("data-sendify-dismiss"),
+      )
+      const expected = ["live-only", "shared", "history-only"]
+      expect(rowIds()).toEqual(expected)
+
+      await act(async () => relay.deliver(shared))
+      expect(rowIds()).toEqual(expected)
+      expect(screen.getByRole("button", { name: "Notifications (3 notifications)" })).toBeDefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  },
+)
