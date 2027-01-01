@@ -70,10 +70,12 @@ const ProjectsPage = () => {
 
       {/* Display Projects */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
-        {projects && projects.length > 0 ? (
+        {projects === undefined ? (
+          <p role="status" className="text-zinc-400">Loading projects…</p>
+        ) : projects.length > 0 ? (
           projects.map((project) => <ProjectCard key={project._id} project={project} router={router} />)
         ) : (
-          <p className="text-zinc-400">No projects found. Create one!</p>
+          <p className="text-zinc-400">You have no projects yet. Select Create Project to add your first one.</p>
         )}
       </div>
     </div>

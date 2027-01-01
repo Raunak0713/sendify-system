@@ -4,6 +4,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { convexTest } from "convex-test"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import ProjectsPage from "../../sendify-test/app/(main)/dashboard/projects/page"
 import OnboardingError from "../../sendify-test/app/(main)/onboarding/error"
 import OnboardingLoading from "../../sendify-test/app/(main)/onboarding/loading"
 import OnboardingPage from "../../sendify-test/app/(main)/onboarding/page"
@@ -65,4 +66,20 @@ it("explains slow and failed onboarding and creates one owner after a retry", as
   await expect(OnboardingPage()).rejects.toThrow("redirect:/dashboard/projects")
   await expect(OnboardingPage()).rejects.toThrow("redirect:/dashboard/projects")
   expect(await backend.run(({ db }) => db.query("owners").collect())).toHaveLength(1)
+})
+
+it("tells loading projects apart from an empty account", () => {
+  useQuery.mockReturnValue(undefined)
+  const page = render(<ProjectsPage />)
+  expect(screen.getByRole("status").textContent).toBe("Loading projects…")
+  expect(screen.queryByText(/no projects yet/)).toBeNull()
+
+  useQuery.mockReturnValue([{ _id: "fixture-project", name: "Existing project" }])
+  page.rerender(<ProjectsPage />)
+  expect(screen.getByText("Existing project")).toBeTruthy()
+
+  useQuery.mockReturnValue([])
+  page.rerender(<ProjectsPage />)
+  expect(screen.getByText(/no projects yet/)).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Create Project" })).toBeTruthy()
 })
