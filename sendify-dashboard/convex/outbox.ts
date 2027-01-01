@@ -284,7 +284,7 @@ export const dispatch = internalAction({
           Authorization: `Bearer ${publisherToken}`,
           ...(requestId ? { "X-Request-Id": requestId } : {}),
         },
-        body: JSON.stringify({ ...claimed.payload, outboxId, attempt }),
+        body: JSON.stringify({ schemaVersion: 1, ...claimed.payload, outboxId, attempt }),
       })
       if (!response.ok) failure = { reason: "relay_response", status: response.status }
       if (response.headers.get("Content-Type")?.includes("application/json")) {

@@ -19,6 +19,15 @@ fixture bind to ephemeral loopback ports.
 
 The relay supports Node.js 22.12 or later on the 22 line, 24, and 26.
 
+## Publication format
+
+Publications and live events carry `schemaVersion`. The current version is `1`.
+A publication without the field is read as version 1, so dispatchers released
+before versioning keep working. The relay rejects any other version with
+`400 INVALID_PUBLICATION`. Add optional fields without changing the version.
+Increase it when a field is removed, becomes required, or changes meaning, and
+release a relay that accepts both versions before the dispatcher sends the new one.
+
 ## Publication budget
 
 The relay applies these process-local limits to `POST /send-notification`.

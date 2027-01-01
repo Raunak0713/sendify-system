@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server } from "socket.io"
 import { readBrowserOrigins } from "./browser-origins"
-import { parsePublication, type Publication } from "./publication"
+import { parsePublication, toNotificationEvent, type Publication } from "./publication"
 import { createPublicationBudget, type PublicationBudgetOptions } from "./publication-budget"
 
 export type { Publication } from "./publication"
@@ -229,7 +229,7 @@ export function createRelay({
       const publication = parsePublication(req.body)
       if (!publication) throw new PublicationInputError(400)
 
-      const { projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp } = publication
+      const { projectId, notificationId, userIds } = publication
       const admission = budget.admitProject(projectId, userIds.length)
       if ("status" in admission) {
         publicationOverloaded(res, admission.status, admission.retryAfter)
@@ -259,6 +259,7 @@ export function createRelay({
         const oldest = recentlyPublished.keys().next().value
         if (oldest !== undefined) recentlyPublished.delete(oldest)
       }
+      const event = toNotificationEvent(publication)
       let offeredRecipientCount = 0
       for (const userId of userIds) {
         let offered = false
@@ -266,7 +267,7 @@ export function createRelay({
         for (const socketId of room ?? []) {
           const socket = io.sockets.sockets.get(socketId)
           if (socket && socket.data.scope.expiresAt > now) {
-            socket.emit("new-notification", { notificationId, content, buttonText, buttonUrl, timestamp })
+            socket.emit("new-notification", event)
             offered = true
           }
         }

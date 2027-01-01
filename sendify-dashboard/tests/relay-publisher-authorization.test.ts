@@ -45,7 +45,7 @@ it("only fans out a matching, actively claimed publication from the configured p
     const accepted = await publish(retry)
     expect(accepted.status).toBe(200)
     expect(await accepted.json()).toMatchObject({ notificationId: first.notificationId })
-    const expected = { notificationId: first.notificationId, content: first.content, timestamp: first.timestamp }
+    const expected = { schemaVersion: 1, notificationId: first.notificationId, content: first.content, timestamp: first.timestamp }
     await expect(delivered).resolves.toEqual(expected)
 
     await backend.mutation(internal.outbox.complete, { outboxId, attempt: retry.attempt, published: true })
@@ -90,6 +90,7 @@ it("acknowledges a recovered publication without offering the same notification 
     relay.io.emit("fixture-replay-barrier")
     await barrierReceived
     expect(deliveries).toEqual([{
+      schemaVersion: 1,
       notificationId: first.notificationId, content: first.content, timestamp: first.timestamp,
     }])
     const published = await backend.run(({ db }) => db.get(outboxId))

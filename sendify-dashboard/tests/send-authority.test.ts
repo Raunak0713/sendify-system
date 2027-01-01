@@ -134,7 +134,7 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
       if (!notificationId) throw new Error("Expected an accepted notification ID")
       const persisted = await t.run(({ db }) => db.get(notificationId as Id<"notifications">))
       if (!persisted) throw new Error("Expected a persisted notification")
-      return { notificationId, content, timestamp: persisted._creationTime }
+      return { schemaVersion: 1, notificationId, content, timestamp: persisted._creationTime }
     }
     const expectedSdkDelivery = await persistedDelivery(sent.notificationId, "External SDK fixture")
     await expect(sdkDelivery).resolves.toEqual(expectedSdkDelivery)

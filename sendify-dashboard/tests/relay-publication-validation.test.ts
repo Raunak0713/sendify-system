@@ -70,7 +70,7 @@ it.each(["http", "https"])("validates the relay payload before authorization and
         expect(await response.json()).toMatchObject({ code: "INVALID_PUBLICATION", retryable: false })
       }
       for (const payload of [
-        null, [], { ...valid, userIds: ["  "] }, { ...valid, userIds: ["r".repeat(257)] },
+        null, [], { ...valid, schemaVersion: 2 }, { ...valid, userIds: ["  "] }, { ...valid, userIds: ["r".repeat(257)] },
         { ...valid, userIds: [1] }, { ...valid, userIds: [] }, { ...valid, content: " " },
         { ...valid, buttonUrl: undefined }, { ...valid, buttonText: buttonText + "x" },
         ...[
@@ -94,7 +94,7 @@ it.each(["http", "https"])("validates the relay payload before authorization and
         routing: { offeredRecipientCount: 1, offlineRecipientCount: MAX_PUBLICATION_RECIPIENTS - 2 },
       })
       expect(authorizePublication).toHaveBeenCalledExactlyOnceWith({ ...valid, userIds: [...new Set(valid.userIds)] })
-      const expected = { notificationId: valid.notificationId, content, timestamp: valid.timestamp, buttonText, buttonUrl }
+      const expected = { schemaVersion: 1, notificationId: valid.notificationId, content, timestamp: valid.timestamp, buttonText, buttonUrl }
       expect(await received).toEqual([expected])
 
       // A second valid offer serves as a delivery barrier on the same connection,

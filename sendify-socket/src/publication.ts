@@ -1,3 +1,6 @@
+// Increase this when a publication or live event changes incompatibly.
+export const PUBLICATION_SCHEMA_VERSION = 1
+
 export type Publication = {
   outboxId: string
   attempt: number
@@ -39,9 +42,10 @@ function isNotificationActionUrl(value: string) {
 
 export function parsePublication(body: unknown): Publication | null {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null
-  const { outboxId, attempt, projectId, notificationId, userIds, content, timestamp, buttonText, buttonUrl } =
+  // Publishers released before versioning omit the field and use version 1.
+  const { schemaVersion = PUBLICATION_SCHEMA_VERSION, outboxId, attempt, projectId, notificationId, userIds, content, timestamp, buttonText, buttonUrl } =
     body as Record<string, unknown>
-  if (!isBoundedText(outboxId, ENTITY_ID_LIMIT) ||
+  if (schemaVersion !== PUBLICATION_SCHEMA_VERSION || !isBoundedText(outboxId, ENTITY_ID_LIMIT) ||
       typeof attempt !== "number" || !Number.isSafeInteger(attempt) || attempt < 1 ||
       !isBoundedText(projectId, ENTITY_ID_LIMIT) || !isBoundedText(notificationId, ENTITY_ID_LIMIT) ||
       !isBoundedText(content, CONTENT_LIMIT) ||
@@ -60,4 +64,8 @@ export function parsePublication(body: unknown): Publication | null {
   return {
     outboxId, attempt, projectId, notificationId, userIds: [...new Set(userIds)], content, timestamp, buttonText, buttonUrl,
   }
+}
+
+export function toNotificationEvent({ notificationId, content, buttonText, buttonUrl, timestamp }: Publication) {
+  return { schemaVersion: PUBLICATION_SCHEMA_VERSION, notificationId, content, buttonText, buttonUrl, timestamp }
 }

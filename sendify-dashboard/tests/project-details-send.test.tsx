@@ -322,7 +322,7 @@ it.each([
   await backend.finishInProgressScheduledFunctions()
   expect(JSON.parse(String(publish.mock.calls[0]![0].body))).toEqual({
     projectId, notificationId, userIds: [...expectedRecipients].sort(), content,
-    outboxId: expect.any(String), attempt: 1, timestamp: expect.any(Number),
+    schemaVersion: 1, outboxId: expect.any(String), attempt: 1, timestamp: expect.any(Number),
   })
 
   for (const developerUserId of expectedRecipients) {

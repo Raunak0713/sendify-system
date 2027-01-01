@@ -48,7 +48,7 @@ it("joins the verified session room and replaces it with fresh authorization on 
     expect((await publish(old)).status).toBe(200)
     expect((await publish(current)).status).toBe(200)
     await vi.waitFor(() => expect(received.mock.calls).toEqual([[{
-      notificationId: current.notificationId, content: "Current scope", timestamp: current.timestamp,
+      schemaVersion: 1, notificationId: current.notificationId, content: "Current scope", timestamp: current.timestamp,
     }]]))
   } finally {
     await fixture.close()
