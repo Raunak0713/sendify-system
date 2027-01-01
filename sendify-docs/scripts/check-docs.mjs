@@ -35,6 +35,17 @@ for (const file of readdirSync(join(docs, "snippets"))) {
   if (!sources.has(join(docs, "snippets", file))) problems.push(`snippets/${file} is not used by any page`);
 }
 
+const declaration = readFileSync(join(app, "node_modules/sendify/dist/client.d.ts"), "utf8");
+const body = /interface NotificationFeedProps \{([\s\S]*?)\n\}/.exec(declaration)?.[1] ?? "";
+const declared = [...body.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/^\s*(\w+)(\??): (.+);$/gm)]
+  .map(([, name, optional, type]) => `${name}${optional} ${type === "Align" ? '"start" | "center" | "end"' : type}`);
+const documented = [...sources.get(join(docs, "component.mdx")).prose
+  .matchAll(/^\| `(\w+)` \| `((?:[^`])+)` \| (.+?) \|/gm)]
+  .map(([, name, type, fallback]) => `${name}${fallback === "Required" ? "" : "?"} ${type.replaceAll("\\|", "|")}`);
+if (declared.length === 0 || declared.join("\n") !== documented.join("\n")) {
+  problems.push(`component.mdx options differ from the SDK.\nSDK:\n${declared.join("\n")}\nDocs:\n${documented.join("\n")}`);
+}
+
 const manifest = JSON.parse(readFileSync(join(docs, "../sendify/package.json"), "utf8"));
 const installed = JSON.parse(readFileSync(join(app, "node_modules/sendify/package.json"), "utf8"));
 const install = sources.get(join(docs, "snippets/install-sdk.mdx"));

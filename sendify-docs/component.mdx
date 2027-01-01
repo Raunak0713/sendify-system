@@ -28,3 +28,27 @@ Render this client component for a signed-in account. Supply the scoped project 
 <Inbox />
 
 The SDK calls the provider for the session it presents to the history and dismissal APIs and to the relay. It handles session expiry and refresh. Keep the callback stable while the account and project stay the same.
+
+## Options
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `userId` | `string` | Required | Your opaque account ID. A change clears the feed and starts again for the new account. |
+| `projectId` | `string` | None | The project shown. A change clears the feed. |
+| `getRecipientSession` | `RecipientSessionProvider` | None | Returns the current session, or `null` when signed out. Without it, the feed makes no requests. |
+| `align` | `"start" \| "center" \| "end"` | `"center"` | How the panel lines up with the bell. |
+| `theme` | `"light" \| "dark"` | `"dark"` | Color theme. See [Themes](/theme). |
+| `baseUrl` | `string` | `https://sendify.100xbuild.com` | API origin. |
+| `socketUrl` | `string` | `https://sendify-socket.onrender.com` | Relay origin. |
+| `realtime` | `boolean` | `true` | `false` shows history without a relay connection. |
+| `enabled` | `boolean` | `true` | `false` pauses all requests, for example until the user consents. |
+| `allowedActionOrigins` | `string[]` | Any HTTPS origin | Origins whose notification links are clickable. |
+
+The feed contacts only `baseUrl`, `socketUrl`, and whatever your `getRecipientSession` callback calls. When you [host Sendify yourself](/self-hosting), set both URLs.
+
+## Mounting
+
+- The feed is a client component. In Next.js, render it from a file that starts with `"use client"`, as above. In a plain React app, omit that line and use the same component.
+- It renders a closed bell. History loads when the feed mounts, and the panel opens when the user selects the bell.
+- If the session is missing or rejected, the feed clears its notifications and offers a retry.
+- Setting `enabled={false}` or unmounting the feed ends its relay connection.
