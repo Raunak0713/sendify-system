@@ -8,7 +8,7 @@ export const notificationActionLabelLimit = 64
 export const notificationActionUrlLimit = 512
 export const notificationTimestampLimit = 64
 export const historyPageRecordLimit = 200
-export const historyCursorLimit = 512
+export const historyCursorLimit = 4096
 
 export type OrderedNotification = NotificationPayload & { creationTime?: number }
 

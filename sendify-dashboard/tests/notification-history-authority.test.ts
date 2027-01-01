@@ -123,6 +123,54 @@ describe("notification history authority", () => {
     expect((await readHistory(jsonRequest("get-notifications", body, alphaToken))).status).toBe(401)
   })
 
+  it("traverses a large recipient history in bounded chronological REST pages", async () => {
+    const { t, alice, alpha } = await setup()
+    const recipient = "large-history-recipient"
+    const token = randomBytes(32).toString("base64url")
+    await alice.mutation(api.recipientSession.createRecipientSession, {
+      projectId: alpha, developerUserId: recipient,
+      tokenDigest: createHash("sha256").update(token).digest("hex"),
+    })
+    const expected = await t.run(async ({ db }) => {
+      const memberId = await db.insert("members", { projectId: alpha, developerUserId: recipient })
+      const ids = []
+      for (let index = 0; index < 276; index++) {
+        const notificationId = await db.insert("notifications", {
+          projectId: alpha, content: "Synthetic historical row " + "x".repeat(200),
+        })
+        await db.insert("notificationMembers", { notificationId, memberId, projectId: alpha })
+        ids.push(notificationId)
+      }
+      return ids.reverse()
+    })
+    fetchAction.mockImplementation((ref, args) => t.action(ref, args))
+
+    let cursor: string | undefined
+    const ids: string[] = []
+    const pageBytes: number[] = []
+    do {
+      const request = jsonRequest("get-notifications", {}, token)
+      const url = new URL(request.url)
+      if (cursor) url.searchParams.set("cursor", cursor)
+      const response = await readHistory(new Request(url, { method: "POST", headers: request.headers }))
+      expect(response.status).toBe(200)
+      const text = await response.text()
+      const page = JSON.parse(text)
+      pageBytes.push(Buffer.byteLength(text))
+      expect(page.notifications).toHaveLength(pageBytes.length < 12 ? 25 : 1)
+      ids.push(...page.notifications.map((row: { _id: string }) => row._id))
+      cursor = page.nextCursor
+    } while (cursor && pageBytes.length < 12)
+
+    expect(pageBytes).toHaveLength(12)
+    expect(cursor).toBeUndefined()
+    expect(ids).toEqual(expected)
+    expect(Math.max(...pageBytes)).toBeLessThan(12_000)
+    if (process.env.SENDIFY_PROFILE_HISTORY === "1") {
+      process.stdout.write(`History profile: ${pageBytes.length} pages, largest page ${Math.max(...pageBytes)} bytes\n`)
+    }
+  })
+
   it("distinguishes a valid empty feed from an invalid session", async () => {
     const { t, alice, alpha } = await setup()
     const token = randomBytes(32).toString("base64url")

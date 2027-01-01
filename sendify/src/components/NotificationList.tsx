@@ -7,6 +7,7 @@ import { createStyles, tokens, type Theme } from "../styles"
 import type { NotificationPayload } from "../types"
 
 const focusInset = 5
+const animatedRowLimit = 25
 
 function keepFocusedControlVisible(event: FocusEvent<HTMLDivElement>) {
   const scroller = event.currentTarget
@@ -65,6 +66,8 @@ type NotificationListProps = {
   dismissing: string[]
   allowedActionOrigins?: ReadonlySet<string> | null
   loadOlder?: () => void
+  returnToNewest?: () => void
+  reducedMotion: boolean
   isLoadingMore: boolean
   historyPageError: string | null
 }
@@ -76,10 +79,20 @@ export function NotificationList({
   dismissing,
   allowedActionOrigins,
   loadOlder,
+  returnToNewest,
+  reducedMotion,
   isLoadingMore,
   historyPageError,
 }: NotificationListProps) {
   const { footer, retryButton } = createStyles(theme)
+  const animateRows = !reducedMotion && notifications.length <= animatedRowLimit
+  const pageButton = {
+    padding: tokens.spacing.sm,
+    background: retryButton.background,
+    color: retryButton.color,
+    borderRadius: tokens.radius.button,
+    border: "1px solid rgba(255, 77, 0, 0.4)",
+  }
   return (
     <ScrollAnchoredRegion
       notifications={notifications}
@@ -102,6 +115,11 @@ export function NotificationList({
         padding: focusInset,
       }}
     >
+      {returnToNewest && (
+        <button type="button" onClick={returnToNewest} style={pageButton}>
+          Back to newest notifications
+        </button>
+      )}
       <ul
         role="list"
         aria-label="Notifications"
@@ -120,6 +138,7 @@ export function NotificationList({
               key={notification.notificationId}
               notification={notification}
               theme={theme}
+              animateMotion={animateRows}
               onDelete={onDelete}
               dismissing={dismissing.includes(notification.notificationId)}
               allowedActionOrigins={allowedActionOrigins}
@@ -133,13 +152,7 @@ export function NotificationList({
           type="button"
           disabled={isLoadingMore}
           onClick={loadOlder}
-          style={{
-            padding: tokens.spacing.sm,
-            background: retryButton.background,
-            color: retryButton.color,
-            borderRadius: tokens.radius.button,
-            border: "1px solid rgba(255, 77, 0, 0.4)",
-          }}
+          style={pageButton}
         >
           {isLoadingMore ? "Loading older notifications…" : "Load older notifications"}
         </button>

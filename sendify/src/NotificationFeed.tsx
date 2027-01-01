@@ -124,6 +124,7 @@ function NotificationFeed({
     isLoading,
     hasLoadedHistory,
     nextCursor,
+    browsingOlder,
     isLoadingMore,
     historyPageError,
     loadOlder,
@@ -148,6 +149,15 @@ function NotificationFeed({
     reconnect()
     void refetch()
   }, [reconnect, refetch])
+
+  const returnToNewest = useCallback(() => {
+    const region = panelRef.current?.querySelector<HTMLElement>('[aria-label="Notifications list"]')
+    if (region) {
+      region.focus({ preventScroll: true })
+      region.scrollTop = 0
+    }
+    void refetch()
+  }, [refetch])
 
   const dismiss = useCallback((notificationId: string) => {
     if (dismissing.includes(notificationId)) return
@@ -291,6 +301,8 @@ function NotificationFeed({
         dismissing={dismissing}
         allowedActionOrigins={actionOrigins}
         loadOlder={nextCursor ? loadOlder : undefined}
+        returnToNewest={browsingOlder ? returnToNewest : undefined}
+        reducedMotion={prefersReducedMotion}
         isLoadingMore={isLoadingMore}
         historyPageError={historyPageError}
       />

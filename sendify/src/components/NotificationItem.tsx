@@ -1,8 +1,8 @@
 "use client"
 
 import { XIcon } from "lucide-react"
+import { memo } from "react"
 import { motion } from "framer-motion"
-import { usePrefersReducedMotion } from "../hooks/useMediaPreference"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 import type { NotificationPayload } from "../types"
@@ -12,6 +12,7 @@ type NotificationItemProps = {
   theme: Theme
   onDelete: (id: string) => void
   dismissing?: boolean
+  animateMotion?: boolean
   /** Allowed action origins. When omitted, any HTTPS destination is accepted. */
   allowedActionOrigins?: ReadonlySet<string> | null
 }
@@ -45,26 +46,26 @@ function getNotificationAction(
   }
 }
 
-export function NotificationItem({
+export const NotificationItem = memo(function NotificationItem({
   notification,
   theme,
   onDelete,
   dismissing = false,
+  animateMotion = true,
   allowedActionOrigins,
 }: NotificationItemProps) {
   const styles = createStyles(theme)
   const action = getNotificationAction(notification, allowedActionOrigins)
-  const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
     <motion.li
       data-sendify-row={notification.notificationId}
-      layout={!prefersReducedMotion}
-      layoutId={prefersReducedMotion ? undefined : notification.notificationId}
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 15, scale: 0.97 }}
+      layout={animateMotion}
+      layoutId={!animateMotion ? undefined : notification.notificationId}
+      initial={!animateMotion ? false : { opacity: 0, y: 15, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={prefersReducedMotion ? { opacity: 0, transition: { duration: 0 } } : styles.notificationItemExit}
-      transition={prefersReducedMotion
+      exit={!animateMotion ? { opacity: 0, transition: { duration: 0 } } : styles.notificationItemExit}
+      transition={!animateMotion
         ? { duration: 0 }
         : {
           layout: { type: "spring", stiffness: 300, damping: 25 },
@@ -73,7 +74,7 @@ export function NotificationItem({
           stiffness: 300,
           damping: 25,
         }}
-      whileHover={prefersReducedMotion
+      whileHover={!animateMotion
         ? undefined
         : {
           scale: styles.notificationItemHover.scale,
@@ -134,13 +135,13 @@ export function NotificationItem({
             borderRadius: tokens.radius.pill,
             opacity: dismissing ? 0.6 : 1,
           }}
-          whileHover={prefersReducedMotion
+          whileHover={!animateMotion
             ? undefined
             : {
               background: "rgba(248, 113, 113, 0.15)",
               scale: 1.1,
             }}
-          whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+          whileTap={!animateMotion ? undefined : { scale: 0.9 }}
           onFocus={(e) => {
             e.currentTarget.style.outline = styles.focusRing.outline
             e.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
@@ -149,7 +150,7 @@ export function NotificationItem({
             e.currentTarget.style.outline = ""
             e.currentTarget.style.outlineOffset = ""
           }}
-          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
+          transition={!animateMotion ? { duration: 0 } : { duration: 0.2 }}
           onClick={() => onDelete(notification.notificationId)}
         >
           <XIcon size={18} />
@@ -177,14 +178,14 @@ export function NotificationItem({
             whiteSpace: "normal",
             border: "1px solid rgba(255, 77, 0, 0.4)",
           }}
-          whileHover={prefersReducedMotion
+          whileHover={!animateMotion
             ? undefined
             : {
               scale: 1.03,
               boxShadow: "0 6px 15px rgba(255, 77, 0, 0.4)",
             }}
-          whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
-          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
+          whileTap={!animateMotion ? undefined : { scale: 0.97 }}
+          transition={!animateMotion ? { duration: 0 } : { duration: 0.2 }}
         >
           {action.label}
         </motion.a>
@@ -203,4 +204,4 @@ export function NotificationItem({
       )}
     </motion.li>
   )
-}
+})

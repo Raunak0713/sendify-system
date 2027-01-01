@@ -1,3 +1,4 @@
+import { Profiler } from "react"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import { NotificationFeed } from "../NotificationFeed"
@@ -329,5 +330,136 @@ it.each([-6, 11])("uses persisted time and ID across delayed arrivals and catch-
   } finally {
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  }
+})
+
+it("keeps loaded older history and its original continuation after overlapping catch-up", async () => {
+  const previousCursor = "member:" + "+".repeat(700)
+  const replies = [
+    { notifications: ["removed", "first"], nextCursor: "member:older" },
+    { notifications: ["third", "fourth"], nextCursor: previousCursor },
+    { notifications: ["new", "first"], nextCursor: "member:covered" },
+    { notifications: ["fifth"] },
+  ]
+  const fetchHistory = vi.fn(async (_input: RequestInfo | URL) => {
+    const page = replies.shift()
+    if (!page) throw new Error("Unexpected read")
+    return Response.json({
+      success: true,
+      nextCursor: page.nextCursor,
+      notifications: page.notifications.map((_id) => ({ _id, content: _id })),
+    })
+  })
+  vi.stubGlobal("fetch", fetchHistory)
+
+  try {
+    render(<NotificationFeed userId="incremental-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    fireEvent.click(await screen.findByRole("button", { name: "Load older notifications" }))
+    expect(await screen.findByText("fourth")).toBeDefined()
+
+    await act(async () => { relay.refresh() })
+    expect(await screen.findByText("new")).toBeDefined()
+    expect(screen.getByText("fourth")).toBeDefined()
+    await waitFor(() => expect(screen.queryByText("removed")).toBeNull())
+
+    fireEvent.click(screen.getByRole("button", { name: "Load older notifications" }))
+    expect(await screen.findByText("fifth")).toBeDefined()
+    expect(new URL(fetchHistory.mock.lastCall![0] as string).searchParams.get("cursor")).toBe(previousCursor)
+    expect(fetchHistory).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("retains a resumable contiguous window after a long or sparse reconnect gap", async () => {
+  const replies = [
+    { notifications: ["old-head"], nextCursor: "member:original" },
+    { notifications: ["new-head"], nextCursor: "member:one" },
+    { notifications: [], nextCursor: "member:two" },
+    { notifications: ["newer-middle"], nextCursor: "member:three" },
+    { notifications: ["older-middle"], nextCursor: "member:four" },
+    { notifications: ["gap-end"] },
+  ]
+  const fetchHistory = vi.fn(async (_input: RequestInfo | URL) => {
+    const page = replies.shift()
+    if (!page) throw new Error("Unexpected read")
+    return Response.json({
+      success: true,
+      nextCursor: page.nextCursor,
+      notifications: page.notifications.map((_id) => ({ _id, content: _id })),
+    })
+  })
+  vi.stubGlobal("fetch", fetchHistory)
+
+  try {
+    render(<NotificationFeed userId="sparse-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    expect(await screen.findByText("old-head")).toBeDefined()
+
+    await act(async () => { relay.refresh() })
+    expect(await screen.findByText("older-middle")).toBeDefined()
+    expect(fetchHistory).toHaveBeenCalledTimes(5)
+    await waitFor(() => expect(screen.queryByText("old-head")).toBeNull())
+
+    fireEvent.click(screen.getByRole("button", { name: "Load older notifications" }))
+    expect(await screen.findByText("gap-end")).toBeDefined()
+    expect(new URL(String(fetchHistory.mock.lastCall![0])).searchParams.get("cursor")).toBe("member:four")
+    expect(screen.queryByRole("button", { name: "Load older notifications" })).toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("profiles and bounds mounted rows while paginating a large history", async () => {
+  const retained = 275
+  const pageSize = 25
+  const records = Array.from({ length: retained }, (_, index) => ({
+    _id: `row-${index}`,
+    content: `Historical record ${index}`,
+    _creationTime: 1_700_000_000_000 - index,
+  }))
+  const renderCosts: number[] = []
+  const fetchHistory = vi.fn(async (input: RequestInfo | URL) => {
+    const cursor = new URL(String(input)).searchParams.get("cursor")
+    const offset = cursor ? Number(cursor.slice(7)) : 0
+    return Response.json({
+      success: true,
+      notifications: records.slice(offset, offset + pageSize),
+      nextCursor: offset + pageSize < retained ? `member:${offset + pageSize}` : undefined,
+    })
+  })
+  vi.stubGlobal("fetch", fetchHistory)
+
+  try {
+    render(
+      <Profiler id="large-history" onRender={(_id, _phase, duration) => renderCosts.push(duration)}>
+        <NotificationFeed userId="bounded-fixture" getRecipientSession={session} />
+      </Profiler>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    const list = await screen.findByRole("list", { name: "Notifications" })
+    const ids = () => within(list).getAllByRole("listitem").map((row) => row.getAttribute("data-sendify-row"))
+    expect(ids()).toEqual(records.slice(0, pageSize).map(({ _id }) => _id))
+
+    for (let loaded = pageSize; loaded < retained; loaded += pageSize) {
+      fireEvent.click(screen.getByRole("button", { name: "Load older notifications" }))
+      expect(await screen.findByText(`Historical record ${loaded + pageSize - 1}`)).toBeDefined()
+      const end = loaded + pageSize
+      await waitFor(() => expect(ids()).toEqual(records.slice(Math.max(0, end - 200), end).map(({ _id }) => _id)))
+    }
+    expect(fetchHistory).toHaveBeenCalledTimes(11)
+    expect(screen.queryByText("Historical record 0")).toBeNull()
+    expect(renderCosts.some((duration) => duration > 0)).toBe(true)
+    if (process.env.SENDIFY_PROFILE_HISTORY === "1") {
+      console.info({ mountedRows: ids().length, commits: renderCosts.length, maxRenderMs: Math.max(...renderCosts) })
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to newest notifications" }))
+    expect(await screen.findByText("Historical record 0")).toBeDefined()
+    await waitFor(() => expect(ids()).toHaveLength(pageSize))
+    expect(screen.queryByRole("button", { name: "Back to newest notifications" })).toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
   }
 })

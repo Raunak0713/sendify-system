@@ -5,6 +5,9 @@ import { compareNotifications, parseHistoryPage, type OrderedNotification } from
 import { sessionUnavailable, type RecipientSessionSource } from "../recipientSession"
 import { RequestInterrupted, withRequestDeadline } from "../requestDeadline"
 
+export const notificationCacheLimit = 200
+const catchUpPageLimit = 4
+
 type FeedState = {
   source: RecipientSessionSource
   notifications: Map<string, OrderedNotification>
@@ -13,6 +16,8 @@ type FeedState = {
   isLoading: boolean
   hasLoadedHistory: boolean
   nextCursor: string | null
+  historyOrder: string[]
+  browsingOlder: boolean
   isLoadingMore: boolean
   historyPageError: string | null
   error: string | null
@@ -29,6 +34,8 @@ function initialState(source: RecipientSessionSource): FeedState {
     isLoading: source.enabled,
     hasLoadedHistory: false,
     nextCursor: null,
+    historyOrder: [],
+    browsingOlder: false,
     isLoadingMore: false,
     historyPageError: null,
     error: source.enabled || source.suspended ? null : sessionUnavailable,
@@ -41,6 +48,38 @@ type HistoryRequest = {
   controller: AbortController
   received: Map<string, OrderedNotification>
   catchUpAfter: boolean
+}
+
+function equalNotification(a: OrderedNotification | undefined, b: OrderedNotification) {
+  return a?.creationTime === b.creationTime && a?.timestamp === b.timestamp &&
+    a?.content === b.content && a.buttonText === b.buttonText && a.buttonUrl === b.buttonUrl
+}
+
+function limitNotifications(
+  notifications: Map<string, OrderedNotification>,
+  dismissing: string[],
+  keepOlder = false,
+  priorityIds: Iterable<string> = [],
+) {
+  if (notifications.size <= notificationCacheLimit) return notifications
+  const ordered = Array.from(notifications.values()).sort(compareNotifications)
+  if (keepOlder) ordered.reverse()
+
+  const retained = new Map<string, OrderedNotification>()
+  for (const id of dismissing) {
+    const notification = notifications.get(id)
+    if (notification) retained.set(id, notification)
+  }
+  for (const id of Array.from(priorityIds)) {
+    const notification = notifications.get(id)
+    if (notification) retained.set(id, notification)
+    if (retained.size >= notificationCacheLimit) return retained
+  }
+  for (const notification of ordered) {
+    if (retained.size >= notificationCacheLimit) break
+    retained.set(notification.notificationId, notification)
+  }
+  return retained
 }
 
 async function recipientRequest(
@@ -85,9 +124,12 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
   const network = useMemo(() => ({
     lifetime: null as AbortController | null,
     history: null as HistoryRequest | null,
-    historyHead: null as string | null,
+    historyIds: new Set<string>(),
+    recentLiveIds: new Set<string>(),
     hasLoadedHistory: false,
     dismissals: new Set<string>(),
+    // Keep confirmed dismissal IDs for this identity. An arbitrarily delayed
+    // relay replay must never bring one back after its original row was evicted.
     confirmedDismissals: new Set<string>(),
   }), [source])
 
@@ -125,20 +167,22 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       : { ...previous, isLoading: !previous.hasLoadedHistory, isLoadingMore: false, error: null, historyPageError: null })
 
     try {
-      const head = network.historyHead
+      const knownIds = network.historyIds
+      const incremental = catchUp && network.hasLoadedHistory
       const records: OrderedNotification[] = []
       const visited = new Set<string>()
       let nextCursor = cursor ?? null
       let expiresAt = 0
       // Keep recovery bounded. Load older can continue from the remaining cursor.
-      for (let pageIndex = 0; pageIndex < (catchUp && head ? 4 : 1); pageIndex++) {
+      for (let pageIndex = 0; pageIndex < (incremental ? catchUpPageLimit : 1); pageIndex++) {
         const query = nextCursor ? `?cursor=${encodeURIComponent(nextCursor)}` : ""
         if (nextCursor) visited.add(nextCursor)
         const result = await recipientRequest(`${apiBase}/api/v1/get-notifications${query}`, source, signal)
         if (signal.aborted) return
         if (!result || result.expiresAt <= Date.now()) {
           request.catchUpAfter = false
-          network.historyHead = null
+          network.historyIds.clear()
+          network.recentLiveIds.clear()
           network.hasLoadedHistory = false
           update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
           return
@@ -146,29 +190,57 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         if (!result.ok) throw new Error("History request failed")
         const page = parseHistoryPage(result.body)
         if (!page) throw new Error("Invalid history")
+        // Keep complete pages and their cursor together even with older hosts
+        // that return a larger page than the current Sendify API.
+        if (records.length + page.records.length > notificationCacheLimit) break
         records.push(...page.records)
         expiresAt = result.expiresAt
         nextCursor = page.cursor && !visited.has(page.cursor) ? page.cursor : null
-        if (!nextCursor || page.records.some((record) => record.notificationId === head)) break
+        if (!nextCursor || page.records.some(({ notificationId }) => knownIds.has(notificationId))) break
       }
 
-      if (!loadingOlder) {
-        network.historyHead = records[0]?.notificationId ?? null
-        network.hasLoadedHistory = true
-      }
+      const fetchedOrder = records.map(({ notificationId }) => notificationId)
+      const fetchedIds = new Set(fetchedOrder)
+      // Keep this index in server cursor order. Legacy associations may have
+      // been inserted out of order even though visible rows sort by creation.
+      const overlaps = Array.from(fetchedIds).some((id) => knownIds.has(id))
+      const knownOrder = Array.from(knownIds)
+      const retainedIds = incremental && nextCursor && overlaps ? knownOrder : []
+      network.historyIds = new Set(Array.from(new Set(loadingOlder
+        ? [...knownOrder, ...fetchedOrder]
+        : [...fetchedOrder, ...retainedIds],
+      )).slice(0, notificationCacheLimit))
+      if (!loadingOlder) network.hasLoadedHistory = true
       update((previous) => {
+        const overlap = incremental && !previous.browsingOlder
+          ? previous.historyOrder.reduce((last, id, index) => fetchedIds.has(id) ? index : last, -1)
+          : -1
+        const candidateTail = nextCursor && overlap >= 0 ? previous.historyOrder.slice(overlap + 1) : []
+        // If the join would exceed the cache, keep the coherent newest pages
+        // and their continuation instead of skipping an evicted portion.
+        const tail = fetchedIds.size + candidateTail.length <= notificationCacheLimit ? candidateTail : []
+        const historyOrder = Array.from(new Set([
+          ...(loadingOlder ? previous.historyOrder : []),
+          ...fetchedOrder,
+          ...tail,
+        ]))
         const notifications = loadingOlder
           ? new Map(previous.notifications)
           : new Map(Array.from(request.received, ([id, item]) => (
             [id, previous.notifications.get(id) ?? item] as const
           )).reverse())
-        // An older page only adds unseen IDs. A fresh snapshot can populate
-        // the persisted data for a live row without moving it.
+        // An older page only adds unseen IDs. A fresh snapshot can supply
+        // persisted fields for a relay row.
         const seenIds = loadingOlder ? new Set(previous.notifications.keys()) : new Set<string>()
         for (const record of records) {
           if (seenIds.has(record.notificationId)) continue
           seenIds.add(record.notificationId)
-          notifications.set(record.notificationId, record)
+          const item = previous.notifications.get(record.notificationId)
+          notifications.set(record.notificationId, item && equalNotification(item, record) ? item : record)
+        }
+        for (const id of tail) {
+          const item = previous.notifications.get(id)
+          if (item && !notifications.has(id)) notifications.set(id, item)
         }
         // A page can omit a pending dismissal when other rows shift its
         // boundaries. Keep the pending row available as a recovery target.
@@ -179,11 +251,21 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         notifications.forEach((_item, id) => {
           if (network.confirmedDismissals.has(id)) notifications.delete(id)
         })
+        const browsingOlder = loadingOlder &&
+          (previous.browsingOlder || notifications.size >= notificationCacheLimit)
+        const retained = limitNotifications(
+          notifications,
+          previous.dismissing,
+          browsingOlder,
+          browsingOlder ? fetchedIds : historyOrder,
+        )
         return {
           ...previous,
-          notifications,
+          notifications: retained,
+          historyOrder: historyOrder.filter((id) => retained.has(id)),
+          browsingOlder,
           expiresAt,
-          nextCursor,
+          nextCursor: tail.length > 0 ? previous.nextCursor : nextCursor,
           isLoading: false,
           hasLoadedHistory: true,
           isLoadingMore: false,
@@ -229,11 +311,14 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     if (state.expiresAt === null) return
     const delay = Math.max(0, state.expiresAt - Date.now())
     const timer = setTimeout(() => {
-      network.historyHead = null
+      network.historyIds.clear()
+      network.recentLiveIds.clear()
       network.hasLoadedHistory = false
       update((previous) => ({
         ...previous,
         notifications: new Map(),
+        historyOrder: [],
+        browsingOlder: false,
         expiresAt: null,
         hasLoadedHistory: false,
       }))
@@ -262,6 +347,9 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       if (signal.aborted) return false
       if (!result || result.expiresAt <= Date.now()) {
         network.history?.controller.abort()
+        network.historyIds.clear()
+        network.recentLiveIds.clear()
+        network.hasLoadedHistory = false
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
         return false
       }
@@ -304,17 +392,36 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     const item = notification
     const history = network.history
     if (network.confirmedDismissals.has(item.notificationId)) return
-    if (history && !history.received.has(item.notificationId)) history.received.set(item.notificationId, item)
+    if (history && !history.received.has(item.notificationId)) {
+      if (history.received.size >= notificationCacheLimit) {
+        const first = history.received.keys().next().value
+        if (first !== undefined) history.received.delete(first)
+      }
+      history.received.set(item.notificationId, item)
+    }
+    const replay = network.recentLiveIds.has(item.notificationId)
+    if (!replay) {
+      if (network.recentLiveIds.size >= notificationCacheLimit) {
+        const first = network.recentLiveIds.values().next().value
+        if (first !== undefined) network.recentLiveIds.delete(first)
+      }
+      network.recentLiveIds.add(item.notificationId)
+    }
     update((previous) => {
       if (previous.error === sessionUnavailable) return previous
       const duplicate = previous.notifications.has(item.notificationId)
       return {
         ...previous,
         expiresAt: Math.max(previous.expiresAt ?? 0, expiresAt),
-        notifications: duplicate
+        notifications: duplicate || replay || previous.browsingOlder
           ? previous.notifications
-          : new Map([[item.notificationId, item], ...Array.from(previous.notifications)]),
-        liveArrivalCount: duplicate ? previous.liveArrivalCount : previous.liveArrivalCount + 1,
+          : limitNotifications(
+              new Map(previous.notifications).set(item.notificationId, item),
+              previous.dismissing,
+              false,
+              previous.historyOrder,
+            ),
+        liveArrivalCount: duplicate || replay ? previous.liveArrivalCount : previous.liveArrivalCount + 1,
       }
     })
   }, [network, update])
