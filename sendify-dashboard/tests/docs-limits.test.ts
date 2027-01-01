@@ -43,4 +43,13 @@ describe("documented send limits", () => {
     expect(sendIdempotencyKeySchema.safeParse("auction-live:A_1.2").success).toBe(true);
     expect(sendIdempotencyKeySchema.safeParse("has space").success).toBe(false);
   });
+
+  test("applies the documented link and pairing rules", () => {
+    expect(accepts({ buttonText: "Open" })).toBe(false);
+    expect(accepts({ buttonUrl: "https://app.example/" })).toBe(false);
+    for (const buttonUrl of ["/relative", "javascript:alert(1)", "https://user:pass@app.example/", "https://app.example/a b"]) {
+      expect(accepts({ buttonText: "Open", buttonUrl })).toBe(false);
+    }
+    expect(accepts({ buttonText: "Open", buttonUrl: "http://app.example/" })).toBe(true);
+  });
 });

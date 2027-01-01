@@ -18,3 +18,11 @@ This page describes the SDK built from this repository and the API it calls. The
 Supply both button fields or neither. The HTTP request body can be up to 160 KiB. The send budget is 20 new sends per minute for a project's send keys. Replaying an accepted idempotency key doesn't use the budget again.
 
 A value outside these limits is rejected with `INVALID_SEND` and nothing is stored. Shorten or split the request and send it again. For more than 100 recipients, send separate batches, each with its own idempotency key.
+
+## Links
+
+- The API accepts an absolute `http` or `https` URL with a host. It rejects relative URLs, other schemes, embedded credentials, and unencoded spaces.
+- The feed makes a link clickable only when it uses HTTPS. An HTTP link is stored, and its label appears as plain text. Use HTTPS.
+- To allow only your own destinations, pass `allowedActionOrigins` to the feed. A link to any other origin appears as plain text.
+
+Build links from your own configured origin and an encoded record ID. Don't pass through a URL that a user or another system supplied. Notification text and links are stored, so keep access tokens, one-time codes, and personal data out of them. Have the destination page check the signed-in user.
