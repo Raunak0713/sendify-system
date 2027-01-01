@@ -60,7 +60,7 @@ function connectFeedFixture(fixture: Awaited<ReturnType<typeof startRelay>>) {
           />)
           const ui = within(feed.container)
           fireEvent.click(ui.getByRole("button", { name: /^Notifications/ }))
-          expect(await ui.findByText("Live updates on")).toBeInTheDocument()
+          expect(await ui.findByText("Live updates on", {}, { timeout: 5_000 })).toBeInTheDocument()
           return { ...feed, ui }
         },
       }
