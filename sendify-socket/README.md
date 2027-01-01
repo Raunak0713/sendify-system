@@ -11,11 +11,12 @@ npm --prefix sendify-socket ci --legacy-peer-deps &&
   npm --prefix sendify-socket test
 ```
 
-For an existing install, run `npm test` from `sendify-socket`. The gate builds the
-relay and checks publication parsing, starts the compiled executable with
-synthetic settings, and runs the dashboard's Socket.IO contract test for live
-offers and independent recipient connections. The smoke test and transport
-fixture bind to ephemeral loopback ports.
+For an existing install, run `npm test` from `sendify-socket`. The gate removes the
+previous build, compiles the relay, and checks the publication contract. It then
+starts the compiled executable with a loopback stand-in for Convex and verifies
+readiness, one live publication, drain behavior, and a clean exit. A capacity
+check and the dashboard's Socket.IO contract test for live offers and independent
+recipient connections follow. Every fixture binds to an ephemeral loopback port.
 
 The relay supports Node.js 22.12 or later on the 22 line, 24, and 26.
 

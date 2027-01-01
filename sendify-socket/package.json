@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node dist/server.js",
     "dev": "ts-node src/server.ts",
-    "build": "tsc",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
     "test": "npm run build && node --test tests/*.test.cjs && npm --prefix ../sendify-dashboard test -- tests/relay-multiple-connections.integration.test.ts"
   },
   "keywords": [],
@@ -22,6 +22,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.25",
     "@types/node": "^22.13.8",
+    "socket.io-client": "^4.8.4",
     "ts-node": "^10.9.2",
     "typescript": "^5.8.2"
   },
