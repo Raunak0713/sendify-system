@@ -4,6 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { profiles } from "./consumer-profiles.mjs"
+import { auditDependencies, dependencyExceptions } from "./release-dependencies.mjs"
 
 const sdk = fileURLToPath(new URL("../", import.meta.url))
 const manifest = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"))
@@ -25,30 +27,47 @@ function stage(directory) {
   if (git("status", "--porcelain")) throw new Error("Stage the SDK from a clean checkout.")
 
   const revision = git("rev-parse", "HEAD")
+  const exceptions = dependencyExceptions()
   const workspace = mkdtempSync(join(tmpdir(), "sendify-release-"))
   const filename = `${manifest.name}-${manifest.version}.tgz`
   const archive = join(workspace, filename)
   try {
+    const sdkDependencies = auditDependencies(sdk, "sdk")
+    const relayDependencies = auditDependencies(resolve(sdk, "../sendify-socket"), "relay")
     npm(["run", "typecheck"])
     npm(["test"])
     npm(["run", "verify:archive", "--", workspace])
     const checksum = sha256(archive)
-    const consumers = [
-      ["next"],
-      ["react", "react18-motion11"],
-      ["react", "react18-motion12"],
-      ["react", "react19-motion11"],
-      ["react", "react19-motion12"],
-    ]
-    for (const args of consumers) {
-      npm(["run", "verify:consumer", "--", ...args], { ...process.env, SDK_CONSUMER_ARCHIVE: archive })
+    npm(["run", "verify:runtime", "--", archive])
+    const consumers = []
+    for (const args of [["next"], ...Object.keys(profiles).map((profile) => ["react", profile])]) {
+      const reportPath = join(workspace, `${args.join("-")}.json`)
+      npm(["run", "verify:consumer", "--", ...args], {
+        ...process.env,
+        SDK_CONSUMER_ARCHIVE: archive,
+        SDK_CONSUMER_REPORT: reportPath,
+      })
+      consumers.push(JSON.parse(readFileSync(reportPath, "utf8")))
     }
     if (sha256(archive) !== checksum) throw new Error("The staged archive changed during verification.")
     if (git("rev-parse", "HEAD") !== revision || git("status", "--porcelain")) {
       throw new Error("The checkout changed during staging.")
     }
 
-    const record = { name: manifest.name, version: manifest.version, revision, sha256: checksum }
+    const record = {
+      name: manifest.name,
+      version: manifest.version,
+      revision,
+      sha256: checksum,
+      dependencies: {
+        auditedAt: new Date().toISOString(),
+        runtime: { node: process.version, platform: process.platform, architecture: process.arch },
+        sdk: sdkDependencies,
+        relay: relayDependencies,
+        consumers,
+        exceptions,
+      },
+    }
     mkdirSync(directory)
     copyFileSync(archive, join(directory, filename))
     writeFileSync(join(directory, recordName), JSON.stringify(record, null, 2) + "\n")

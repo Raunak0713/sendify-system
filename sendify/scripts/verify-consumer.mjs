@@ -63,7 +63,7 @@ try {
   }
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2))
 
-  npm(["install", "--no-package-lock", "--no-audit", "--no-fund", "--strict-peer-deps", "--legacy-peer-deps=false"])
+  npm(["install", "--package-lock", "--no-audit", "--no-fund", "--strict-peer-deps", "--legacy-peer-deps=false"])
   npm(["run", "typecheck"])
   npm(["run", "verify:resolution"])
   if (target === "react") npm(["run", "verify:bundle-budgets"])
@@ -72,6 +72,10 @@ try {
     npm(["exec", "--", "playwright", "install", "--with-deps", "chromium"])
   }
   npm(["run", "smoke"])
+  if (process.env.SDK_CONSUMER_REPORT) {
+    const { recordConsumer } = await import("./record-consumer.mjs")
+    recordConsumer({ consumer, target, profile })
+  }
 } finally {
   rmSync(workspace, { recursive: true, force: true })
 }

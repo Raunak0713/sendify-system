@@ -179,13 +179,17 @@ git add package.json package-lock.json
 git commit -m "Prepare SDK <version>"
 ```
 
-Stage from that clean commit with the locked dependencies installed and Chromium available for Playwright.
+The SDK release maintainer owns transport and React peer upgrades with the relay maintainer. Review advisory updates and compatible dependency releases at least monthly and before every release. Run the package and runtime gates for peer range or transport updates.
+
+Stage from that clean commit with `npm ci --legacy-peer-deps --no-audit` completed in `sendify/`, `sendify-socket/`, and `sendify-dashboard/`. Use the Playwright Chromium binary or set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable. Set `SDK_AUDIT_REGISTRY` to the npm audit registry approved to receive the lockfile package names and versions.
 
 ```bash
 npm run release:stage -- /tmp/sendify-release
 ```
 
-Staging runs type checks and tests, builds one fresh tarball, checks every package target, and runs the Next.js and React peer matrix against those exact bytes. Keep the tarball and `release.json` together for review. The record identifies the source revision, version, and SHA-256.
+Staging runs type checks and tests, builds one fresh tarball, checks every package target, and runs the Next.js and React peer matrix against those exact bytes. Keep the tarball and `release.json` together for review. The record identifies the source revision, version, and SHA-256. It includes the resolved SDK, relay, and consumer lockfiles and their dependency audit reports, every tested consumer's Chromium version, and the packed Chromium fixture's live Socket.IO relay result using the Next consumer's dependency graph with client and server versions.
+
+Resolve audit findings before staging. A release maintainer can record a temporary exception in `dependency-exceptions.json` with its `scope` (`sdk`, `relay`, `next`, or a standalone profile name), exact advisory URL (`advisory`), `reason`, and `expiresOn` date (UTC, `YYYY-MM-DD`). Staging stops on unapproved findings or when any exception reaches its expiry date.
 
 Use the reviewed digest to publish the tarball under the npm `candidate` tag. Stable installs continue to use `latest`.
 
