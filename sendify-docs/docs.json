@@ -39,8 +39,8 @@
   "navbar": {
     "primary": {
       "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
+      "label": "Open Sendify dashboard",
+      "href": "https://sendify.100xbuild.com/sign-in?redirect_url=%2Fonboarding"
     }
   }
 }
