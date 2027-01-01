@@ -15,7 +15,7 @@ const ts = createRequire(join(app, "package.json"))("typescript");
 // Compile the recipe's server modules next to the fixture's packages.
 mkdirSync(join(app, ".next"), { recursive: true });
 const output = mkdtempSync(join(app, ".next/recipes-"));
-for (const name of ["sendify", "notifyAuction", "sendWithRetry", "createAuction"]) {
+for (const name of ["sendify", "notifyAuction", "sendWithRetry", "createAuction", "checkSendKey"]) {
   const source = readFileSync(join(app, `lib/${name}.ts`), "utf8")
     .replace('import "server-only";', "")
     .replace(/"@\/lib\/(\w+)"/g, '"./$1.mjs"');
@@ -25,13 +25,15 @@ for (const name of ["sendify", "notifyAuction", "sendWithRetry", "createAuction"
 }
 
 let behavior = "accept";
+let currentKey = "fixture-key";
 let requests = 0;
 const stored = new Map();
 const api = createServer(async (req, res) => {
   let text = "";
   for await (const chunk of req) text += chunk;
   requests += 1;
-  if (behavior === "reject") return res.writeHead(401).end("{}");
+  if (behavior === "reject" || req.headers["x-api-key"] !== currentKey) return res.writeHead(401).end("{}");
+  if (behavior === "fail") return res.writeHead(503).end("{}");
   const key = req.headers["idempotency-key"];
   if (!stored.has(key)) stored.set(key, { id: `notification-${stored.size + 1}`, ...JSON.parse(text) });
   // The send is stored, but its response never arrives.
@@ -83,6 +85,16 @@ try {
 
   const lost = await run("lose-response", ["user_1"]);
   assert.deepEqual([lost.auctions, lost.requests, lost.notifications.length, lost.errors], [1, 2, 1, 0]);
+
+  const { checkSendKey } = await import(pathToFileURL(join(output, "checkSendKey.mjs")).href);
+  const check = (key) => checkSendKey(key, "fixture-project", "fixture-recipient");
+  behavior = "accept";
+  assert.deepEqual([await check("fixture-key"), await check("replacement-key")], ["works", "rejected"]);
+  currentKey = "replacement-key";
+  assert.deepEqual([await check("fixture-key"), await check("replacement-key")], ["rejected", "works"]);
+  behavior = "fail";
+  await assert.rejects(check("replacement-key"), { code: "SEND_ACCEPTANCE_UNAVAILABLE" });
+  console.log("The key check told a working key from a replaced one and reported an unfinished check.");
   console.log("The auction recipe handled a normal, empty, rejected, and uncertain send with one auction each.");
 } finally {
   console.error = originalError;

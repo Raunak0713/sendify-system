@@ -19,4 +19,4 @@ Run these checks in a sandbox project with synthetic recipients. The [Quickstart
 3. Repeat a send with the same [idempotency key](/reference#retry-a-send). The result should carry the same `notificationId`, and the inbox should show one row.
 4. Dismiss one of two notifications and reload. The other should remain.
 
-If a check fails, use the [error and recovery tables](/reference).
+If a check fails, use the [error and recovery tables](/reference). If a key was lost or exposed, [replace it](/credentials).
