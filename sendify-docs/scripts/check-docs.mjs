@@ -11,6 +11,23 @@ if (!existsSync(join(app, "node_modules/sendify/dist/client.d.ts"))) {
 
 const { pages, sources, problems } = collectSources();
 
+const slug = (heading) => heading.toLowerCase().replace(/[`'’.,?()]/g, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const anchors = new Map(pages.map((page) => {
+  const source = sources.get(join(docs, `${page}.mdx`));
+  return [page, new Set([...(source?.prose ?? "").matchAll(/^#{2,4} (.+)$/gm)].map(([, heading]) => slug(heading)))];
+}));
+function checkLinks({ path, prose }) {
+  const found = [];
+  for (const [, target] of prose.matchAll(/(?:\]\(|href=")(\/[^)\s"]*)[)"]/g)) {
+    const [page, anchor] = target.slice(1).split("#");
+    if (!anchors.has(page)) found.push(`${relative(docs, path)} links to ${target}, which is not in the navigation`);
+    else if (anchor && !anchors.get(page).has(anchor)) found.push(`${relative(docs, path)} links to a missing section: ${target}`);
+  }
+  return found;
+}
+for (const source of sources.values()) {
+  problems.push(...checkLinks(source));
+}
 for (const file of readdirSync(join(docs, "snippets"))) {
   if (!sources.has(join(docs, "snippets", file))) problems.push(`snippets/${file} is not used by any page`);
 }
@@ -43,6 +60,10 @@ expectProblem(malformed("syntax"), "fixtures/malformed/syntax.mdx:10:");
 const unsupported = malformed("imports");
 expectProblem(unsupported, "fixtures/malformed/imports.mdx:9:");
 expectProblem(unsupported, "fixtures/malformed/imports.mdx:10:");
+
+const badLinks = checkLinks(readSource(join(docs, "fixtures/malformed/links.mdx")));
+expectProblem(badLinks, "fixtures/malformed/links.mdx links to /missing-page,");
+expectProblem(badLinks, "fixtures/malformed/links.mdx links to a missing section: /testing#missing-section");
 
 problems.push(...typecheck([...sources.values()]));
 
