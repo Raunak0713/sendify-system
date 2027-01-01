@@ -101,6 +101,9 @@ export function createRelay({
 
   const app = express()
   const server = createServer(app)
+  let draining = false
+  let activePublications = 0
+  let publicationsDrained: (() => void) | undefined
   const io = new Server(server, {
     cors: {
       origin: (origin, callback) => callback(null, origin !== undefined && browserOrigins.has(origin)),
@@ -119,6 +122,11 @@ export function createRelay({
   })
 
   io.use(async (socket, next) => {
+    if (draining) {
+      return next(Object.assign(new Error("Subscription temporarily unavailable"), {
+        data: { code: "SUBSCRIPTION_UNAVAILABLE" },
+      }))
+    }
     const { recipientSession } = socket.handshake.auth
     if (typeof recipientSession !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(recipientSession)) {
       return next(subscriptionDenied())
@@ -193,6 +201,11 @@ export function createRelay({
         publicationError(res, 401, "PUBLISHER_UNAUTHORIZED", "Unauthorized")
         return
       }
+      activePublications++
+      res.once("close", () => {
+        activePublications--
+        if (activePublications === 0) publicationsDrained?.()
+      })
       res.once("finish", () => {
         const routing: RoutingSummary | undefined = res.locals.routing
         console.info({
@@ -202,6 +215,10 @@ export function createRelay({
           ...(routing ? { routing } : {}),
         })
       })
+      if (draining) {
+        publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
+        return
+      }
       const retryAfter = budget.admitPublisher()
       if (retryAfter !== null) {
         publicationOverloaded(res, 429, retryAfter)
@@ -294,5 +311,22 @@ export function createRelay({
     return closing
   }
 
-  return { server, io, close }
+  // Refuse new work, give admitted publications a bounded window, then close the
+  // sockets at the transport so clients reconnect with their usual backoff.
+  async function drain(deadlineMs = 5_000) {
+    draining = true
+    if (activePublications > 0) {
+      let deadline: ReturnType<typeof setTimeout> | undefined
+      await new Promise<void>((resolve) => {
+        publicationsDrained = resolve
+        deadline = setTimeout(resolve, deadlineMs)
+      })
+      clearTimeout(deadline)
+    }
+    const closed = close()
+    server.closeAllConnections()
+    await closed
+  }
+
+  return { server, io, close, drain }
 }

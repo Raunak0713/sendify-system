@@ -28,6 +28,14 @@ before versioning keep working. The relay rejects any other version with
 Increase it when a field is removed, becomes required, or changes meaning, and
 release a relay that accepts both versions before the dispatcher sends the new one.
 
+## Health and shutdown
+
+On `SIGTERM` or `SIGINT` the relay fails readiness, refuses new publications and
+subscriptions with a retryable error, and waits up to 5 seconds for publications
+it already admitted. It then closes the connections at the transport, so clients
+reconnect with backoff and recover missed notifications from history. The process
+exits within 10 seconds.
+
 ## Publication budget
 
 The relay applies these process-local limits to `POST /send-notification`.

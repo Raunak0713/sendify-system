@@ -22,7 +22,7 @@ async function convexAction<T>(path: string, args: object, deadline: number): Pr
   return result.value ?? null
 }
 
-const { server } = createRelay({
+const { server, drain } = createRelay({
   publisherToken,
   frontendOrigin: config.frontendOrigin,
   requireBrowserOrigin: config.requireBrowserOrigin,
@@ -40,3 +40,15 @@ server.listen(config.port, config.host, () => {
     console.info(`Socket relay listening on port ${address.port}`)
   }
 })
+
+const exitDeadlineMs = 10_000
+function shutDown() {
+  console.info("Socket relay draining")
+  setTimeout(() => process.exit(1), exitDeadlineMs).unref()
+  drain().then(() => {
+    console.info("Socket relay stopped")
+    process.exit(0)
+  }, () => process.exit(1))
+}
+process.once("SIGTERM", shutDown)
+process.once("SIGINT", shutDown)
