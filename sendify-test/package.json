@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit --incremental false",
-    "test:sdk-server": "node --test fixtures/sdk/createSender.test.mjs"
+    "test:sdk-server": "node --test fixtures/sdk/createSender.test.mjs",
+    "check:config": "node scripts/check-config.mjs",
+    "test:config": "node --test scripts/check-config.test.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.12.3",
