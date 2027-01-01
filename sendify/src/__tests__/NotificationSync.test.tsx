@@ -174,3 +174,38 @@ it("carries live arrivals and confirmed removals across a superseded history req
     vi.unstubAllGlobals()
   }
 })
+
+it.each([
+  { snapshot: "includes the ID", ids: ["shared"] },
+  { snapshot: "omits the ID", ids: [] },
+])("keeps one persisted row after two relay repeats when the snapshot $snapshot", async ({ ids }) => {
+  let finishRefresh!: (response: Response) => void
+  const fetchHistory = vi.fn()
+    .mockResolvedValueOnce(history("shared"))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishRefresh = resolve }))
+  vi.stubGlobal("fetch", fetchHistory)
+
+  try {
+    render(<NotificationFeed userId="sync-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    await screen.findByText("Content for shared")
+    const list = screen.getByRole("list", { name: "Notifications" })
+    const expectPersistedRow = () => {
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1)
+      expect(within(list).getByText("Content for shared")).toBeDefined()
+      expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
+    }
+
+    await act(async () => { relay.refresh() })
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
+    for (const content of ["Replayed content", "Second replay"]) {
+      await act(async () => relay.deliver({ notificationId: "shared", content }))
+      expectPersistedRow()
+    }
+
+    await act(async () => finishRefresh(history(...ids)))
+    expectPersistedRow()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

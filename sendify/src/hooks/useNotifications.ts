@@ -7,7 +7,7 @@ import type { NotificationPayload } from "../types"
 
 type FeedState = {
   source: RecipientSessionSource
-  notifications: NotificationPayload[]
+  notifications: Map<string, NotificationPayload>
   liveArrivalCount: number
   expiresAt: number | null
   isLoading: boolean
@@ -23,7 +23,7 @@ type FeedState = {
 function initialState(source: RecipientSessionSource): FeedState {
   return {
     source,
-    notifications: [],
+    notifications: new Map(),
     liveArrivalCount: 0,
     expiresAt: null,
     isLoading: source.enabled,
@@ -130,15 +130,22 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       const nextCursor = page.cursor && page.cursor !== cursor ? page.cursor : null
       update((previous) => {
         const notifications = loadingOlder
-          ? new Map(previous.notifications.map((item) => [item.notificationId, item]))
-          : new Map(Array.from(request.received).reverse())
+          ? new Map(previous.notifications)
+          : new Map(Array.from(request.received, ([id, item]) => (
+            [id, previous.notifications.get(id) ?? item] as const
+          )).reverse())
+        // An older page only adds unseen IDs. A fresh snapshot can populate
+        // the persisted data for a live row without moving it.
+        const seenIds = loadingOlder ? new Set(previous.notifications.keys()) : new Set<string>()
         for (const record of page.records) {
-          if (!notifications.has(record.notificationId)) notifications.set(record.notificationId, record)
+          if (seenIds.has(record.notificationId)) continue
+          seenIds.add(record.notificationId)
+          notifications.set(record.notificationId, record)
         }
         request.dismissed.forEach((id) => notifications.delete(id))
         return {
           ...previous,
-          notifications: Array.from(notifications.values()),
+          notifications,
           expiresAt: result.expiresAt,
           nextCursor,
           isLoading: false,
@@ -179,7 +186,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     const timer = setTimeout(() => {
       update((previous) => ({
         ...previous,
-        notifications: [],
+        notifications: new Map(),
         expiresAt: null,
         hasLoadedHistory: false,
       }))
@@ -216,11 +223,15 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       }
       if (signal.aborted) return false
       network.history?.dismissed.add(notificationId)
-      update((previous) => ({
-        ...previous,
-        dismissing: previous.dismissing.filter((id) => id !== notificationId),
-        notifications: previous.notifications.filter((item) => item.notificationId !== notificationId),
-      }))
+      update((previous) => {
+        const notifications = new Map(previous.notifications)
+        notifications.delete(notificationId)
+        return {
+          ...previous,
+          dismissing: previous.dismissing.filter((id) => id !== notificationId),
+          notifications,
+        }
+      })
       return true
     } catch {
       if (!signal.aborted) {
@@ -242,23 +253,26 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     const history = network.history
     if (history) {
       if (history.dismissed.has(item.notificationId)) return
-      history.received.set(item.notificationId, item)
+      if (!history.received.has(item.notificationId)) history.received.set(item.notificationId, item)
     }
     update((previous) => {
       if (previous.error === sessionUnavailable) return previous
-      const duplicate = previous.notifications.some((existing) => existing.notificationId === item.notificationId)
+      const duplicate = previous.notifications.has(item.notificationId)
       return {
         ...previous,
         expiresAt: Math.max(previous.expiresAt ?? 0, expiresAt),
-        notifications: duplicate ? previous.notifications : [item, ...previous.notifications],
+        notifications: duplicate
+          ? previous.notifications
+          : new Map([[item.notificationId, item], ...Array.from(previous.notifications)]),
         liveArrivalCount: duplicate ? previous.liveArrivalCount : previous.liveArrivalCount + 1,
       }
     })
   }, [network, update])
 
+  const notifications = useMemo(() => Array.from(state.notifications.values()), [state.notifications])
   return {
     ...state,
-    notifications: state.expiresAt !== null && state.expiresAt <= Date.now() ? [] : state.notifications,
+    notifications: state.expiresAt !== null && state.expiresAt <= Date.now() ? [] : notifications,
     deleteNotification,
     refetch: fetchNotifications,
     loadOlder,
