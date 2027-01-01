@@ -145,3 +145,62 @@ it("preserves one row and badge increment on both devices after a repeated offer
     })
   })
 }, 15_000)
+
+it("places a late offer in durable order and preserves its creation time across devices and reload", async () => {
+  await withRelayFeeds(async ({ relay, relayUrl, prepare, claim, publish }) => {
+    const { device, queue } = await prepare()
+    const firstDevice = await device(45)
+    const secondDevice = await device(46)
+    const first = await firstDevice.mount()
+    const second = await secondDevice.mount()
+
+    const older = await claim(await queue("Older durable row"))
+    const newer = await claim(await queue("Newer durable row"))
+    expect(newer.timestamp).toBeGreaterThan(older.timestamp)
+    const offers = [...relay.io.sockets.sockets.values()].map((socket) => {
+      const observer = vi.fn()
+      socket.onAnyOutgoing(observer)
+      return observer
+    })
+    expect(offers).toHaveLength(2)
+
+    for (const publication of [newer, older]) {
+      const response = await act(() => publish(publication))
+      expect(response.status).toBe(200)
+      await response.json()
+    }
+
+    const expectedOrder = [newer.notificationId, older.notificationId]
+    function checkOrder(feed: typeof first) {
+      expect([...feed.container.querySelectorAll("[data-sendify-row]")]
+        .map((row) => row.getAttribute("data-sendify-row"))).toEqual(expectedOrder)
+    }
+
+    await waitFor(() => {
+      checkOrder(first)
+      checkOrder(second)
+    })
+    for (const observer of offers) {
+      expect(observer.mock.calls).toEqual([newer, older].map(({ notificationId, timestamp }) => [
+        "new-notification", expect.objectContaining({ notificationId, timestamp }),
+      ]))
+    }
+
+    first.unmount()
+    const reloaded = await firstDevice.mount()
+    checkOrder(reloaded)
+    for (const device of [firstDevice, secondDevice]) {
+      const response = await readHistory(new Request(`${relayUrl}/api/v1/get-notifications`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${device.token}` },
+      }))
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        success: true,
+        notifications: [newer, older].map(({ notificationId, timestamp }) => ({
+          _id: notificationId, _creationTime: timestamp,
+        })),
+      })
+    }
+  })
+}, 15_000)
