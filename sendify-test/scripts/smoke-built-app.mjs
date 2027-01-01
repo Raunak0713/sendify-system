@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -16,6 +18,9 @@ const clerkHost = "clerk.demo.invalid";
 const ownerId = "fixture-owner";
 const projectId = "fixture-project";
 const convexToken = "fixture-convex-token";
+const temporary = mkdtempSync(join(tmpdir(), "demo-smoke-"));
+const blockedLog = join(temporary, "blocked.log");
+writeFileSync(blockedLog, "");
 
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -102,8 +107,8 @@ try {
   await run("The production build", [nextBin, "build"], env);
 
   server = spawn(process.execPath, [
-    nextBin, "start", "--hostname", "localhost", "--port", String(port),
-  ], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    "--require", join(root, "scripts/block-external-connections.cjs"), nextBin, "start", "--hostname", "localhost", "--port", String(port),
+  ], { cwd: root, env: { ...env, SMOKE_BLOCKED_LOG: blockedLog }, stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [server.stdout, server.stderr]) stream.setEncoding("utf8").on("data", (chunk) => { serverOutput += chunk; });
 
   const deadline = Date.now() + 20_000;
@@ -179,6 +184,7 @@ try {
   const declared = new Set([new URL(appOrigin).host, new URL(providerOrigin).host, clerkHost]);
   assert.deepEqual([...destinations].filter((host) => !declared.has(host)), [], "The browser contacted an undeclared destination");
   assert.ok(destinations.has(new URL(providerOrigin).host), "The browser never contacted the declared Convex fixture");
+  assert.equal(readFileSync(blockedLog, "utf8"), "", "The server tried to leave this machine");
   console.log("The built demo routed, hydrated, sent, and read using only fixture destinations.");
 } catch (error) {
   if (serverOutput) console.error(serverOutput);
@@ -191,4 +197,5 @@ try {
   }
   providers.closeAllConnections();
   providers.close();
+  rmSync(temporary, { recursive: true, force: true });
 }
