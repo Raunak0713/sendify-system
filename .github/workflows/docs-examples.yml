@@ -36,3 +36,5 @@ jobs:
           npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false "$RUNNER_TEMP/$archive"
       - name: Check links, compile examples, and verify the server boundary
         run: node sendify-docs/scripts/check-docs.mjs --boundary
+      - name: Run the auction recipe and its retry
+        run: node sendify-docs/scripts/test-recipes.mjs

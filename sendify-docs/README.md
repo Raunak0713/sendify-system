@@ -30,3 +30,9 @@ npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false /t
 ```bash
 node sendify-docs/scripts/check-docs.mjs --boundary
 ```
+
+`test-recipes.mjs` runs the auction recipe with a normal, empty, rejected, and uncertain send.
+
+```bash
+node sendify-docs/scripts/test-recipes.mjs
+```
