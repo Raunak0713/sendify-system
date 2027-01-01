@@ -40,6 +40,8 @@ A successful send returns a `notificationId` and `delivery: "queued"` after the 
 
 The SDK requires a JSON acknowledgment with `success: true`. It throws an error with code `SEND_REJECTED` for `success: false` in a successful HTTP response and `INVALID_SEND_RESPONSE` when that response cannot be decoded as a valid acknowledgment.
 
+A send has a 15-second deadline, including its acknowledgment body. Pass `{ signal: controller.signal }` as the fifth argument to cancel. Timeout and cancellation after dispatch report `SEND_TIMEOUT` or `SEND_ABORTED` with `outcome: "unknown"`. Cancellation before dispatch reports `SEND_ABORTED` with `outcome: "not_sent"`. The SDK makes one send attempt. Retry an unknown outcome only if the original call used an idempotency key, and reuse the same key and payload.
+
 ### Client-side: Displaying notifications
 
 ```tsx
@@ -75,6 +77,8 @@ Implement `/api/notification-session` on your backend. Verify the host's signed-
 The example uses a same-origin REST proxy with `realtime={false}`, so it makes no relay connection. Forward `POST /api/v1/get-notifications` and `POST /api/v1/delete-notifications` to your Sendify API, including the request's `Authorization` header and any JSON body.
 
 History returns `{ success: true, notifications, nextCursor? }`. Each row uses `_id`, `content`, optional action fields, and an optional `_creationTime` in Unix milliseconds. The SDK normalizes valid timestamps, including legacy ISO date strings, to UTC. Missing or invalid dates are omitted from otherwise valid rows. Rows with invalid IDs or content are skipped, and a malformed page envelope fails the history request.
+
+Each recipient HTTP operation, including session lookup and response decoding, has a 15-second deadline. History timeouts keep the last loaded rows and offer a retry. If a dismissal confirmation times out, refresh the feed to check its outcome. Superseded reads and requests from inactive feeds are canceled. The SDK also stops waiting for a stalled host session provider so a later attempt can request a fresh session.
 
 Dismissal is scoped to the recipient, not a global delete: the row is removed only after `POST /api/v1/delete-notifications` confirms the recipient-scoped dismissal. A denied or offline request keeps the row and shows a retryable message, and other recipients and projects keep their own view.
 

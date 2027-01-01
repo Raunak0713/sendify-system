@@ -37,6 +37,8 @@ export function useNotificationSocket({
           if (!active) return
           session = next ?? undefined
           callback(next ? { recipientSession: next.recipientSession } : {})
+        }, () => {
+          if (active) callback({})
         })
       },
     })

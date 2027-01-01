@@ -1,3 +1,5 @@
+import { RequestInterrupted, withRequestDeadline } from "./requestDeadline";
+
 export type SendifyConfig = {
   /** Base URL for the REST API. Defaults to https://sendify.100xbuild.com */
   baseUrl?: string
@@ -8,6 +10,8 @@ export type SendifyConfig = {
 export type SendNotificationOptions = {
   /** Reuse this project-scoped key when retrying the same send after an uncertain outcome. */
   idempotencyKey?: string
+  /** Cancel the send or stop waiting for its acknowledgment. */
+  signal?: AbortSignal
 }
 
 type SendNotificationResult = {
@@ -77,38 +81,54 @@ class Sendify {
     if (!userIds.length) throw new Error("Sendify: userIds must be a non-empty array");
     if (!content) throw new Error("Sendify: content is required");
 
-    const response = await fetch(`${this.baseUrl}/api/v1/send-notifications`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-api-key": this.apiKey,
-        "x-project-id": this.projectId,
-        ...(options?.idempotencyKey === undefined ? {} : { "Idempotency-Key": options.idempotencyKey }),
-      },
-      body: JSON.stringify({
-        userIds,
-        content,
-        buttonText,
-        buttonUrl,
-        projectId: this.projectId,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`Sendify: Failed to send notification (${response.status}): ${response.statusText}`);
-    }
-
-    let result: unknown;
+    let started = false;
     try {
-      result = await response.json();
-    } catch {
-      throw invalidSendResponse();
+      return await withRequestDeadline(async (signal) => {
+        started = true;
+        const response = await fetch(`${this.baseUrl}/api/v1/send-notifications`, {
+          method: "POST",
+          signal,
+          headers: {
+            "Content-Type": "application/json",
+            "x-api-key": this.apiKey,
+            "x-project-id": this.projectId,
+            ...(options?.idempotencyKey === undefined ? {} : { "Idempotency-Key": options.idempotencyKey }),
+          },
+          body: JSON.stringify({
+            userIds,
+            content,
+            buttonText,
+            buttonUrl,
+            projectId: this.projectId,
+          }),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Sendify: Failed to send notification (${response.status}): ${response.statusText}`);
+        }
+
+        let result: unknown;
+        try {
+          result = await response.json();
+        } catch (error) {
+          if (signal.aborted) throw error;
+          throw invalidSendResponse();
+        }
+        if (typeof result === "object" && result !== null && "success" in result && result.success === false) {
+          throw Object.assign(new Error("Sendify: Notification was rejected"), { code: "SEND_REJECTED" });
+        }
+        if (!isAcceptedSend(result)) throw invalidSendResponse();
+        return result;
+      }, options?.signal);
+    } catch (error) {
+      if (!(error instanceof RequestInterrupted)) throw error;
+      const outcome = started ? "unknown" : "not_sent";
+      const detail = started ? "The send outcome is unknown." : "No request was sent.";
+      throw Object.assign(new Error(`Sendify: ${error.message}. ${detail}`), {
+        code: error.kind === "timeout" ? "SEND_TIMEOUT" : "SEND_ABORTED",
+        outcome,
+      });
     }
-    if (typeof result === "object" && result !== null && "success" in result && result.success === false) {
-      throw Object.assign(new Error("Sendify: Notification was rejected"), { code: "SEND_REJECTED" });
-    }
-    if (!isAcceptedSend(result)) throw invalidSendResponse();
-    return result;
   }
 }
 

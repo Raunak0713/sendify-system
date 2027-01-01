@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react"
 import { parseHistoryPage } from "../payloads"
 import { sessionUnavailable, type RecipientSessionSource } from "../recipientSession"
+import { RequestInterrupted, withRequestDeadline } from "../requestDeadline"
 import type { NotificationPayload } from "../types"
 
 type FeedState = {
@@ -49,29 +50,33 @@ async function recipientRequest(
   signal: AbortSignal,
   notificationId?: string,
 ) {
-  const call = (token: string) => fetch(url, {
-    method: "POST",
-    credentials: "omit",
-    cache: "no-store",
-    redirect: "error",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(notificationId === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    body: notificationId === undefined ? undefined : JSON.stringify({ notificationId }),
-    signal,
-  })
+  return withRequestDeadline(async (signal) => {
+    const call = (token: string) => fetch(url, {
+      method: "POST",
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(notificationId === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: notificationId === undefined ? undefined : JSON.stringify({ notificationId }),
+      signal,
+    })
 
-  let session = await source.get()
-  if (!session || signal.aborted) return null
-  let response = await call(session.recipientSession)
-  if (response.status === 401 && !signal.aborted) {
-    session = await source.get(session)
+    let session = await source.get()
     if (!session || signal.aborted) return null
-    response = await call(session.recipientSession)
-  }
+    let response = await call(session.recipientSession)
+    if (response.status === 401 && !signal.aborted) {
+      session = await source.get(session)
+      if (!session || signal.aborted) return null
+      response = await call(session.recipientSession)
+    }
 
-  return response.status === 401 ? null : { response, expiresAt: session.expiresAt }
+    if (signal.aborted || response.status === 401 || session.expiresAt <= Date.now()) return null
+    const body: unknown = response.ok ? await response.json() : null
+    return { ok: response.ok, body, expiresAt: session.expiresAt }
+  }, signal)
 }
 
 export function useNotifications(source: RecipientSessionSource, apiBase: string) {
@@ -139,16 +144,8 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
           return
         }
-        if (!result.response.ok) throw new Error("History request failed")
-        const page = parseHistoryPage(await result.response.json())
-        if (signal.aborted) return
-        if (result.expiresAt <= Date.now()) {
-          request.catchUpAfter = false
-          network.historyHead = null
-          network.hasLoadedHistory = false
-          update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
-          return
-        }
+        if (!result.ok) throw new Error("History request failed")
+        const page = parseHistoryPage(result.body)
         if (!page) throw new Error("Invalid history")
         records.push(...page.records)
         expiresAt = result.expiresAt
@@ -194,11 +191,16 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           error: null,
         }
       })
-    } catch {
+    } catch (error) {
       if (!signal.aborted) {
+        const timedOut = error instanceof RequestInterrupted && error.kind === "timeout"
         update((previous) => loadingOlder
-          ? { ...previous, isLoadingMore: false, historyPageError: "Unable to load older notifications. Please try again." }
-          : { ...previous, isLoading: false, error: "Unable to load notifications. Please try again." })
+          ? { ...previous, isLoadingMore: false, historyPageError: timedOut
+            ? "Loading older notifications timed out. Please try again."
+            : "Unable to load older notifications. Please try again." }
+          : { ...previous, isLoading: false, error: timedOut
+            ? "Loading notifications timed out. Please try again."
+            : "Unable to load notifications. Please try again." })
       }
     } finally {
       if (network.history === request) {
@@ -259,12 +261,12 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         `${apiBase}/api/v1/delete-notifications`, source, signal, notificationId,
       )
       if (signal.aborted) return false
-      if (!result) {
+      if (!result || result.expiresAt <= Date.now()) {
         network.history?.controller.abort()
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
         return false
       }
-      const acknowledgment: unknown = result.response.ok ? await result.response.json() : null
+      const acknowledgment = result.body
       if (typeof acknowledgment !== "object" || acknowledgment === null ||
           Array.isArray(acknowledgment) || !("success" in acknowledgment) || acknowledgment.success !== true) {
         throw new Error("Dismissal request failed")
@@ -281,12 +283,15 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         }
       })
       return true
-    } catch {
+    } catch (error) {
       if (!signal.aborted) {
+        const timedOut = error instanceof RequestInterrupted && error.kind === "timeout"
         update((previous) => ({
           ...previous,
           dismissing: previous.dismissing.filter((id) => id !== notificationId),
-          dismissalError: "Unable to dismiss the notification. Please try again.",
+          dismissalError: timedOut
+            ? "Confirmation timed out. Try dismissing again or reload to check."
+            : "Unable to dismiss the notification. Please try again.",
         }))
       }
       return false

@@ -1,3 +1,5 @@
+import { RequestInterrupted, withRequestDeadline } from "./requestDeadline"
+
 export type RecipientSession = {
   recipientSession: string
   /** Expiration time in Unix milliseconds. */
@@ -25,14 +27,17 @@ export function createRecipientSessionSource(
       if (!provider) return null
 
       cached = null
-      pending = Promise.resolve().then(provider).then((session) => {
+      pending = withRequestDeadline(() => Promise.resolve().then(provider)).then((session) => {
         if (session && typeof session.recipientSession === "string" &&
             /^[A-Za-z0-9_-]{43}$/.test(session.recipientSession) &&
             Number.isFinite(session.expiresAt) && session.expiresAt > Date.now()) {
           cached = session
         }
         return cached
-      }).catch(() => null).finally(() => {
+      }).catch((error) => {
+        if (error instanceof RequestInterrupted) throw error
+        return null
+      }).finally(() => {
         pending = undefined
       })
       return pending
