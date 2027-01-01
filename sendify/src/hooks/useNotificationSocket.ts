@@ -70,6 +70,7 @@ export function useNotificationSocket({
     return () => {
       active = false
       currentSocket.current = null
+      socket.removeAllListeners()
       socket.disconnect()
     }
   }, [enabled, source, socketUrl, onNewNotification, onReconnect])

@@ -63,4 +63,4 @@ jobs:
         run: npm test -- tests/api-error-redaction.test.ts
       - name: Verify durable send acceptance and relay recovery
         working-directory: sendify-dashboard
-        run: npm test -- tests/notification-delivery.integration.test.ts
+        run: npm test -- tests/notification-delivery.integration.test.ts tests/sdk-reconnect.integration.test.tsx

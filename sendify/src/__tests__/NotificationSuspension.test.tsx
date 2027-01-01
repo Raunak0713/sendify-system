@@ -12,6 +12,7 @@ vi.mock("socket.io-client", () => ({
     return {
       connect: vi.fn(() => {}),
       on: vi.fn((event: string) => { events.push(event) }),
+      removeAllListeners: vi.fn(),
       disconnect: vi.fn(),
       active: false,
     }

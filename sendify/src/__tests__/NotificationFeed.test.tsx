@@ -14,6 +14,7 @@ vi.mock("socket.io-client", () => ({
     on: vi.fn((event: string, cb: (...args: any[]) => void) => {
       socketHandlers[event] = cb
     }),
+    removeAllListeners: vi.fn(),
     disconnect: vi.fn(),
   })),
 }))

@@ -9,6 +9,7 @@ vi.mock("socket.io-client", () => ({
   io: vi.fn((_url: string, options: { auth: (callback: (data: unknown) => void) => void }) => ({
     connect: vi.fn(() => options.auth(() => {})),
     on: vi.fn((event: string, cb: (...args: unknown[]) => void) => { socketHandlers[event] = cb }),
+    removeAllListeners: vi.fn(),
     disconnect: vi.fn(),
     active: false,
   })),
