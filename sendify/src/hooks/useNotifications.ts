@@ -257,7 +257,9 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
         return false
       }
-      if (!result.response.ok || !(await result.response.json())?.success) {
+      const acknowledgment: unknown = result.response.ok ? await result.response.json() : null
+      if (typeof acknowledgment !== "object" || acknowledgment === null ||
+          Array.isArray(acknowledgment) || !("success" in acknowledgment) || acknowledgment.success !== true) {
         throw new Error("Dismissal request failed")
       }
       if (signal.aborted) return false

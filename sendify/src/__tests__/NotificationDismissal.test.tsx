@@ -62,6 +62,7 @@ it("dismisses once per activation, marks the row busy, and focuses the neighbour
 it.each([
   { result: "HTTP failure", fail: () => new Response(null, { status: 503 }) },
   { result: "API rejection", fail: () => Response.json({ success: false }) },
+  { result: "malformed acknowledgment", fail: () => Response.json({ success: "true" }) },
   { result: "transport failure", fail: () => { throw new Error("Network error") } },
 ])("keeps other rows and allows a durable retry after a dismissal $result", async ({ fail }) => {
   const storedIds = new Set(["first", "second"])
