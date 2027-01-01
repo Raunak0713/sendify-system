@@ -30,6 +30,11 @@ release a relay that accepts both versions before the dispatcher sends the new o
 
 ## Health and shutdown
 
+| Endpoint | Response |
+| --- | --- |
+| `GET /livez` | `200` while the process can answer requests. |
+| `GET /readyz` | `200` when the relay accepts work. `503` once shutdown starts. |
+
 On `SIGTERM` or `SIGINT` the relay fails readiness, refuses new publications and
 subscriptions with a retryable error, and waits up to 5 seconds for publications
 it already admitted. It then closes the connections at the transport, so clients

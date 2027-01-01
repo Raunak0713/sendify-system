@@ -188,6 +188,14 @@ export function createRelay({
     scheduleRecheck(Date.now())
   })
 
+  app.get("/livez", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ status: "live" })
+  })
+  app.get("/readyz", (_req, res) => {
+    const ready = server.listening && !draining
+    res.status(ready ? 200 : 503).set("Cache-Control", "no-store").json({ status: ready ? "ready" : "draining" })
+  })
+
   const parsePublicationBody = express.json({ limit: "200kb" })
   app.post(
     "/send-notification",
