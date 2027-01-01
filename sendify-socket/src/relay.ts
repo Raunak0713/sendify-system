@@ -61,6 +61,10 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
       const scope = await resolveRecipient(recipientSession)
       if (!scope || scope.expiresAt <= Date.now()) return next(new Error("Unauthorized"))
 
+      // Namespace acknowledgement must follow verified room membership.
+      await socket.join(roomFor(scope.projectId, scope.developerUserId))
+      if (scope.expiresAt <= Date.now()) return next(new Error("Unauthorized"))
+
       socket.data.scope = scope
       return next()
     } catch {
@@ -70,7 +74,6 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
 
   io.on("connection", (socket) => {
     const scope: RecipientScope = socket.data.scope
-    void socket.join(roomFor(scope.projectId, scope.developerUserId))
     const expiration = setTimeout(() => socket.disconnect(true), Math.min(
       2_147_483_647, Math.max(0, scope.expiresAt - Date.now()),
     ))

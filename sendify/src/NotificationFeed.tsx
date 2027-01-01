@@ -132,6 +132,7 @@ function NotificationFeed({
     dismissalError,
     dismissing,
     refetch,
+    catchUp,
     addNotification,
   } = useNotifications(source, apiBase)
 
@@ -140,7 +141,7 @@ function NotificationFeed({
     enabled: source.enabled && wsUrl !== null && error !== sessionUnavailable,
     socketUrl: wsUrl ?? "",
     onNewNotification: addNotification,
-    onReconnect: refetch,
+    onReconnect: catchUp,
   })
 
   const retry = useCallback(() => {

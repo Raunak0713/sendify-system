@@ -26,7 +26,17 @@ it("reauthorizes the feed after transport loss and leaves the recipient room on 
     resolveRecipient,
     authorizePublication: async () => true,
   })
-  const fetchHistory = vi.fn(async () => Response.json({ success: true, notifications: [] }))
+  const anchor = { _id: "prior-history", content: "Prior history" }
+  const fetchHistory = vi.fn(async (url: string, options: RequestInit) => {
+    if (new Headers(options.headers).get("Authorization") === `Bearer ${replacementToken}` &&
+        !new URL(url).searchParams.has("cursor")) {
+      return Response.json({
+        success: true, notifications: [{ _id: "offline", content: "Recovered offline item" }],
+        nextCursor: "older-page",
+      })
+    }
+    return Response.json({ success: true, notifications: [anchor] })
+  })
   const deadline = AbortSignal.timeout(8_000)
   let feed: ReturnType<typeof render> | undefined
 
@@ -66,20 +76,45 @@ it("reauthorizes the feed after transport loss and leaves the recipient room on 
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
     const [first] = await act(() => firstConnection)
     expect(resolveRecipient.mock.calls).toEqual([[firstToken]])
+    expect(await screen.findByText("Prior history")).toBeInTheDocument()
     await act(() => publish("before-recovery", "Live before reconnect"))
     expect(await screen.findByText("Live before reconnect")).toBeInTheDocument()
 
-    const replacementConnection = once(relay.io, "connection", { signal: deadline })
-    const [replacement] = await act(async () => {
-      first.conn.close()
-      return replacementConnection
+    const room = JSON.stringify([projectId, userId])
+    const adapter = relay.io.sockets.adapter
+    const addAll = adapter.addAll.bind(adapter)
+    let releaseJoin!: () => void
+    let joining!: () => void
+    const joinStarted = new Promise<void>((resolve) => { joining = resolve })
+    const joinGate = new Promise<void>((resolve) => { releaseJoin = resolve })
+    vi.spyOn(adapter, "addAll").mockImplementation((id, rooms) => {
+      if (!rooms.has(room)) return addAll(id, rooms)
+      joining()
+      return joinGate.then(() => addAll(id, rooms))
     })
+    const replacementConnection = once(relay.io, "connection", { signal: deadline })
+    let acknowledged = false
+    void replacementConnection.then(() => { acknowledged = true }, () => {})
+    await act(async () => {
+      first.conn.close()
+      await Promise.race([joinStarted, replacementConnection])
+    })
+    try {
+      expect(acknowledged).toBe(false)
+    } finally {
+      releaseJoin()
+    }
+    const [replacement] = await act(() => replacementConnection)
     expect(replacement.id).not.toBe(first.id)
     expect(resolveRecipient.mock.calls).toEqual([[firstToken], [replacementToken]])
-    await act(() => vi.waitFor(() => expect(fetchHistory).toHaveBeenCalledWith(
-      `${url}/api/v1/get-notifications`,
+    expect(adapter.rooms.get(room)?.has(replacement.id)).toBe(true)
+    expect(await screen.findByText("Recovered offline item")).toBeInTheDocument()
+    expect(screen.getAllByText("Recovered offline item")).toHaveLength(1)
+    expect(screen.getByText("Prior history")).toBeInTheDocument()
+    expect(fetchHistory).toHaveBeenCalledWith(
+      `${url}/api/v1/get-notifications?cursor=older-page`,
       expect.objectContaining({ headers: { Authorization: `Bearer ${replacementToken}` } }),
-    )))
+    )
 
     await act(() => publish("after-recovery", "Live after reconnect"))
     expect(await screen.findByText("Live after reconnect")).toBeInTheDocument()

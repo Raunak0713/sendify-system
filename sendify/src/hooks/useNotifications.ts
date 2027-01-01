@@ -81,6 +81,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
   const network = useMemo(() => ({
     lifetime: null as AbortController | null,
     history: null as HistoryRequest | null,
+    historyHead: null as string | null,
     dismissals: new Set<string>(),
   }), [source])
 
@@ -88,7 +89,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     setSnapshot((previous) => previous.source === source ? apply(previous) : previous)
   }, [source])
 
-  const fetchHistory = useCallback(async (cursor?: string) => {
+  const fetchHistory = useCallback(async (cursor?: string, catchUp = false) => {
     if (!source.enabled || !network.lifetime || network.lifetime.signal.aborted) return
     if (cursor !== undefined && network.history) return
 
@@ -110,24 +111,38 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       : { ...previous, isLoading: !previous.hasLoadedHistory, isLoadingMore: false, error: null, historyPageError: null, dismissalError: null })
 
     try {
-      const url = `${apiBase}/api/v1/get-notifications${loadingOlder ? `?cursor=${encodeURIComponent(cursor)}` : ""}`
-      const result = await recipientRequest(url, source, signal)
-      if (signal.aborted) return
-      if (!result || result.expiresAt <= Date.now()) {
-        update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
-        return
+      const head = network.historyHead
+      const records: NotificationPayload[] = []
+      const visited = new Set<string>()
+      let nextCursor = cursor ?? null
+      let expiresAt = 0
+      // Keep recovery bounded. Load older can continue from the remaining cursor.
+      for (let pageIndex = 0; pageIndex < (catchUp && head ? 4 : 1); pageIndex++) {
+        const query = nextCursor ? `?cursor=${encodeURIComponent(nextCursor)}` : ""
+        if (nextCursor) visited.add(nextCursor)
+        const result = await recipientRequest(`${apiBase}/api/v1/get-notifications${query}`, source, signal)
+        if (signal.aborted) return
+        if (!result || result.expiresAt <= Date.now()) {
+          network.historyHead = null
+          update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
+          return
+        }
+        if (!result.response.ok) throw new Error("History request failed")
+        const page = parseHistoryPage(await result.response.json())
+        if (signal.aborted) return
+        if (result.expiresAt <= Date.now()) {
+          network.historyHead = null
+          update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
+          return
+        }
+        if (!page) throw new Error("Invalid history")
+        records.push(...page.records)
+        expiresAt = result.expiresAt
+        nextCursor = page.cursor && !visited.has(page.cursor) ? page.cursor : null
+        if (!nextCursor || page.records.some((record) => record.notificationId === head)) break
       }
 
-      if (!result.response.ok) throw new Error("History request failed")
-      const page = parseHistoryPage(await result.response.json())
-      if (!page) throw new Error("Invalid history")
-      if (signal.aborted) return
-      if (result.expiresAt <= Date.now()) {
-        update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
-        return
-      }
-
-      const nextCursor = page.cursor && page.cursor !== cursor ? page.cursor : null
+      if (!loadingOlder) network.historyHead = records[0]?.notificationId ?? null
       update((previous) => {
         const notifications = loadingOlder
           ? new Map(previous.notifications)
@@ -137,7 +152,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         // An older page only adds unseen IDs. A fresh snapshot can populate
         // the persisted data for a live row without moving it.
         const seenIds = loadingOlder ? new Set(previous.notifications.keys()) : new Set<string>()
-        for (const record of page.records) {
+        for (const record of records) {
           if (seenIds.has(record.notificationId)) continue
           seenIds.add(record.notificationId)
           notifications.set(record.notificationId, record)
@@ -146,7 +161,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         return {
           ...previous,
           notifications,
-          expiresAt: result.expiresAt,
+          expiresAt,
           nextCursor,
           isLoading: false,
           hasLoadedHistory: true,
@@ -166,6 +181,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
   }, [apiBase, network, source, update])
 
   const fetchNotifications = useCallback(() => fetchHistory(), [fetchHistory])
+  const catchUp = useCallback(() => fetchHistory(undefined, true), [fetchHistory])
   const loadOlder = useCallback(() => {
     if (!state.isLoading && state.nextCursor) void fetchHistory(state.nextCursor)
   }, [fetchHistory, state.isLoading, state.nextCursor])
@@ -184,6 +200,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     if (state.expiresAt === null) return
     const delay = Math.max(0, state.expiresAt - Date.now())
     const timer = setTimeout(() => {
+      network.historyHead = null
       update((previous) => ({
         ...previous,
         notifications: new Map(),
@@ -193,7 +210,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       void fetchNotifications()
     }, Math.min(2_147_483_647, delay))
     return () => clearTimeout(timer)
-  }, [fetchNotifications, state.expiresAt, update])
+  }, [fetchNotifications, network, state.expiresAt, update])
 
   const deleteNotification = useCallback(async (notificationId: string) => {
     const signal = network.lifetime?.signal
@@ -275,6 +292,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     notifications: state.expiresAt !== null && state.expiresAt <= Date.now() ? [] : notifications,
     deleteNotification,
     refetch: fetchNotifications,
+    catchUp,
     loadOlder,
     addNotification,
   }
