@@ -68,6 +68,24 @@ and a `Retry-After` header with the retry delay in seconds. The dashboard outbox
 honors that delay alongside its backoff and attempt limit. Durable acceptance
 and recipient history remain available when the live relay declines an attempt.
 
+### Measured capacity
+
+`tests/capacity.test.cjs` sends the largest burst these limits admit for four
+projects at once: 24 publications to 100 recipients each, with two connections
+per recipient, or 4,800 live events. Another 50 recipients connect during the burst.
+The check fails when a measurement exceeds its target.
+
+| Measurement | Target |
+| --- | ---: |
+| Publication response, 95th percentile | 1,000 ms |
+| New connection, 95th percentile | 1,000 ms |
+| Relay event-loop delay, 99th percentile | 250 ms |
+
+The targets cover one relay process on a development machine or CI runner with a
+local Convex stand-in. Measure the deployed relay before raising a limit. The
+check also confirms that the next publication over a project's budget receives the
+documented `429`.
+
 ## Publication diagnostics
 
 For an authenticated publication, the relay logs the service version, the HTTP
