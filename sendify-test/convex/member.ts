@@ -90,6 +90,28 @@ export const getNotifications = query({
   },
 });
 
+const resetBatchSize = 200;
+
+// Empties only the signed-in recipient's inbox, so the sample scenario can start again.
+export const resetInbox = mutation({
+  args: { projectId: v.string() },
+  returns: v.object({ done: v.boolean() }),
+  handler: async (ctx, { projectId }) => {
+    const scope = await getRecipientScope(ctx, projectId);
+    let remaining = resetBatchSize;
+    for (const member of scope?.members ?? []) {
+      const links = await ctx.db
+        .query("notificationMembers")
+        .withIndex("by_member", (q) => q.eq("memberId", member._id))
+        .take(remaining);
+      for (const link of links) await ctx.db.delete(link._id);
+      remaining -= links.length;
+      if (remaining === 0) return { done: false };
+    }
+    return { done: true };
+  },
+});
+
 export const dismissNotification = mutation({
   args: { projectId: v.string(), notificationId: v.string() },
   handler: async (ctx, args) => {

@@ -6,7 +6,7 @@ import { convexTest } from "convex-test"
 import { useSyncExternalStore } from "react"
 import { afterEach, expect, it, vi } from "vitest"
 import Page from "../../sendify-test/app/page"
-import { sendDemoSample } from "../../sendify-test/app/send-demo-sample"
+import { resetDemoInbox, sendDemoSample } from "../../sendify-test/app/send-demo-sample"
 import { api } from "../../sendify-test/convex/_generated/api"
 import schema from "../../sendify-test/convex/schema"
 
@@ -98,6 +98,17 @@ it("sends from the mounted owner's sample button and sees one durable inbox row 
   render(await Page())
   fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
   expect(screen.getAllByText(content)).toHaveLength(1)
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+
+  fireEvent.click(screen.getByRole("button", { name: "Reset my inbox" }))
+  await waitFor(() => expect(screen.getByRole("status", { name: "Reset result" }).textContent).toBe("Your demo inbox is empty."))
+  expect((await readInbox()).notifications).toEqual([])
+
+  // The scenario can start again with a new request.
+  fireEvent.click(screen.getByRole("button", { name: "Send a sample to my inbox" }))
+  await waitFor(() => expect(sampleResult()).toContain("Sample accepted"))
+  expect(fetchMutation.mock.lastCall?.[1].idempotencyKey).not.toBe(firstInput.idempotencyKey)
+  expect((await readInbox()).notifications).toHaveLength(1)
 })
 
 it("requires the configured recipient's session before requesting a send", async () => {
@@ -108,6 +119,7 @@ it("requires the configured recipient's session before requesting a send", async
   const form = new FormData()
   form.set("idempotencyKey", "fixture-request")
   expect((await sendDemoSample({ message: "", completed: 0 }, form)).message).toContain("Sign in as the configured demo owner")
+  expect((await resetDemoInbox({ message: "", completed: 0 })).message).toContain("Sign in as the configured demo owner")
   expect(getToken).not.toHaveBeenCalled()
   expect(fetchMutation).not.toHaveBeenCalled()
 })

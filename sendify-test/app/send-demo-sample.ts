@@ -40,3 +40,26 @@ export async function sendDemoSample(previous: DemoActionState, form: FormData):
     };
   }
 }
+
+export async function resetDemoInbox(previous: DemoActionState): Promise<DemoActionState> {
+  const completed = previous.completed;
+  const projectId = process.env.DEMO_FEED_PROJECT_ID;
+  const recipientId = process.env.DEMO_FEED_SAMPLE_RECIPIENT_ID;
+  if (!isDemoId(projectId) || !isDemoId(recipientId)) {
+    return { message: "The sample sender is not configured.", completed };
+  }
+
+  try {
+    const token = await getConvexSessionToken(recipientId);
+    if (!token) return { message: "Sign in as the configured demo owner to reset the inbox.", completed };
+
+    const options = { token, url: getDemoConvexUrl() };
+    for (let batch = 0; batch < 10; batch++) {
+      const { done } = await fetchMutation(api.member.resetInbox, { projectId }, options);
+      if (done) return { message: "Your demo inbox is empty.", completed: completed + 1 };
+    }
+    return { message: "Some notifications remain. Reset again to clear them.", completed };
+  } catch {
+    return { message: "Could not reset the inbox. Try again.", completed };
+  }
+}

@@ -62,6 +62,23 @@ it("accepts a retried request once and refuses its key for a different send", as
     .toMatchObject([{ _id: accepted.notificationId }])
 })
 
+it("shows each of two recipients only their own sample and resets one inbox at a time", async () => {
+  const { backend, projectId, send } = await setup()
+  await send("For the first reader", { userIds: ["reader-one"] })
+  await send("For the second reader", { userIds: ["reader-two"] })
+  const inbox = async (subject: string) => {
+    const reader = backend.withIdentity({ subject })
+    return (await reader.query(api.member.getNotifications, { projectId })).notifications.map(({ content }) => content)
+  }
+  expect(await inbox("reader-one")).toEqual(["For the first reader"])
+  expect(await inbox("reader-two")).toEqual(["For the second reader"])
+
+  await expect(backend.mutation(api.member.resetInbox, { projectId })).rejects.toThrow("Unauthorized")
+  expect(await backend.withIdentity({ subject: "reader-one" }).mutation(api.member.resetInbox, { projectId })).toEqual({ done: true })
+  expect(await inbox("reader-one")).toEqual([])
+  expect(await inbox("reader-two")).toEqual(["For the second reader"])
+})
+
 it("stores only the verified identity and clears profile data from older owner records", async () => {
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "fixture-owner", name: "Fixture", email: "fixture@example.test" })
