@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -15,6 +15,26 @@ const relayEntry = join(docs, "../sendify-socket/dist/server.js");
 if (!existsSync(relayEntry)) throw new Error("Build the relay first. See README.md.");
 
 writeExamples([...collectSources().sources.values()]);
+
+// Mounts the theme guide's component with the quickstart's own session route.
+mkdirSync(join(app, "app/themed"), { recursive: true });
+writeFileSync(join(app, "app/themed/page.tsx"), `"use client";
+import { useState } from "react";
+import { ThemedFeed } from "@/components/themed-feed";
+
+const getRecipientSession = async () => (await fetch("/api/sendify/session", { method: "POST" })).json();
+
+export default function Page() {
+  const [renders, setRenders] = useState(0);
+  return (
+    <>
+      <ThemedFeed projectId="fixture-project" userId="fixture-recipient" getRecipientSession={getRecipientSession}
+        baseUrl={process.env.NEXT_PUBLIC_FIXTURE_API!} socketUrl={process.env.NEXT_PUBLIC_FIXTURE_RELAY!} />
+      <button onClick={() => setRenders(renders + 1)}>Render again ({renders})</button>
+    </>
+  );
+}
+`);
 
 const clerkHost = "clerk.docs.invalid";
 const recipientId = "fixture-recipient";
@@ -160,6 +180,8 @@ try {
       SENDIFY_CONVEX_URL: providerOrigin,
       SENDIFY_BASE_URL: providerOrigin,
       SENDIFY_SOCKET_URL: relayOrigin,
+      NEXT_PUBLIC_FIXTURE_API: providerOrigin,
+      NEXT_PUBLIC_FIXTURE_RELAY: relayOrigin,
     },
   });
   await waitFor(appOrigin, next);
@@ -228,6 +250,32 @@ try {
   await send.click();
   await page.getByText("The test notification could not be sent.").waitFor();
   assert.equal(notifications.length, 2);
+
+  // The theme guide: both starting themes, a keyboard switch, and a stable rerender.
+  const pageErrors = [];
+  page.on("console", (entry) => { if (entry.type() === "error") pageErrors.push(entry.text()); });
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const bellColor = () => bell.evaluate((element) => element.style.background + element.style.color);
+  const colors = {};
+  for (const [colorScheme, other] of [["dark", "light"], ["light", "dark"]]) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${appOrigin}/themed`);
+    const toggle = page.getByRole("button", { name: `Use ${other} theme` });
+    await toggle.waitFor();
+    await page.getByRole("button", { name: "Notifications (2 notifications)" }).waitFor();
+    colors[colorScheme] = await bellColor();
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: `Use ${colorScheme} theme` }).waitFor();
+    await page.getByRole("button", { name: /^Render again/ }).click();
+    await page.getByRole("button", { name: "Render again (1)" }).waitFor();
+    await page.getByRole("button", { name: `Use ${colorScheme} theme` }).waitFor();
+    colors[`${colorScheme} to ${other}`] = await bellColor();
+  }
+  assert.notEqual(colors.dark, colors.light);
+  assert.equal(colors["dark to light"], colors.light);
+  assert.equal(colors["light to dark"], colors.dark);
+  assert.deepEqual(pageErrors.filter((message) => /hydrat|did not match/i.test(message)), [], "The theme example failed to hydrate");
 
   const refused = await fetch(`${relayOrigin}/socket.io/?EIO=4&transport=polling`, { headers: { Origin: "https://not-allowed.example" } });
   assert.notEqual(refused.headers.get("access-control-allow-origin"), "https://not-allowed.example");
