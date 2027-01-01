@@ -1,0 +1,20 @@
+---
+title: "Limits and delivery"
+description: "Send fields, limits, link rules, delivery stages, retries, and support references."
+---
+
+This page describes the SDK built from this repository and the API it calls. The repository's tests compare the limits and feed options here with the code.
+
+## Send fields
+
+| Field | Required | Limit |
+| --- | --- | --- |
+| `userIds` | Yes | 1–100 recipient IDs. Each is a nonblank string of up to 256 characters. Exact duplicates are sent once. |
+| `content` | Yes | 1–280 characters after trimming. |
+| `buttonText` | With `buttonUrl` | Up to 64 characters after trimming. |
+| `buttonUrl` | With `buttonText` | Up to 512 characters. See [Links](#links). |
+| `idempotencyKey` | No | 1–128 letters, digits, periods, underscores, colons, or hyphens. |
+
+Supply both button fields or neither. The HTTP request body can be up to 160 KiB. The send budget is 20 new sends per minute for a project's send keys. Replaying an accepted idempotency key doesn't use the budget again.
+
+A value outside these limits is rejected with `INVALID_SEND` and nothing is stored. Shorten or split the request and send it again. For more than 100 recipients, send separate batches, each with its own idempotency key.
