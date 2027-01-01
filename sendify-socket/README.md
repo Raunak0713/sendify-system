@@ -36,3 +36,16 @@ reference and follow the [dispatch lookup procedure](../sendify-dashboard/convex
 Restrict the log sink to authorized operators and use its approved retention
 period. Leave verbose Socket.IO and Engine.IO debug tracing disabled during
 routine operation. Share only the opaque reference when escalating a request.
+
+## Notification actions
+
+The durable writer and the relay accept an optional action with a nonblank
+`buttonText` of at most 64 characters and a matching `buttonUrl` of at most 512
+characters. Destinations must be absolute HTTP or HTTPS URLs with a host and no
+embedded credentials. Missing or blank values describe a notification without an
+action when both fields are empty. The relay returns HTTP 400
+(`INVALID_PUBLICATION`) for invalid action metadata before checking the outbox
+claim or offering the notification.
+
+Use HTTPS for clickable actions in the React SDK. The feed renders a safe label as
+plain text when a stored URL fails its HTTPS or configured origin policy.

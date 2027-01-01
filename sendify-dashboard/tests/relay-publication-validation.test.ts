@@ -8,13 +8,13 @@ import { MAX_PUBLICATION_RECIPIENTS } from "../../sendify-socket/src/publication
 import { createRelay } from "../../sendify-socket/src/relay"
 import { connect } from "./relay-fixture"
 
-it("validates the relay payload before authorization and emits only the deduplicated, validated offer", async () => {
+it.each(["http", "https"])("validates the relay payload before authorization and emits the deduplicated %s offer", async (scheme) => {
   const publisherToken = "fixture-publisher"
   const recipientSession = "a".repeat(43)
   const recipient = "r".repeat(256)
   const content = "m".repeat(280)
   const buttonText = "b".repeat(64)
-  const buttonUrl = "https://fixture.test/".padEnd(512, "a")
+  const buttonUrl = `${scheme}://fixture.test/`.padEnd(512, "a")
   const valid = {
     outboxId: "o".repeat(128),
     attempt: 1,
@@ -73,6 +73,11 @@ it("validates the relay payload before authorization and emits only the deduplic
         null, [], { ...valid, userIds: ["  "] }, { ...valid, userIds: ["r".repeat(257)] },
         { ...valid, userIds: [1] }, { ...valid, userIds: [] }, { ...valid, content: " " },
         { ...valid, buttonUrl: undefined }, { ...valid, buttonText: buttonText + "x" },
+        ...[
+          "/details", "//fixture.test/details", "mailto:support@example.test", "https:fixture.test",
+          "https:///fixture.test", "https://@fixture.test", "https://user:secret@fixture.test",
+          "https://fixture.test/broken path",
+        ].map((buttonUrl) => ({ ...valid, buttonUrl })),
       ]) {
         const response = await publish(payload)
         expect(response.status).toBe(400)

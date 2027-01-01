@@ -26,6 +26,17 @@ function isOptionalText(value: unknown, limit: number): value is string | undefi
   return value === undefined || typeof value === "string" && value.length <= limit
 }
 
+// Match the authoritative send policy in sendify-dashboard/lib/validations.ts.
+function isNotificationActionUrl(value: string) {
+  if (!/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(value) || /[\s\\]/.test(value)) return false
+  try {
+    const url = new URL(value)
+    return Boolean(url.hostname && !url.username && !url.password)
+  } catch {
+    return false
+  }
+}
+
 export function parsePublication(body: unknown): Publication | null {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null
   const { outboxId, attempt, projectId, notificationId, userIds, content, timestamp, buttonText, buttonUrl } =
@@ -38,8 +49,11 @@ export function parsePublication(body: unknown): Publication | null {
       !userIds.every((id): id is string => isBoundedText(id, RECIPIENT_ID_LIMIT)) ||
       (timestamp !== undefined && (typeof timestamp !== "number" || !Number.isFinite(timestamp) ||
         timestamp < 0 || timestamp > MAX_DATE_MS)) ||
-      !isOptionalText(buttonText, ACTION_LABEL_LIMIT) || !isOptionalText(buttonUrl, ACTION_URL_LIMIT) ||
-      Boolean(buttonText?.trim()) !== Boolean(buttonUrl?.trim())) return null
+      !isOptionalText(buttonText, ACTION_LABEL_LIMIT) || !isOptionalText(buttonUrl, ACTION_URL_LIMIT)) return null
+
+  const actionLabel = buttonText?.trim()
+  const actionUrl = buttonUrl?.trim()
+  if (Boolean(actionLabel) !== Boolean(actionUrl) || (actionUrl && !isNotificationActionUrl(actionUrl))) return null
 
   // Keep the original values for the durable claim comparison. Recipient IDs
   // are opaque: remove only exact duplicates, keeping first-seen order.

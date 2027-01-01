@@ -34,7 +34,9 @@ function getNotificationAction(
   if (!label || label.length > 64) return null
   if (typeof buttonUrl !== "string") return { label, href: null }
   const href = buttonUrl.trim()
-  if (!href || href.length > 512 || /[\s\\]/.test(href)) return { label, href: null }
+  if (href.length > 512 || !/^https:\/\/[^/?#@]+(?:[/?#]|$)/i.test(href) || /[\s\\]/.test(href)) {
+    return { label, href: null }
+  }
   try {
     const url = new URL(href)
     const allowed = url.protocol === "https:" &&

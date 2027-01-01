@@ -64,7 +64,12 @@ async function setup() {
   const relay = vi.fn<typeof fetch>()
   vi.stubGlobal("fetch", relay)
 
-  function request(key: string, content = originalContent, userIds = [recipient]) {
+  function request(
+    key: string,
+    content = originalContent,
+    userIds = [recipient],
+    action?: { buttonText: string; buttonUrl: string },
+  ) {
     return send(new NextRequest("https://delivery.example.test/api/v1/send-notifications", {
       method: "POST",
       headers: {
@@ -73,7 +78,7 @@ async function setup() {
         "X-API-Key": serviceKey,
         "X-Project-ID": projectId,
       },
-      body: JSON.stringify({ projectId, userIds, content }),
+      body: JSON.stringify({ projectId, userIds, content, ...action }),
     }))
   }
 
@@ -448,7 +453,8 @@ it("publishes the original accepted notification after the real relay restarts",
   await originalRelay.io.close()
 
   const intent = "relay-restart-fixture"
-  const response = await request(intent)
+  const action = { buttonText: "Open fixture details", buttonUrl: "https://fixture.example.test/details" }
+  const response = await request(intent, originalContent, [recipient], action)
   expect(response.status).toBe(200)
   const requestId = response.headers.get("X-Acceptance-Request-Id")
   assert(requestId)
@@ -495,7 +501,7 @@ it("publishes the original accepted notification after the real relay restarts",
     socket.connect()
     await connected
 
-    const repeated = await request(intent)
+    const repeated = await request(intent, originalContent, [recipient], action)
     expect(repeated.status).toBe(200)
     expect(await repeated.json()).toMatchObject({ notificationId: accepted.notificationId, delivery: "queued" })
     await vi.advanceTimersByTimeAsync(pending.nextAttemptAt - Date.now() + 1)
@@ -504,6 +510,7 @@ it("publishes the original accepted notification after the real relay restarts",
       notificationId: accepted.notificationId,
       content: originalContent,
       timestamp: duringOutage.notifications[0]?._creationTime,
+      ...action,
     })
     expect(relay).toHaveBeenCalledTimes(2)
 
@@ -530,7 +537,7 @@ it("publishes the original accepted notification after the real relay restarts",
     assert(pending._id)
     for (const value of [
       recipient, projectId, accepted.notificationId, pending._id, socket.id, originalContent,
-      recipientToken, publisherToken, serviceKey,
+      recipientToken, publisherToken, serviceKey, action.buttonText, action.buttonUrl,
     ]) {
       expect(diagnosticLogs).not.toContain(value)
     }

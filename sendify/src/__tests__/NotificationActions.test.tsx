@@ -37,6 +37,8 @@ it.each([
   { label: "embedded credentials", buttonUrl: "https://user:secret@app.example.test/details" },
   { label: "a non-web scheme", buttonUrl: "javascript:alert(1)" },
   { label: "a relative path", buttonUrl: "/details" },
+  { label: "a URL without a delimiter", buttonUrl: "https:app.example.test/details" },
+  { label: "an empty userinfo component", buttonUrl: "https://@app.example.test/details" },
 ])("degrades a rejected destination (%s) to plain text", ({ buttonUrl }) => {
   render(
     <NotificationItem
