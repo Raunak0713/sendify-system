@@ -1,0 +1,41 @@
+```tsx components/inbox.tsx
+"use client";
+
+import { NotificationFeed, type RecipientSessionProvider } from "sendify/client";
+
+const getRecipientSession: RecipientSessionProvider = async () => {
+  const response = await fetch("/api/sendify/session", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) return null;
+
+  const { recipientSession, expiresAt } = await response.json();
+  if (typeof recipientSession !== "string" || typeof expiresAt !== "number") return null;
+  return { recipientSession, expiresAt };
+};
+
+export function Inbox({
+  projectId,
+  recipientId,
+  baseUrl,
+  socketUrl,
+}: {
+  projectId: string;
+  recipientId: string;
+  baseUrl?: string;
+  socketUrl?: string;
+}) {
+  return (
+    <NotificationFeed
+      key={JSON.stringify([projectId, recipientId])}
+      projectId={projectId}
+      userId={recipientId}
+      getRecipientSession={getRecipientSession}
+      baseUrl={baseUrl}
+      socketUrl={socketUrl}
+    />
+  );
+}
+```

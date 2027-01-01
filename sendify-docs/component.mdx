@@ -3,6 +3,8 @@ title: "Notification feed"
 description: "Connect the notification feed to your application's authenticated recipient sessions."
 ---
 
+import Inbox from "/snippets/inbox.mdx";
+
 ## Choose the project and identify the recipient
 
 Use one stable, opaque application account ID per recipient within a project. Use that ID as the send recipient and as the feed's `userId`. The project ID scopes the inbox and the recipient ID identifies a row within it. The feed's props serve as UI scope. Sendify authorizes history, dismissal, and live subscriptions with a short-lived recipient session scoped to both IDs.
@@ -23,46 +25,6 @@ If you operate the Sendify backend yourself, an authenticated project-owner back
 
 Render this client component for a signed-in account. Supply the scoped project and recipient from your authenticated app. Unmount the feed when the user signs out. If you run your own Sendify deployment, set both the API and relay URLs for that deployment.
 
-```tsx components/inbox.tsx
-"use client";
-
-import { NotificationFeed, type RecipientSessionProvider } from "sendify/client";
-
-const getRecipientSession: RecipientSessionProvider = async () => {
-  const response = await fetch("/api/sendify/session", {
-    method: "POST",
-    credentials: "same-origin",
-    cache: "no-store",
-  });
-  if (!response.ok) return null;
-
-  const { recipientSession, expiresAt } = await response.json();
-  if (typeof recipientSession !== "string" || typeof expiresAt !== "number") return null;
-  return { recipientSession, expiresAt };
-};
-
-export function Inbox({
-  projectId,
-  recipientId,
-  baseUrl,
-  socketUrl,
-}: {
-  projectId: string;
-  recipientId: string;
-  baseUrl?: string;
-  socketUrl?: string;
-}) {
-  return (
-    <NotificationFeed
-      key={JSON.stringify([projectId, recipientId])}
-      projectId={projectId}
-      userId={recipientId}
-      getRecipientSession={getRecipientSession}
-      baseUrl={baseUrl}
-      socketUrl={socketUrl}
-    />
-  );
-}
-```
+<Inbox />
 
 The SDK calls the provider for the session it presents to the history and dismissal APIs and to the relay. It handles session expiry and refresh. Keep the callback stable while the account and project stay the same.

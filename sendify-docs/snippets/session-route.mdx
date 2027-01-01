@@ -1,0 +1,46 @@
+```ts app/api/sendify/session/route.ts
+import { createHash, randomBytes } from "node:crypto";
+import { ConvexHttpClient } from "convex/browser";
+import { makeFunctionReference } from "convex/server";
+import { getFixtureSession } from "@/lib/sendify-fixture";
+
+const issueSession = makeFunctionReference<
+  "mutation",
+  { projectId: string; developerUserId: string; tokenDigest: string },
+  number | null
+>("recipientSession:createRecipientSession");
+
+const headers = { "Cache-Control": "no-store" };
+
+export async function POST(request: Request) {
+  if (request.headers.get("origin") !== new URL(request.url).origin) {
+    return new Response(null, { status: 403, headers });
+  }
+
+  const fixture = await getFixtureSession();
+  if (!fixture) return new Response(null, { status: 403, headers });
+
+  const convexUrl = process.env.SENDIFY_CONVEX_URL;
+  if (!convexUrl) return new Response(null, { status: 503, headers });
+
+  try {
+    const token = await fixture.getToken({ template: "convex" });
+    if (!token) return new Response(null, { status: 401, headers });
+
+    const client = new ConvexHttpClient(convexUrl);
+    client.setAuth(token);
+    const recipientSession = randomBytes(32).toString("base64url");
+    const tokenDigest = createHash("sha256").update(recipientSession).digest("hex");
+    const expiresAt = await client.mutation(issueSession, {
+      projectId: fixture.projectId,
+      developerUserId: fixture.recipientId,
+      tokenDigest,
+    });
+    if (expiresAt === null) return new Response(null, { status: 403, headers });
+
+    return Response.json({ recipientSession, expiresAt }, { headers });
+  } catch {
+    return new Response(null, { status: 502, headers });
+  }
+}
+```

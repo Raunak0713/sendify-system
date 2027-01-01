@@ -1,0 +1,26 @@
+```ts app/api/sendify/test/route.ts
+import { sendify } from "@/lib/sendify";
+import { getFixtureSession } from "@/lib/sendify-fixture";
+
+export async function POST(request: Request) {
+  if (request.headers.get("origin") !== new URL(request.url).origin) {
+    return new Response(null, { status: 403 });
+  }
+
+  const fixture = await getFixtureSession();
+  if (!fixture) return new Response(null, { status: 403 });
+
+  try {
+    const result = await sendify.sendNotifications(
+      [fixture.recipientId],
+      "This is a Sendify test notification.",
+    );
+    if (!result.success || !result.notificationId) {
+      return new Response(null, { status: 502 });
+    }
+    return Response.json({ notificationId: result.notificationId });
+  } catch {
+    return new Response(null, { status: 502 });
+  }
+}
+```

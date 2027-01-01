@@ -1,0 +1,13 @@
+```ts lib/sendify-fixture.ts
+import "server-only";
+import { auth } from "@clerk/nextjs/server";
+
+export async function getFixtureSession() {
+  const recipientId = process.env.SENDIFY_TEST_RECIPIENT_ID;
+  const projectId = process.env.SENDIFY_PROJECT_ID;
+  const session = await auth();
+
+  if (!recipientId || !projectId || session.userId !== recipientId) return null;
+  return { recipientId, projectId, getToken: session.getToken };
+}
+```
