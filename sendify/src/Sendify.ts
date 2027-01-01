@@ -1,4 +1,5 @@
 import { RequestInterrupted, withRequestDeadline } from "./requestDeadline";
+import { readRequestId, responseError, SendifySendError } from "./sendError";
 
 export type SendifyConfig = {
   /** Base URL for the REST API. Defaults to https://sendify.100xbuild.com */
@@ -14,14 +15,16 @@ export type SendNotificationOptions = {
   signal?: AbortSignal
 }
 
-type SendNotificationResult = {
+export type SendNotificationResult = {
   success: true
+  /** Correlates the durable acceptance across repeated attempts when available. */
+  requestId?: string
   notificationId?: string
   delivery?: "queued" | "published" | "unavailable"
 }
 
-function invalidSendResponse() {
-  return Object.assign(new Error("Sendify: Invalid send response"), { code: "INVALID_SEND_RESPONSE" });
+function invalidSendResponse(requestId?: string) {
+  return new SendifySendError("Invalid send response", "INVALID_SEND_RESPONSE", "unknown", "same_idempotency_key", requestId);
 }
 
 function isAcceptedSend(value: unknown): value is SendNotificationResult {
@@ -77,11 +80,16 @@ class Sendify {
     buttonText?: string,
     buttonUrl?: string,
     options?: SendNotificationOptions,
-  ) {
-    if (!userIds.length) throw new Error("Sendify: userIds must be a non-empty array");
-    if (!content) throw new Error("Sendify: content is required");
+  ): Promise<SendNotificationResult> {
+    if (!userIds.length) {
+      throw new SendifySendError("userIds must be a non-empty array", "INVALID_SEND", "not_sent", "never");
+    }
+    if (!content) {
+      throw new SendifySendError("content is required", "INVALID_SEND", "not_sent", "never");
+    }
 
     let started = false;
+    let requestId: string | undefined;
     try {
       return await withRequestDeadline(async (signal) => {
         started = true;
@@ -103,31 +111,37 @@ class Sendify {
           }),
         });
 
-        if (!response.ok) {
-          throw new Error(`Sendify: Failed to send notification (${response.status}): ${response.statusText}`);
+        requestId = readRequestId(response.headers?.get("X-Request-Id"));
+        let result: unknown;
+        // Only the conflict code is needed from an HTTP error body.
+        if (response.ok || response.status === 409) {
+          try {
+            result = await response.json();
+          } catch (error) {
+            if (signal.aborted) throw error;
+            if (response.ok) throw invalidSendResponse(requestId);
+          }
         }
 
-        let result: unknown;
-        try {
-          result = await response.json();
-        } catch (error) {
-          if (signal.aborted) throw error;
-          throw invalidSendResponse();
-        }
+        if (!response.ok) throw responseError(response, result, requestId);
         if (typeof result === "object" && result !== null && "success" in result && result.success === false) {
-          throw Object.assign(new Error("Sendify: Notification was rejected"), { code: "SEND_REJECTED" });
+          throw new SendifySendError("Notification was rejected", "SEND_REJECTED", "not_sent", "never", requestId);
         }
-        if (!isAcceptedSend(result)) throw invalidSendResponse();
-        return result;
+        if (!isAcceptedSend(result)) throw invalidSendResponse(requestId);
+        const { requestId: _unverifiedRequestId, ...receipt } = result;
+        const acceptanceRequestId = readRequestId(response.headers?.get("X-Acceptance-Request-Id"));
+        return acceptanceRequestId ? { ...receipt, requestId: acceptanceRequestId } : receipt;
       }, options?.signal);
     } catch (error) {
-      if (!(error instanceof RequestInterrupted)) throw error;
+      if (error instanceof SendifySendError) throw error;
       const outcome = started ? "unknown" : "not_sent";
-      const detail = started ? "The send outcome is unknown." : "No request was sent.";
-      throw Object.assign(new Error(`Sendify: ${error.message}. ${detail}`), {
-        code: error.kind === "timeout" ? "SEND_TIMEOUT" : "SEND_ABORTED",
-        outcome,
-      });
+      const retry = started ? "same_idempotency_key" : "allowed";
+      if (error instanceof RequestInterrupted) {
+        const detail = started ? "The send outcome is unknown." : "No request was sent.";
+        throw new SendifySendError(`${error.message}. ${detail}`,
+          error.kind === "timeout" ? "SEND_TIMEOUT" : "SEND_ABORTED", outcome, retry, requestId);
+      }
+      throw new SendifySendError("Could not complete the send request", "SEND_NETWORK_ERROR", outcome, retry, requestId);
     }
   }
 }

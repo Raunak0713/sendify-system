@@ -4,7 +4,8 @@ import { build } from "vite"
 // The host already supplies React. Include the feed's animation, icon, and transport code.
 const reactHost = /^(react|react-dom)(\/|$)/
 const budgets = [
-  { name: "sender", entry: "sendify/server", symbol: "Sendify", maxGzipBytes: 1_500 },
+  // Covers cancellation, response validation, and the structured sender error contract.
+  { name: "sender", entry: "sendify/server", symbol: "Sendify", maxGzipBytes: 2_250 },
   { name: "feed", entry: "sendify/client", symbol: "NotificationFeed", maxGzipBytes: 70_000 },
 ]
 

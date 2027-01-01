@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { Sendify } from "../Sendify"
+import { SendifySendError } from "../sendError"
 
 const mockFetch = vi.fn()
 
@@ -145,24 +146,50 @@ describe("Sendify", () => {
       expect(headers["x-project-id"]).toBe("my-project")
     })
 
-    it("throws on non-ok response", async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-        statusText: "Internal Server Error",
-      })
+    it.each([
+      [400, "INVALID_SEND"],
+      [401, "UNAUTHORIZED"],
+      [409, "SEND_LIMIT"],
+      [409, "IDEMPOTENCY_CONFLICT"],
+      [500, "SEND_ACCEPTANCE_UNAVAILABLE"],
+    ])("classifies HTTP %i as %s without exposing upstream text", async (status, code) => {
+      const requestId = "2b0e866f-4074-4d68-8c8b-2c9f09dd1468"
+      mockFetch.mockResolvedValueOnce(Response.json({ code, error: "Untrusted upstream details" }, {
+        status, statusText: "Untrusted upstream details", headers: { "X-Request-Id": requestId },
+      }))
 
       const s = new Sendify("key-1", "project-1")
-      await expect(s.sendNotifications(["user-1"], "hello")).rejects.toThrow(
-        "Sendify: Failed to send notification (500): Internal Server Error",
-      )
+      const send = s.sendNotifications(["user-1"], "hello")
+      await expect(send).rejects.toBeInstanceOf(SendifySendError)
+      await expect(send).rejects.toMatchObject({
+        code, status, requestId,
+        outcome: status === 500 ? "unknown" : "not_sent",
+        retry: status === 500 ? "same_idempotency_key" : "never",
+      })
+      await expect(send).rejects.not.toThrow("Untrusted upstream details")
     })
 
-    it("throws on network failure", async () => {
-      mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    it("lets callers honor a cooldown without retrying automatically", async () => {
+      mockFetch.mockResolvedValueOnce(Response.json({ error: "Too many requests" }, {
+        status: 429, headers: { "Retry-After": "17", "X-Request-Id": "untrusted detail" },
+      }))
+      const s = new Sendify("key-1", "project-1")
+      await expect(s.sendNotifications(["user-1"], "hello")).rejects.toMatchObject({
+        code: "RATE_LIMIT", outcome: "not_sent", retry: "after_cooldown", retryAfterSeconds: 17,
+        requestId: undefined,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it("classifies a network failure as an uncertain send without leaking upstream text", async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError("Untrusted network details"))
 
       const s = new Sendify("key-1", "project-1")
-      await expect(s.sendNotifications(["user-1"], "hello")).rejects.toThrow()
+      const send = s.sendNotifications(["user-1"], "hello")
+      await expect(send).rejects.toMatchObject({
+        code: "SEND_NETWORK_ERROR", outcome: "unknown", retry: "same_idempotency_key",
+      })
+      await expect(send).rejects.not.toThrow("Untrusted network details")
     })
 
     it.each([

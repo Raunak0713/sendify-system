@@ -8,8 +8,8 @@ const manifest = require("sendify/package.json")
 assert.equal(manifest.name, "sendify")
 assert.deepEqual(Object.keys(manifest.exports).sort(), [".", "./client", "./package.json", "./server"])
 const entries = [
-  ["sendify", "index", ["NotificationFeed", "Sendify"]],
-  ["sendify/server", "server", ["Sendify"]],
+  ["sendify", "index", ["NotificationFeed", "Sendify", "SendifySendError"]],
+  ["sendify/server", "server", ["Sendify", "SendifySendError"]],
   ["sendify/client", "client", ["NotificationFeed"]],
 ]
 

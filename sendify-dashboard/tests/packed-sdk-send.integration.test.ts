@@ -41,7 +41,7 @@ it.skipIf(!consumerRoot)("sends from a separately installed SDK over HTTP with t
   const content = "Accepted by the real send contract"
 
   const relay = createServer((_request, response) => response.writeHead(204).end())
-  const wire: Array<{ status: number; body: unknown; cookie: string | null }> = []
+  const wire: Array<{ status: number; body: unknown; cookie: string | null; requestId: string | null }> = []
   const gateway = createServer(async (incoming, outgoing) => {
     try {
       const chunks: Buffer[] = []
@@ -60,7 +60,15 @@ it.skipIf(!consumerRoot)("sends from a separately installed SDK over HTTP with t
         method: incoming.method, headers, body: Buffer.concat(chunks).toString(),
       }))
       const body = await response.text()
-      wire.push({ status: response.status, body: JSON.parse(body), cookie: headers.get("Cookie") })
+      wire.push({
+        status: response.status, body: JSON.parse(body), cookie: headers.get("Cookie"),
+        requestId: response.headers.get("X-Request-Id"),
+      })
+      // Lose the first response after the route has recorded the send, forcing an uncertain outcome.
+      if (wire.length === 1) {
+        outgoing.destroy()
+        return
+      }
       outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(body)
     } catch (error) {
       outgoing.destroy(error instanceof Error ? error : undefined)
@@ -88,20 +96,31 @@ it.skipIf(!consumerRoot)("sends from a separately installed SDK over HTTP with t
       "--input-type=commonjs",
       "--eval",
       `
-      const { Sendify } = require("sendify")
+      const { Sendify, SendifySendError } = require("sendify/server")
       const [baseUrl, apiKey, projectId, recipient, content] = process.argv.slice(1)
       const sdk = new Sendify(apiKey, projectId, { baseUrl, allowInsecureLoopback: true })
       const intent = { idempotencyKey: "packed-sdk-consumer-intent" }
       async function run() {
+        function details(error) {
+          if (!(error instanceof SendifySendError)) throw error
+          const { code, outcome, retry, requestId, status } = error
+          return { code, outcome, retry, requestId, status }
+        }
+        let uncertain
+        try {
+          await sdk.sendNotifications([recipient], content, undefined, undefined, intent)
+        } catch (error) {
+          uncertain = details(error)
+        }
         const sent = await sdk.sendNotifications([recipient], content, undefined, undefined, intent)
         const replay = await sdk.sendNotifications([recipient], content, undefined, undefined, intent)
         let invalid
         try {
           await sdk.sendNotifications([recipient], "x".repeat(281))
         } catch (error) {
-          invalid = error.message
+          invalid = details(error)
         }
-        process.stdout.write(JSON.stringify({ sent, replay, invalid }))
+        process.stdout.write(JSON.stringify({ sent, replay, invalid, uncertain }))
       }
       run().catch((error) => {
         process.stderr.write(error.message + "\\n")
@@ -111,19 +130,25 @@ it.skipIf(!consumerRoot)("sends from a separately installed SDK over HTTP with t
       baseUrl, apiKey, projectId, developerUserId, content,
     ], { cwd: consumerRoot, timeout: 10_000 })
 
-    const { sent, replay, invalid } = JSON.parse(stdout)
+    const { sent, replay, invalid, uncertain } = JSON.parse(stdout)
     const accepted = { projectId, notificationId: expect.any(String), delivery: "queued" }
-    expect(sent).toMatchObject({ success: true, ...accepted })
+    expect(wire[0]?.requestId).toEqual(expect.any(String))
+    expect(wire[3]?.requestId).toEqual(expect.any(String))
+    expect(sent).toMatchObject({ success: true, ...accepted, requestId: wire[0]?.requestId })
     expect(replay).toEqual(sent)
-    expect(invalid).toBe("Sendify: Failed to send notification (400): Bad Request")
+    expect(uncertain).toEqual({ code: "SEND_NETWORK_ERROR", outcome: "unknown", retry: "same_idempotency_key" })
+    expect(invalid).toEqual({
+      code: "INVALID_SEND", outcome: "not_sent", retry: "never", status: 400, requestId: wire[3]?.requestId,
+    })
     const { notificationId } = sent
     const success = {
       success: true, ...accepted, notificationId, data: { ...accepted, notificationId },
     }
-    expect(wire).toEqual([
+    expect(wire.map(({ status, body, cookie }) => ({ status, body, cookie }))).toEqual([
       { status: 200, body: success, cookie: null },
       { status: 200, body: success, cookie: null },
-      { status: 400, body: { success: false, error: "Invalid send request" }, cookie: null },
+      { status: 200, body: success, cookie: null },
+      { status: 400, body: { success: false, error: "Invalid send request", code: "INVALID_SEND" }, cookie: null },
     ])
     expect(auth).not.toHaveBeenCalled()
 

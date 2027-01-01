@@ -129,7 +129,7 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
     ).resolves.toMatchObject({ notificationId: sent.notificationId })
     await expect(
       sdk.sendNotifications([userId], "Changed payload", undefined, undefined, sendOptions),
-    ).rejects.toThrow(/409/)
+    ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT", status: 409, outcome: "not_sent" })
     expect(auth).not.toHaveBeenCalled()
     async function persistedDelivery(notificationId: string | undefined, content: string) {
       if (!notificationId) throw new Error("Expected an accepted notification ID")
@@ -142,7 +142,8 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
     await expect(sdkSecondTabDelivery).resolves.toEqual(expectedSdkDelivery)
 
     const wrongProjectSDK = new externalSDK(key, otherProject, { baseUrl: host, allowInsecureLoopback: true })
-    await expect(wrongProjectSDK.sendNotifications([userId], "Wrong scope")).rejects.toThrow(/401/)
+    await expect(wrongProjectSDK.sendNotifications([userId], "Wrong scope"))
+      .rejects.toMatchObject({ code: "UNAUTHORIZED", status: 401, outcome: "not_sent" })
     const ownerSend = { projectId, userIds: [userId], content: "Blocked fixture" }
     await expect(t.action(api.notification.sendNotifications, ownerSend)).resolves.toEqual({ error: "UNAUTHORIZED" })
     await expect(otherOwner.action(api.notification.sendNotifications, ownerSend)).resolves.toEqual({ error: "UNAUTHORIZED" })

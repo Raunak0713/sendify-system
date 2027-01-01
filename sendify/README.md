@@ -38,9 +38,16 @@ await sendify.sendNotifications(
 
 A successful send returns a `notificationId` and `delivery: "queued"` after the notification and its dispatch work are stored. If the result is uncertain, retry with the same payload (including recipient order) and idempotency key to recover the same notification ID. Use a new key for each new send. Keys accept 1–128 letters, digits, periods, underscores, colons, or hyphens.
 
-The SDK requires a JSON acknowledgment with `success: true`. It throws an error with code `SEND_REJECTED` for `success: false` in a successful HTTP response and `INVALID_SEND_RESPONSE` when that response cannot be decoded as a valid acknowledgment.
+The returned `SendNotificationResult` includes an opaque acceptance `requestId` when the endpoint supplies one. Replaying the same intent returns the original acceptance reference. For errors, `SendifySendError` from `sendify/server` exposes a safe `code`, the HTTP `status` and attempt `requestId` when available, and `outcome` and `retry` fields callers can branch on.
 
-A send has a 15-second deadline, including its acknowledgment body. Pass `{ signal: controller.signal }` as the fifth argument to cancel. Timeout and cancellation after dispatch report `SEND_TIMEOUT` or `SEND_ABORTED` with `outcome: "unknown"`. Cancellation before dispatch reports `SEND_ABORTED` with `outcome: "not_sent"`. The SDK makes one send attempt. Retry an unknown outcome only if the original call used an idempotency key, and reuse the same key and payload.
+| Error code | Recovery |
+|---|---|
+| `INVALID_SEND`, `UNAUTHORIZED`, `SEND_LIMIT`, `IDEMPOTENCY_CONFLICT`, `SEND_REJECTED` | The attempt was rejected. Fix the request, credentials, quota, or intent before sending again. |
+| `RATE_LIMIT` | Wait at least `retryAfterSeconds` when supplied before resubmitting. |
+| `SEND_ACCEPTANCE_UNAVAILABLE`, `SEND_NETWORK_ERROR`, `INVALID_SEND_RESPONSE` | If `outcome` is `"unknown"`, retry only with the original idempotency key and payload. |
+| `SEND_TIMEOUT`, `SEND_ABORTED` | Apply the same rule for an unknown outcome. If cancellation happened before the request started, the error reports `outcome: "not_sent"` and `retry: "allowed"`. |
+
+The SDK makes one send attempt with a 15-second deadline, including its acknowledgment body. Pass `{ signal: controller.signal }` as the fifth argument to cancel. When an unknown outcome has no original idempotency key, verify the result in project history before considering another send.
 
 ### Client-side: Displaying notifications
 

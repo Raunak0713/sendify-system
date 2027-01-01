@@ -108,7 +108,7 @@ it("applies the same owner and scoped service decisions in REST and Convex", asy
     signInAs(actor)
     const rejected = await send(request("send-notifications", payload))
     expect(rejected.status).toBe(401)
-    expect(await rejected.json()).toEqual({ success: false, error: "Unauthorized" })
+    expect(await rejected.json()).toEqual({ success: false, error: "Unauthorized", code: "UNAUTHORIZED" })
     await expect(convex.action(api.notification.sendNotifications, payload)).resolves.toEqual({ error: "UNAUTHORIZED" })
     await expect(convex.query(api.project.getProjectById, { projectId: alpha })).resolves.toBeNull()
     await expect(convex.query(api.notification.getNotificationsByProject, { projectId: alpha })).resolves.toEqual([])
