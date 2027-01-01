@@ -34,6 +34,7 @@ function clerkSession() {
 
 const sessions = new Map();
 const notifications = [];
+let rejectSends = false;
 let relayOrigin;
 let appOrigin;
 const providers = createServer(async (req, res) => {
@@ -75,6 +76,7 @@ const providers = createServer(async (req, res) => {
   }
   if (path === "/api/v1/send-notifications") {
     if (req.headers["x-api-key"] !== apiKey || req.headers["x-project-id"] !== projectId) return respond(401, {});
+    if (rejectSends) return respond(400, {});
     const { userIds, content } = JSON.parse(text);
     const id = `fixture-${notifications.length + 1}`;
     notifications.unshift({ _id: id, _creationTime: Date.now(), userIds, content });
@@ -221,6 +223,11 @@ try {
   await panel.getByText("Live updates on").waitFor({ timeout: 30_000 });
   await message.nth(1).waitFor();
   assert.equal(await message.count(), 2);
+
+  rejectSends = true;
+  await send.click();
+  await page.getByText("The test notification could not be sent.").waitFor();
+  assert.equal(notifications.length, 2);
 
   const refused = await fetch(`${relayOrigin}/socket.io/?EIO=4&transport=polling`, { headers: { Origin: "https://not-allowed.example" } });
   assert.notEqual(refused.headers.get("access-control-allow-origin"), "https://not-allowed.example");
