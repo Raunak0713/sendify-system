@@ -24,11 +24,14 @@ export function dependencyExceptions() {
 
 export function auditDependencies(directory, scope) {
   const registry = process.env.SDK_AUDIT_REGISTRY
-  if (!registry) throw new Error("Set SDK_AUDIT_REGISTRY to the release maintainer's approved npm audit registry.")
+  if (!registry || !/^https?:\/\//i.test(registry) || !URL.canParse(registry)) {
+    throw new Error("Set SDK_AUDIT_REGISTRY to the absolute HTTP(S) URL of the approved npm audit registry.")
+  }
+  const registryUrl = new URL(registry)
   const exceptions = dependencyExceptions()
   const graph = JSON.parse(readFileSync(join(directory, "package-lock.json"), "utf8"))
   const audit = JSON.parse(execFileSync("npm", [
-    "audit", "--package-lock-only", "--omit=dev", "--audit-level=none", "--json", "--registry", registry,
+    "audit", "--package-lock-only", "--omit=dev", "--audit-level=none", "--json", "--registry", registryUrl.href,
   ], { cwd: directory, encoding: "utf8" }))
   if (audit.error || !audit.vulnerabilities || !audit.metadata?.vulnerabilities) {
     throw new Error(`The npm registry did not provide a dependency audit for ${scope}.`)

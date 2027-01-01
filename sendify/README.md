@@ -181,7 +181,7 @@ git commit -m "Prepare SDK <version>"
 
 The SDK release maintainer owns transport and React peer upgrades with the relay maintainer. Review advisory updates and compatible dependency releases at least monthly and before every release. Run the package and runtime gates for peer range or transport updates.
 
-Stage from that clean commit with `npm ci --legacy-peer-deps --no-audit` completed in `sendify/`, `sendify-socket/`, and `sendify-dashboard/`. Use the Playwright Chromium binary or set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable. Set `SDK_AUDIT_REGISTRY` to the npm audit registry approved to receive the lockfile package names and versions.
+Stage from that clean commit with `npm ci --legacy-peer-deps --no-audit` completed in `sendify/`, `sendify-socket/`, and `sendify-dashboard/`. Use the Playwright Chromium binary or set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable. Set `SDK_AUDIT_REGISTRY` to the absolute HTTP(S) URL of the npm audit registry approved to receive the lockfile package names and versions.
 
 ```bash
 npm run release:stage -- /tmp/sendify-release
