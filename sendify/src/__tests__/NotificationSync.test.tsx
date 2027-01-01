@@ -242,3 +242,51 @@ it("finishes the opening snapshot before running one subscription catch-up", asy
     vi.unstubAllGlobals()
   }
 })
+
+it.each([true, false])("reconciles a pending dismissal across stale history (confirmed: %s)", async (confirmed) => {
+  let finishDismissal!: (response: Response) => void
+  let finishStale!: (response: Response) => void
+  const fetchHistory = vi.fn()
+    .mockResolvedValueOnce(history("pending"))
+    .mockResolvedValueOnce(history("newer"))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishStale = resolve }))
+    .mockImplementation(async () => history("newer", "pending"))
+  vi.stubGlobal("fetch", (url: string) => url.endsWith("/delete-notifications")
+    ? new Promise<Response>((resolve) => { finishDismissal = resolve })
+    : fetchHistory())
+
+  try {
+    const feed = render(<NotificationFeed userId="pending-dismissal" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    const row = (await screen.findByText("Content for pending")).closest("li")!
+    const dismiss = within(row).getByRole("button", { name: "Dismiss notification" })
+    dismiss.focus()
+    fireEvent.click(dismiss)
+
+    await act(async () => { relay.refresh() })
+    await screen.findByText("Content for newer")
+    expect(dismiss.getAttribute("aria-busy")).toBe("true")
+    expect(document.activeElement).toBe(dismiss)
+
+    await act(async () => { relay.refresh() })
+    await act(async () => finishDismissal(Response.json({ success: confirmed })))
+    await act(async () => finishStale(history("pending", "newer")))
+    await act(async () => {
+      relay.deliver({ notificationId: "pending", content: "Content for pending" })
+      relay.refresh()
+    })
+
+    if (confirmed) {
+      await waitFor(() => expect(screen.queryByText("Content for pending")).toBeNull())
+      expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
+      feed.rerender(<NotificationFeed userId="other-recipient" getRecipientSession={session} />)
+      expect(await screen.findByText("Content for pending")).toBeDefined()
+    } else {
+      expect(screen.getAllByText("Content for pending")).toHaveLength(1)
+      expect(document.activeElement).toBe(dismiss)
+      expect((await screen.findByRole("alert")).textContent).toContain("Please try again.")
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

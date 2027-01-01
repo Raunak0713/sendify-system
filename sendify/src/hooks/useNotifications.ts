@@ -40,7 +40,6 @@ function initialState(source: RecipientSessionSource): FeedState {
 type HistoryRequest = {
   controller: AbortController
   received: Map<string, NotificationPayload>
-  dismissed: Set<string>
   catchUpAfter: boolean
 }
 
@@ -85,6 +84,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     historyHead: null as string | null,
     hasLoadedHistory: false,
     dismissals: new Set<string>(),
+    confirmedDismissals: new Set<string>(),
   }), [source])
 
   const update = useCallback((apply: (previous: FeedState) => FeedState) => {
@@ -107,9 +107,8 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     superseded?.controller.abort()
     const request: HistoryRequest = {
       controller: new AbortController(),
-      // The replacement snapshot can be stale for the same arrivals and removals.
+      // The replacement snapshot can be stale for the same arrivals.
       received: new Map(superseded?.received),
-      dismissed: new Set(superseded?.dismissed),
       catchUpAfter: false,
     }
     network.history = request
@@ -119,7 +118,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     // reconnects and refreshes keep the confirmed list mounted.
     update((previous) => loadingOlder
       ? { ...previous, isLoadingMore: true, historyPageError: null }
-      : { ...previous, isLoading: !previous.hasLoadedHistory, isLoadingMore: false, error: null, historyPageError: null, dismissalError: null })
+      : { ...previous, isLoading: !previous.hasLoadedHistory, isLoadingMore: false, error: null, historyPageError: null })
 
     try {
       const head = network.historyHead
@@ -175,7 +174,15 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           seenIds.add(record.notificationId)
           notifications.set(record.notificationId, record)
         }
-        request.dismissed.forEach((id) => notifications.delete(id))
+        // A page can omit a pending dismissal when other rows shift its
+        // boundaries. Keep the pending row available as a recovery target.
+        for (const id of previous.dismissing) {
+          const item = previous.notifications.get(id)
+          if (item && !notifications.has(id)) notifications.set(id, item)
+        }
+        notifications.forEach((_item, id) => {
+          if (network.confirmedDismissals.has(id)) notifications.delete(id)
+        })
         return {
           ...previous,
           notifications,
@@ -263,7 +270,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         throw new Error("Dismissal request failed")
       }
       if (signal.aborted) return false
-      network.history?.dismissed.add(notificationId)
+      network.confirmedDismissals.add(notificationId)
       update((previous) => {
         const notifications = new Map(previous.notifications)
         notifications.delete(notificationId)
@@ -292,10 +299,8 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     if (!network.lifetime || network.lifetime.signal.aborted) return
     const item = { ...notification, timestamp: notification.timestamp || new Date().toISOString() }
     const history = network.history
-    if (history) {
-      if (history.dismissed.has(item.notificationId)) return
-      if (!history.received.has(item.notificationId)) history.received.set(item.notificationId, item)
-    }
+    if (network.confirmedDismissals.has(item.notificationId)) return
+    if (history && !history.received.has(item.notificationId)) history.received.set(item.notificationId, item)
     update((previous) => {
       if (previous.error === sessionUnavailable) return previous
       const duplicate = previous.notifications.has(item.notificationId)
