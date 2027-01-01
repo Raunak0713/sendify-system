@@ -13,6 +13,7 @@ export const createNotifications = mutation({
     content: v.string(),
     buttonText: v.optional(v.string()),
     buttonUrl: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const send = parseDemoSendInput(args);
@@ -21,6 +22,19 @@ export const createNotifications = mutation({
     const projectId = ctx.db.normalizeId("projects", send.projectId);
     if (!projectId) throw new ConvexError({ code: "FORBIDDEN" });
     const project = await requireOwnedProject(ctx, projectId);
+
+    const { idempotencyKey, ...sendRequest } = send;
+    const request = JSON.stringify(sendRequest);
+    if (idempotencyKey !== undefined) {
+      const previous = await ctx.db
+        .query("demoSendRequests")
+        .withIndex("by_project_and_key", (q) => q.eq("projectId", projectId).eq("idempotencyKey", idempotencyKey))
+        .unique();
+      if (previous) {
+        if (previous.request !== request) throw new ConvexError({ code: "IDEMPOTENCY_CONFLICT" });
+        return { notificationId: previous.notificationId };
+      }
+    }
 
     const day = Math.floor(Date.now() / millisecondsPerDay);
     const quota = await ctx.db
@@ -52,6 +66,10 @@ export const createNotifications = mutation({
         .first();
       const memberId = member?._id ?? await ctx.db.insert("members", { projectId, developerUserId });
       await ctx.db.insert("notificationMembers", { notificationId, memberId, recipientSubject: developerUserId });
+    }
+
+    if (idempotencyKey !== undefined) {
+      await ctx.db.insert("demoSendRequests", { projectId, idempotencyKey, request, notificationId });
     }
 
     return { notificationId };

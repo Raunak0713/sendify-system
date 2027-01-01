@@ -40,6 +40,28 @@ it("pages history in a stable order while new notifications arrive", async () =>
   }
 })
 
+it("accepts a retried request once and refuses its key for a different send", async () => {
+  const { backend, projectId, send } = await setup()
+  const accepted = await send("Retry me", { idempotencyKey: "fixture-request" })
+  expect(await send("Retry me", { idempotencyKey: "fixture-request" })).toEqual(accepted)
+  await expect(send("Another message", { idempotencyKey: "fixture-request" })).rejects.toThrow("IDEMPOTENCY_CONFLICT")
+  await expect(send("Retry me", { idempotencyKey: "fixture-request", userIds: ["someone-else"] }))
+    .rejects.toThrow("IDEMPOTENCY_CONFLICT")
+  await expect(send("Retry me", { idempotencyKey: "spaces are invalid" })).rejects.toThrow("INVALID_SEND")
+
+  const state = await backend.run(async ({ db }) => ({
+    notifications: await db.query("notifications").collect(),
+    links: await db.query("notificationMembers").collect(),
+    quotas: await db.query("demoSendQuotas").collect(),
+  }))
+  expect(state.notifications).toHaveLength(1)
+  expect(state.links).toHaveLength(1)
+  expect(state.quotas).toMatchObject([{ recipientsSent: 1 }])
+  const reader = backend.withIdentity({ subject: "fixture-reader" })
+  expect((await reader.query(api.member.getNotifications, { projectId })).notifications)
+    .toMatchObject([{ _id: accepted.notificationId }])
+})
+
 it("stores only the verified identity and clears profile data from older owner records", async () => {
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "fixture-owner", name: "Fixture", email: "fixture@example.test" })

@@ -7,7 +7,7 @@ the same Convex history and dismissal functions as the REST endpoints.
 
 | Path | JSON request | Successful response (200) |
 | --- | --- | --- |
-| `/api/v1/send-notifications` | `{ projectId, userIds, content, buttonText?, buttonUrl? }` | `{ success: true, notificationId }` |
+| `/api/v1/send-notifications` | `{ projectId, userIds, content, buttonText?, buttonUrl?, idempotencyKey? }` | `{ success: true, notificationId }` |
 | `/api/v1/get-notifications` | `{ projectId, cursor?, limit? }` | `{ success: true, notifications, nextCursor }` |
 | `/api/v1/delete-notifications` | `{ projectId, notificationId }` | `{ success: true }` |
 
@@ -17,6 +17,16 @@ persisted notification. History items carry that same ID as `_id`, plus
 inbox updates through its Convex subscription. To dismiss, pass the accepted
 ID as `notificationId`. Repeating a dismissal succeeds and affects only the
 signed-in recipient's history.
+
+## Retrying a send
+
+Acceptance means the notification and its recipients were stored together. The
+inbox reads the same records, so no later delivery step can fail after acceptance.
+If a response is lost, repeat the same request with the same `idempotencyKey`. The
+retry returns the original `notificationId` and uses no extra send limit. Using the
+key with different content or recipients returns `IDEMPOTENCY_CONFLICT`. Keys accept
+1–128 letters, digits, periods, underscores, colons, or hyphens and apply within one
+project. A request without a key is a new send every time.
 
 ## Reading history
 
@@ -35,6 +45,7 @@ Every response includes `Cache-Control: no-store`. Errors use
 | 400 | `INVALID_REQUEST` |
 | 401 | `UNAUTHENTICATED` |
 | 404 | `PROJECT_NOT_FOUND` (send) |
+| 409 | `IDEMPOTENCY_CONFLICT` (send) |
 | 415 | `EXPECTED_JSON` |
 | 429 | `SEND_LIMIT` (send) |
 | 500 | `UNAVAILABLE` |

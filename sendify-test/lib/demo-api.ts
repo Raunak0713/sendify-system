@@ -9,6 +9,7 @@ const errors = {
   EXPECTED_JSON: { status: 415, message: "Expected application/json" },
   INVALID_REQUEST: { status: 400, message: "Invalid request" },
   PROJECT_NOT_FOUND: { status: 404, message: "Project not found" },
+  IDEMPOTENCY_CONFLICT: { status: 409, message: "This idempotency key was used for a different send" },
   SEND_LIMIT: { status: 429, message: "Daily demo send limit reached" },
 } as const;
 
@@ -54,6 +55,8 @@ export function withDemoSession(
               return demoApiError("INVALID_REQUEST", "Invalid send request");
             case "INVALID_HISTORY":
               return demoApiError("INVALID_REQUEST", "Invalid history cursor or limit");
+            case "IDEMPOTENCY_CONFLICT":
+              return demoApiError("IDEMPOTENCY_CONFLICT");
             case "SEND_LIMIT":
               return demoApiError("SEND_LIMIT");
           }

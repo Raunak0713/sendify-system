@@ -14,9 +14,13 @@ function isButtonUrl(value: unknown): value is string {
   }
 }
 
+function isIdempotencyKey(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(value);
+}
+
 export function parseDemoSendInput(body: unknown) {
   if (typeof body !== "object" || body === null) return null;
-  const { projectId, userIds, content, buttonText, buttonUrl } = body as Record<string, unknown>;
+  const { projectId, userIds, content, buttonText, buttonUrl, idempotencyKey } = body as Record<string, unknown>;
 
   if (
     !isText(projectId, 128) ||
@@ -26,7 +30,8 @@ export function parseDemoSendInput(body: unknown) {
     !userIds.every((userId) => isText(userId, 128) && /^[A-Za-z0-9_-]+$/.test(userId)) ||
     !isText(content, 1024) ||
     (buttonText !== undefined && !isText(buttonText, 100)) ||
-    (buttonUrl !== undefined && !isButtonUrl(buttonUrl))
+    (buttonUrl !== undefined && !isButtonUrl(buttonUrl)) ||
+    (idempotencyKey !== undefined && !isIdempotencyKey(idempotencyKey))
   ) {
     return null;
   }
@@ -37,5 +42,6 @@ export function parseDemoSendInput(body: unknown) {
     content,
     ...(buttonText === undefined ? {} : { buttonText }),
     ...(buttonUrl === undefined ? {} : { buttonUrl }),
+    ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
   };
 }

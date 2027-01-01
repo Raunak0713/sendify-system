@@ -23,6 +23,14 @@ export default defineSchema({
     recipientsSent: v.number(),
   }).index("by_owner", ["ownerId"]),
 
+  demoSendRequests: defineTable({
+    projectId: v.id("projects"),
+    idempotencyKey: v.string(),
+    // The normalized request, used to tell a retry from a different send.
+    request: v.string(),
+    notificationId: v.id("notifications"),
+  }).index("by_project_and_key", ["projectId", "idempotencyKey"]),
+
   notifications: defineTable({
     projectId: v.id("projects"),
     senderOwnerId: v.optional(v.id("owners")),
