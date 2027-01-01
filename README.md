@@ -56,3 +56,12 @@ Recipient history requests return up to 25 notifications at a time. When a
 response includes `nextCursor`, pass it as the `cursor` query parameter on the
 next `POST /api/v1/get-notifications` request with the same scoped bearer token.
 The React feed offers **Load older notifications** when a cursor is available.
+
+### Notification lifecycle
+
+- **Accepted** means the notification and its dispatch work were stored.
+- **Offered** means the relay emitted the event to an active authorized connection. The outbox's publication time records relay acknowledgment.
+- **Received by a device** would require a separate acknowledgment from the authenticated client.
+- **Read by a person** would require a separate user action recorded by the application.
+
+The dashboard and SDK expose acceptance and feed activity. The feed badge counts available notifications, and opening the feed displays those entries.
