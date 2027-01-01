@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler, type NextFunction, type Request, type RequestHandler, type Response } from "express"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { randomUUID, timingSafeEqual } from "node:crypto"
-import { Server } from "socket.io"
+import { Server, type Socket } from "socket.io"
 import { readBrowserOrigins } from "./browser-origins"
 import { parsePublication, toNotificationEvent, type Publication } from "./publication"
 import { createPublicationBudget, type PublicationBudgetOptions } from "./publication-budget"
@@ -16,6 +16,9 @@ export type RecipientScope = {
 
 const sessionRecheckMs = 30_000
 
+// Live events one connection may have waiting for its network before the relay closes it.
+export const MAX_PENDING_EVENTS = 64
+
 type RoutingSummary = { offeredRecipientCount: number; offlineRecipientCount: number }
 
 type RelayOptions = {
@@ -26,6 +29,12 @@ type RelayOptions = {
   authorizePublication: (publication: Publication) => Promise<boolean>
   publicationBudget?: PublicationBudgetOptions
   serviceVersion?: string
+}
+
+// Packets that Engine.IO holds while the transport is still writing earlier ones.
+// It has no public counter, and its "drain" event fires before the network write ends.
+function pendingEvents(socket: Socket) {
+  return (socket.conn as unknown as { writeBuffer: unknown[] }).writeBuffer.length
 }
 
 function roomFor(projectId: string, developerUserId: string) {
@@ -234,6 +243,7 @@ export function createRelay({
           outcome: res.locals.errorCode ?? "processed",
           durationMs: Math.round(performance.now() - startedAt),
           ...(routing ? { routing } : {}),
+          ...(res.locals.slowConnectionsClosed ? { slowConnectionsClosed: res.locals.slowConnectionsClosed } : {}),
         })
       })
       if (draining) {
@@ -299,15 +309,22 @@ export function createRelay({
       }
       const event = toNotificationEvent(publication)
       let offeredRecipientCount = 0
+      let slowConnectionsClosed = 0
       for (const userId of userIds) {
         let offered = false
         const room = io.sockets.adapter.rooms.get(roomFor(projectId, userId))
-        for (const socketId of room ?? []) {
+        // Closing a connection removes it from the room, so iterate over a copy.
+        for (const socketId of [...room ?? []]) {
           const socket = io.sockets.sockets.get(socketId)
-          if (socket && socket.data.scope.expiresAt > now) {
-            socket.emit("new-notification", event)
-            offered = true
+          if (!socket || socket.data.scope.expiresAt <= now) continue
+          if (pendingEvents(socket) >= MAX_PENDING_EVENTS) {
+            // Discard the backlog. The client reconnects and reads what it missed from history.
+            socket.conn.close(true)
+            slowConnectionsClosed++
+            continue
           }
+          socket.emit("new-notification", event)
+          offered = true
         }
         if (offered) offeredRecipientCount++
       }
@@ -315,6 +332,7 @@ export function createRelay({
       const routing = { offeredRecipientCount, offlineRecipientCount: userIds.length - offeredRecipientCount }
       recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
       res.locals.routing = routing
+      res.locals.slowConnectionsClosed = slowConnectionsClosed
       res.status(200).json({ message: "Live routing processed", notificationId, routing })
     }),
   )

@@ -86,12 +86,25 @@ local Convex stand-in. Measure the deployed relay before raising a limit. The
 check also confirms that the next publication over a project's budget receives the
 documented `429`.
 
+## Slow connections
+
+Live events carry the full notification. At most 64 events can wait for one
+connection's network. When another event arrives for a connection at that limit,
+the relay discards the waiting events and closes the connection. Other
+connections are unaffected. The client reconnects with backoff and loads what it
+missed from history, which the send stored before the relay was called. The
+closed connection doesn't count as offered.
+
+`tests/slow-client.test.cjs` stops one client from reading while another keeps
+receiving, and checks the limit, the other client's delay, and the reconnection.
+
 ## Publication diagnostics
 
 For an authenticated publication, the relay logs the service version, the HTTP
 status, the outcome, the duration in milliseconds, and the opaque `requestId`
 under `notification-relay-publication`. The outcome is `processed` or the
-returned error code. Connections and disconnections are not logged. Successful responses include
+returned error code. `slowConnectionsClosed` appears when the publication closed
+connections over the pending limit. Other connections and disconnections are not logged. Successful responses include
 aggregate offered and offline recipient counts. A repeated publication returns
 and logs the original counts. A count describes the relay's routing decision.
 
