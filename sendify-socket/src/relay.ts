@@ -4,6 +4,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server } from "socket.io"
 import { readBrowserOrigins } from "./browser-origins"
 import { parsePublication, type Publication } from "./publication"
+import { createPublicationBudget, type PublicationBudgetOptions } from "./publication-budget"
 
 export type { Publication } from "./publication"
 
@@ -23,6 +24,7 @@ type RelayOptions = {
   requireBrowserOrigin?: boolean
   resolveRecipient: (token: string) => Promise<RecipientScope | null>
   authorizePublication: (publication: Publication) => Promise<boolean>
+  publicationBudget?: PublicationBudgetOptions
 }
 
 function roomFor(projectId: string, developerUserId: string) {
@@ -40,9 +42,16 @@ type PublicationErrorCode =
   | "PUBLISHER_UNAUTHORIZED"
   | "PUBLICATION_FORBIDDEN"
   | "RELAY_UNAVAILABLE"
+  | "RELAY_OVERLOADED"
 
 function publicationError(res: Response, status: number, code: PublicationErrorCode, error: string) {
-  res.status(status).json({ code, error, retryable: code === "RELAY_UNAVAILABLE", requestId: res.get("X-Request-Id") })
+  const retryable = code === "RELAY_UNAVAILABLE" || code === "RELAY_OVERLOADED"
+  res.status(status).json({ code, error, retryable, requestId: res.get("X-Request-Id") })
+}
+
+function publicationOverloaded(res: Response, status: 429 | 503, retryAfter: number) {
+  res.set("Retry-After", String(retryAfter))
+  publicationError(res, status, "RELAY_OVERLOADED", "Live routing capacity temporarily exhausted")
 }
 
 const handlePublicationError: ErrorRequestHandler = (error, _req, res, next) => {
@@ -58,10 +67,11 @@ const handlePublicationError: ErrorRequestHandler = (error, _req, res, next) => 
 }
 
 export function createRelay({
-  publisherToken, frontendOrigin, requireBrowserOrigin = false, resolveRecipient, authorizePublication,
+  publisherToken, frontendOrigin, requireBrowserOrigin = false, resolveRecipient, authorizePublication, publicationBudget,
 }: RelayOptions) {
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
   const browserOrigins = readBrowserOrigins(frontendOrigin, requireBrowserOrigin)
+  const budget = createPublicationBudget(publicationBudget)
 
   // The worker can retry after fanout if it misses the relay response.
   const recentlyPublished = new Map<string, { expiresAt: number; routing: RoutingSummary }>()
@@ -149,6 +159,7 @@ export function createRelay({
     scheduleRecheck(Date.now())
   })
 
+  const parsePublicationBody = express.json({ limit: "200kb" })
   app.post(
     "/send-notification",
     (req: Request, res: Response, next: NextFunction) => {
@@ -162,9 +173,24 @@ export function createRelay({
         return
       }
       res.once("finish", () => console.info({ operation: "notification-relay-publication", requestId, status: res.statusCode }))
+      const retryAfter = budget.admitPublisher()
+      if (retryAfter !== null) {
+        publicationOverloaded(res, 429, retryAfter)
+        return
+      }
       next()
     },
-    express.json({ limit: "200kb" }),
+    (req: Request, res: Response, next: NextFunction) => {
+      const release = budget.readRequestBody()
+      if (!release) {
+        publicationOverloaded(res, 503, 1)
+        return
+      }
+      parsePublicationBody(req, res, (error: unknown) => {
+        release()
+        next(error)
+      })
+    },
     async (req: Request, res: Response) => {
       const publication = parsePublication(req.body)
       if (!publication) {
@@ -173,6 +199,11 @@ export function createRelay({
       }
 
       const { projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp } = publication
+      const admission = budget.admitProject(projectId, userIds.length)
+      if ("status" in admission) {
+        publicationOverloaded(res, admission.status, admission.retryAfter)
+        return
+      }
       try {
         if (!(await authorizePublication(publication))) {
           publicationError(res, 403, "PUBLICATION_FORBIDDEN", "Publication not authorized")
@@ -181,6 +212,8 @@ export function createRelay({
       } catch {
         publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
         return
+      } finally {
+        admission.release()
       }
 
       const now = Date.now()

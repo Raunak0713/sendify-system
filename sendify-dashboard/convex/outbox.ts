@@ -1,6 +1,6 @@
 import { v, type Infer } from "convex/values"
 import { logger } from "../lib/logger"
-import { readRelayError, relayErrorCode } from "../lib/relay-publication"
+import { readRelayError, readRelayRetryAfter, relayErrorCode } from "../lib/relay-publication"
 import { readServiceOrigin } from "../lib/service-origin"
 import { isNotificationRequestId, notificationMetric } from "../lib/notification-telemetry"
 import { internal } from "./_generated/api"
@@ -192,10 +192,11 @@ export const complete = internalMutation({
     attempt: v.number(),
     published: v.boolean(),
     failure: v.optional(relayFailure),
+    relayRetryAfterMs: v.optional(v.number()),
     routing: v.optional(routingSummary),
   },
   returns: v.null(),
-  handler: async (ctx, { outboxId, attempt, published, failure, routing }) => {
+  handler: async (ctx, { outboxId, attempt, published, failure, relayRetryAfterMs, routing }) => {
     const entry = await ctx.db.get(outboxId)
     const now = Date.now()
     if (entry?.claimExpiresAt === undefined || entry.claimExpiresAt <= now || entry.attempts !== attempt) return null
@@ -218,7 +219,7 @@ export const complete = internalMutation({
     }
 
     const backoff = 1_000 * 2 ** (attempt - 1)
-    const retryDelay = backoff + Math.floor(Math.random() * backoff)
+    const retryDelay = Math.max(backoff, relayRetryAfterMs ?? 0) + Math.floor(Math.random() * backoff)
     const nextAttemptAt = now + retryDelay
     await ctx.db.patch(outboxId, { nextAttemptAt, claimExpiresAt: undefined })
     await ctx.scheduler.runAt(nextAttemptAt, internal.outbox.dispatch, { outboxId })
@@ -271,6 +272,7 @@ export const dispatch = internalAction({
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), publishDeadline)
     let failure: Infer<typeof relayFailure> | undefined
+    let relayRetryAfterMs: number | undefined
     let routing: Infer<typeof routingSummary> | undefined
     try {
       const response = await fetch(`${relayUrl}/send-notification`, {
@@ -292,6 +294,9 @@ export const dispatch = internalAction({
         })
         if (failure) {
           failure.code = readRelayError(receipt, response.status)
+          if (failure.code === "RELAY_OVERLOADED") {
+            relayRetryAfterMs = readRelayRetryAfter(response.headers.get("Retry-After"))
+          }
         } else {
           routing = readRoutingSummary(receipt, claimed.payload.notificationId, claimed.payload.userIds.length)
         }
@@ -309,7 +314,7 @@ export const dispatch = internalAction({
       ...(failure?.code ? { code: failure.code } : {}),
     })
     await ctx.runMutation(internal.outbox.complete, {
-      outboxId, attempt, published: failure === undefined, failure, routing,
+      outboxId, attempt, published: failure === undefined, failure, relayRetryAfterMs, routing,
     })
     return null
   },

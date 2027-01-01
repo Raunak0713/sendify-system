@@ -289,6 +289,32 @@ it.each([302, 403])("records a permanent HTTP %s rejection without another debit
     })
 })
 
+it("waits for the relay's retry time after an overload response", async () => {
+  const { backend, relay, request, outboxState } = await setup()
+  relay.mockResolvedValueOnce(Response.json({
+    code: "RELAY_OVERLOADED", retryable: true, requestId: "00000000-0000-4000-8000-000000000000",
+  }, { status: 429, headers: { "Retry-After": "10" } }))
+  relay.mockResolvedValue(new Response(null, { status: 200 }))
+  const acceptedAt = Date.now()
+  expect((await request("relay-backpressure")).status).toBe(200)
+
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  const [pending] = (await outboxState()).dispatches
+  const retryAt = pending?.nextAttemptAt
+  assert(retryAt !== undefined)
+  expect(retryAt).toBeGreaterThanOrEqual(acceptedAt + 10_000)
+  expect(retryAt).toBeLessThan(acceptedAt + 11_000)
+  await vi.advanceTimersByTimeAsync(retryAt - Date.now() - 1)
+  expect(relay).toHaveBeenCalledTimes(1)
+
+  await vi.advanceTimersByTimeAsync(1)
+  await backend.finishInProgressScheduledFunctions()
+  expect(relay).toHaveBeenCalledTimes(2)
+  const [completed] = (await outboxState()).dispatches
+  expect(completed).toMatchObject({ attempts: 2, publishedAt: expect.any(Number) })
+})
+
 it("retries transient relay responses with jitter and stops at five attempts", async () => {
   const { backend, relay, request, outboxState } = await setup()
   relay.mockResolvedValueOnce(new Response(null, { status: 408 }))

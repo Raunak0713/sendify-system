@@ -6,6 +6,7 @@ export const relayErrorCode = v.union(
   v.literal("PUBLISHER_UNAUTHORIZED"),
   v.literal("PUBLICATION_FORBIDDEN"),
   v.literal("RELAY_UNAVAILABLE"),
+  v.literal("RELAY_OVERLOADED"),
 )
 
 const recovery = {
@@ -17,6 +18,9 @@ const recovery = {
   },
   PUBLICATION_FORBIDDEN: {
     statuses: [403], retryable: false, message: "Contact support to review the relay authorization.",
+  },
+  RELAY_OVERLOADED: {
+    statuses: [429, 503], retryable: true, message: "Check notification history while live routing retries.",
   },
   RELAY_UNAVAILABLE: {
     statuses: [503], retryable: true, message: "Check the recipient's notification history. Contact support if live updates remain unavailable.",
@@ -34,4 +38,10 @@ export function readRelayError(value: unknown, status: number) {
 
 export function relayRecoveryMessage(code: typeof relayErrorCode.type) {
   return recovery[code].message
+}
+
+export function readRelayRetryAfter(value: string | null) {
+  if (!value || !/^\d{1,2}$/.test(value)) return
+  const seconds = Number(value)
+  if (seconds > 0 && seconds <= 60) return seconds * 1_000
 }
