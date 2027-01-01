@@ -399,7 +399,7 @@ it("recovers an abandoned worker claim after the lease expires", async () => {
 it("publishes the original accepted notification after the real relay restarts", async () => {
   const logs = vi.spyOn(console, "info").mockImplementation(() => {})
   const realFetch = globalThis.fetch
-  const { backend, relay, request, projectId, historyIds, outboxState } = await setup()
+  const { backend, owner, relay, request, projectId, historyIds, outboxState } = await setup()
   relay.mockImplementation(realFetch)
 
   function startRelay(port: number) {
@@ -425,10 +425,21 @@ it("publishes the original accepted notification after the real relay restarts",
   const intent = "relay-restart-fixture"
   const response = await request(intent)
   expect(response.status).toBe(200)
-  const requestId = response.headers.get("X-Request-Id")
+  const requestId = response.headers.get("X-Acceptance-Request-Id")
+  assert(requestId)
+  const lookup = () => backend.query(internal.outbox.lookupDispatchReference, { reference: requestId })
+  await expect(lookup()).resolves.toEqual({
+    reference: requestId, acceptedAt: expect.any(Number), attempts: 0, outcome: "queued",
+  })
   const accepted = await response.json()
   expect(accepted).toMatchObject({ success: true, projectId, delivery: "queued" })
   expect(await historyIds()).toEqual([accepted.notificationId])
+  await expect(owner.query(api.notification.getNotificationByProjectReference, {
+    projectId, reference: accepted.notificationId,
+  })).resolves.toMatchObject({ supportReference: requestId })
+  await expect(backend.query(api.notification.getNotificationByProjectReference, {
+    projectId, reference: accepted.notificationId,
+  })).resolves.toBeNull()
 
   await vi.advanceTimersByTimeAsync(1)
   await backend.finishInProgressScheduledFunctions()
@@ -480,6 +491,19 @@ it("publishes the original accepted notification after the real relay restarts",
     ])
     expect(recovered.dispatches[0]?.nextAttemptAt).toBeUndefined()
     expect(await historyIds()).toEqual([accepted.notificationId])
+    await expect(lookup()).resolves.toEqual({
+      reference: requestId,
+      acceptedAt: pending._creationTime,
+      attempts: 2,
+      outcome: "processed",
+      routing: { offeredRecipientCount: 1, offlineRecipientCount: 0 },
+    })
+    await expect(backend.query(internal.outbox.lookupDispatchReference, { reference: accepted.notificationId }))
+      .resolves.toBeNull()
+    const diagnosticLogs = JSON.stringify(logs.mock.calls)
+    for (const value of [recipient, projectId, accepted.notificationId, originalContent, recipientToken, publisherToken]) {
+      expect(diagnosticLogs).not.toContain(value)
+    }
     expect(logs).toHaveBeenCalledWith({
       operation: "notification-relay-publication", requestId, status: 200,
     })

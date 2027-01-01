@@ -32,6 +32,7 @@ const projectHistoryRow = v.object({
   acceptedRecipientCount: v.optional(v.number()),
   recipientCount: v.optional(v.number()),
   liveDispatch: v.optional(liveDispatch),
+  supportReference: v.optional(v.string()),
 })
 
 type ProjectHistoryDates = { from?: number; before?: number }
@@ -49,9 +50,11 @@ async function toProjectHistoryRowWithDispatch(ctx: QueryCtx, notification: Doc<
     .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
     .first()
   if (!dispatch || dispatch.projectId !== notification.projectId) return row
-  if (dispatch.failure) return { ...row, liveDispatch: { status: "unavailable" as const, code: dispatch.failure.code } }
-  if (dispatch.publishedAt === undefined) return { ...row, liveDispatch: { status: "pending" as const } }
-  return { ...row, liveDispatch: { status: "processed" as const, ...dispatch.routing } }
+  const supportReference = isNotificationRequestId(dispatch.acceptanceRequestId) ? dispatch.acceptanceRequestId : undefined
+  const history = { ...row, supportReference }
+  if (dispatch.failure) return { ...history, liveDispatch: { status: "unavailable" as const, code: dispatch.failure.code } }
+  if (dispatch.publishedAt === undefined) return { ...history, liveDispatch: { status: "pending" as const } }
+  return { ...history, liveDispatch: { status: "processed" as const, ...dispatch.routing } }
 }
 
 async function readProjectHistory(

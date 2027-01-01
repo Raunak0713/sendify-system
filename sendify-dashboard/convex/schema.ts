@@ -129,6 +129,7 @@ export default defineSchema({
   })
     .index("by_project_and_intent", ["projectId", "idempotencyKey"])
     .index("by_notification", ["notificationId"])
+    .index("by_acceptance_reference", ["acceptanceRequestId"])
     .index("by_next_attempt", ["nextAttemptAt"]),
 
   members: defineTable({

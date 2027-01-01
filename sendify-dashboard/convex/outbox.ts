@@ -55,6 +55,40 @@ function readRoutingSummary(value: unknown, notificationId: string, recipientCou
   return { offeredRecipientCount, offlineRecipientCount }
 }
 
+// Run through authenticated Convex operator access. The projection exposes operational fields only.
+export const lookupDispatchReference = internalQuery({
+  args: { reference: v.string() },
+  returns: v.union(v.null(), v.object({
+    reference: v.string(),
+    acceptedAt: v.number(),
+    attempts: v.number(),
+    outcome: v.union(v.literal("queued"), v.literal("unavailable"), v.literal("processed")),
+    routing: v.optional(routingSummary),
+    relayStatus: v.optional(v.number()),
+    relayCode: v.optional(relayErrorCode),
+  })),
+  handler: async (ctx, { reference }) => {
+    if (!isNotificationRequestId(reference)) return null
+    const matches = await ctx.db.query("notificationOutbox")
+      .withIndex("by_acceptance_reference", (q) => q.eq("acceptanceRequestId", reference))
+      .take(2)
+    const [entry] = matches
+    if (!entry || matches.length !== 1) return null
+
+    const outcome = entry.failure ? "unavailable" as const
+      : entry.publishedAt === undefined ? "queued" as const : "processed" as const
+    return {
+      reference,
+      acceptedAt: entry._creationTime,
+      attempts: entry.attempts,
+      outcome,
+      routing: entry.routing,
+      relayStatus: entry.failure?.status,
+      relayCode: entry.failure?.code,
+    }
+  },
+})
+
 const publicationArgs = v.object({
   outboxId: v.string(),
   attempt: v.number(),

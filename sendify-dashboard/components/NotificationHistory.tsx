@@ -184,6 +184,7 @@ function HistoryResults({ projectId, filter, onSendTest }: {
 function HistoryItem({ notification: n }: { notification: HistoryRow }) {
   const { copy, status } = useCopyToClipboard()
   const created = new Date(n._creationTime)
+  const copyReference = n.supportReference ?? n._id
 
   return (
     <li className="p-5 hover:bg-white/[0.02] transition-colors">
@@ -215,9 +216,15 @@ function HistoryItem({ notification: n }: { notification: HistoryRow }) {
             <dt>Notification reference</dt>
             <dd className="break-all font-mono text-white">{n._id}</dd>
           </div>
+          {n.supportReference && (
+            <div>
+              <dt>Support reference</dt>
+              <dd className="break-all font-mono text-white">{n.supportReference}</dd>
+            </div>
+          )}
         </dl>
-        <Button variant="outline" size="sm" className="mt-2" aria-disabled={status === "pending"} onClick={() => void copy(n._id)}>
-          Copy reference
+        <Button variant="outline" size="sm" className="mt-2" aria-disabled={status === "pending"} onClick={() => void copy(copyReference)}>
+          {n.supportReference ? "Copy support reference" : "Copy reference"}
         </Button>
         <p role="status" className="mt-1">
           {status === "copied" ? "Reference copied." : status === "failed" ? "Could not copy. Select the reference to copy it manually." : ""}

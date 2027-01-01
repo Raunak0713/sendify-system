@@ -159,3 +159,20 @@ with usage predating the debit ledger. Retries of the same accepted intent and
 rejected sends produce no debit. The ledger stores only owner-level counts and
 survives notification expiry and project deletion. The legacy credit field
 represents the remaining free credit blocks.
+
+### Tracing a missed notification
+
+In the project's notification history, open **Details** and select **Copy support
+reference**. The send endpoint returns the same reference in
+`X-Acceptance-Request-Id`, including on an idempotent retry. History rows created
+before acceptance references were recorded still show their notification IDs.
+
+With authorized access to the correct Convex deployment, run the internal
+`outbox:lookupDispatchReference` query with `{ "reference": "<support-reference>" }`.
+The result reports the persisted acceptance time, worker attempt count, and
+current routing outcome. Search structured logs for that UUID in `requestId`
+to join the acceptance, worker claims and dispatches, and relay HTTP outcomes.
+A processed relay attempt records routing offers and offline counts. The
+recipient's device may still need to recover the notification through history.
+Share the UUID with support and keep the message, recipient IDs, and credentials
+in the project.

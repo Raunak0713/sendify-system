@@ -371,7 +371,7 @@ it("recovers a project history query without losing its filter and opens the sam
         if (failReference) throw new Error("Synthetic upstream history trace")
         return {
           _id: "known-reference", projectId, _creationTime: Date.now(),
-          content: "Matching notification", acceptedRecipientCount: 1, liveDispatch: { status: "unavailable", code: "PUBLISHER_UNAUTHORIZED" },
+          content: "Matching notification", acceptedRecipientCount: 1, supportReference: "00000000-0000-4000-8000-000000000000", liveDispatch: { status: "unavailable", code: "PUBLISHER_UNAUTHORIZED" },
         }
       default:
         throw new Error("Unexpected project history fixture query")
@@ -392,6 +392,8 @@ it("recovers a project history query without losing its filter and opens the sam
   expect(screen.getByText("Matching notification")).toBeVisible()
   await user.click(screen.getByText("Details", { selector: "summary" }))
   expect(screen.getByText("Accepted", { selector: "dd" })).toBeVisible()
+  await user.click(screen.getByRole("button", { name: "Copy support reference" }))
+  await expect(navigator.clipboard.readText()).resolves.toBe("00000000-0000-4000-8000-000000000000")
   expect(screen.getByText("Live update unavailable")).toBeVisible()
   expect(screen.getByText("Ask your integration administrator to check the relay credentials.")).toBeVisible()
   expect(screen.queryByText("Delivered")).not.toBeInTheDocument()
