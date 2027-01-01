@@ -61,9 +61,10 @@ for (const code of errorCodes) {
 
 const manifest = JSON.parse(readFileSync(join(docs, "../sendify/package.json"), "utf8"));
 const installed = JSON.parse(readFileSync(join(app, "node_modules/sendify/package.json"), "utf8"));
-const install = sources.get(join(docs, "snippets/install-sdk.mdx"));
-if (installed.version !== manifest.version || !install.fences.some(({ code }) => code.includes(`/sendify-${manifest.version}.tgz`))) {
-  problems.push(`The install guide must name sendify-${manifest.version}.tgz, and the fixture must use that version`);
+const archives = [...sources.values()].flatMap(({ fences }) => fences.flatMap(({ code }) => code.match(/\/sendify-[\w.-]+\.tgz/g) ?? []));
+if (installed.version !== manifest.version || archives.length === 0 ||
+  archives.some((archive) => archive !== `/sendify-${manifest.version}.tgz`)) {
+  problems.push(`The install guides must name sendify-${manifest.version}.tgz, and the fixture must use that version`);
 }
 
 function typecheck(examples) {

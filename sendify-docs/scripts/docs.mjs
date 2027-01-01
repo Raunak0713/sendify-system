@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 export const docs = fileURLToPath(new URL("../", import.meta.url));
 export const app = join(docs, "fixtures/app");
-const generated = ["app", "components", "lib", "middleware.ts"];
+const generated = ["app", "client", "components", "lib", "middleware.ts", "server"];
 
 export function navigationPages() {
   const { navigation } = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8"));

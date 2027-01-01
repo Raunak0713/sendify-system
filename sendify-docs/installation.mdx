@@ -1,15 +1,34 @@
 ---
 title: "Installation"
-description: "Install Sendify and configure a server-only sender."
+description: "Choose a setup, install Sendify, and configure a server-only sender."
 ---
 
 import EnvFiles from "/snippets/env-files.mdx";
 import InstallSdk from "/snippets/install-sdk.mdx";
+import PackSdk from "/snippets/pack-sdk.mdx";
 import Sender from "/snippets/sender.mdx";
 
-To go from an empty app to a visible notification in one page, follow the [Quickstart](/quickstart). Use this page to add the sender to an existing Next.js app.
+Sendify has two parts. The sender runs on your server with a secret key. The feed is a React component that runs in the browser.
+
+## Choose your setup
+
+| | Next.js | React with a separate server |
+| --- | --- | --- |
+| Use it when | One Next.js app renders the pages and runs the server code. | A React app, such as one built with Vite, calls its own Node.js API. |
+| Tested with | Next.js 15.5 with the App Router, React 19 | Vite 7 with React 18 or 19, Express 5 |
+| Node.js | 22.12 or later on the 22 line, 24, or 26 | The same, for the server and the build |
+| Also install | Framer Motion 11 or 12, `lucide-react` 0.477, `server-only` | Framer Motion 11 or 12, `lucide-react` 0.477 |
+| Secret settings | `.env.local`, with no prefix | The server's `.env`, with no prefix |
+| Settings the browser can read | Names that start with `NEXT_PUBLIC_`, or values a server component passes as props | Names that start with `VITE_`, in the React app's `.env` |
+| Guide | This page, or the [Quickstart](/quickstart) for an empty app | [React with a separate server](/react) |
+
+The versions listed are the ones the repository builds and tests. The Next.js Pages Router and sending from an edge or browser runtime aren't tested.
+
+The rest of this page adds the sender to an existing Next.js app.
 
 ## Install the SDK
+
+<PackSdk />
 
 <InstallSdk />
 

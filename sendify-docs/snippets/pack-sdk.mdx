@@ -1,0 +1,9 @@
+Build the SDK from this repository and pack it. Run these from the repository root.
+
+```bash
+npm --prefix sendify ci --legacy-peer-deps
+npm --prefix sendify run build
+(cd sendify && npm pack --pack-destination /tmp)
+```
+
+The guides use the `sendify/client` and `sendify/server` entry points in this build. Version 1.20.58 on npm has the same number and does not include them.

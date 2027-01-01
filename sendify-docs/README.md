@@ -37,6 +37,12 @@ node sendify-docs/scripts/check-docs.mjs --boundary
 node sendify-docs/scripts/test-recipes.mjs
 ```
 
+`smoke-react.mjs` builds the separate React app with Vite, confirms that the send key stays out of it, and calls the Express routes.
+
+```bash
+node sendify-docs/scripts/smoke-react.mjs
+```
+
 `smoke-quickstart.mjs` runs the quickstart's code and follows its checkpoints in Chrome. Clerk, Convex, and the Sendify API are local stand-ins. The relay is the real one.
 
 ```bash
