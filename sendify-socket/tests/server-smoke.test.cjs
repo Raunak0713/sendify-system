@@ -30,6 +30,7 @@ test("the compiled relay becomes ready, publishes with a traceable log, and exit
   let socket
   try {
     relay = await startCompiledRelay(convex.origin)
+    assert.ok(relay.output().startsWith(`Socket relay ${version} starting in test\n`))
     assert.equal((await fetch(`${relay.origin}/livez`)).status, 200)
     const ready = await fetch(`${relay.origin}/readyz`)
     assert.equal(ready.status, 200)

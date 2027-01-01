@@ -42,6 +42,7 @@ const { server, drain } = createRelay({
 server.listen(config.port, config.host, () => {
   const address = server.address()
   if (address && typeof address === "object") {
+    console.info(`Socket relay ${serviceVersion} starting in ${process.env.NODE_ENV}`)
     console.info(`Socket relay listening on port ${address.port}`)
   }
 })
