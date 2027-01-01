@@ -36,3 +36,10 @@ node sendify-docs/scripts/check-docs.mjs --boundary
 ```bash
 node sendify-docs/scripts/test-recipes.mjs
 ```
+
+`smoke-quickstart.mjs` runs the quickstart's code and follows its checkpoints in Chrome. Clerk, Convex, and the Sendify API are local stand-ins. The relay is the real one.
+
+```bash
+npm --prefix sendify-socket run build
+node sendify-docs/scripts/smoke-quickstart.mjs
+```

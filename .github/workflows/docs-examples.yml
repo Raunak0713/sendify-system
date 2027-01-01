@@ -24,9 +24,12 @@ jobs:
           cache: npm
           cache-dependency-path: |
             sendify/package-lock.json
+            sendify-socket/package-lock.json
             sendify-docs/fixtures/app/package-lock.json
       - run: npm ci --legacy-peer-deps
         working-directory: sendify
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify-socket
       - run: npm ci
         working-directory: sendify-docs/fixtures/app
       - name: Install the packed SDK
@@ -38,3 +41,7 @@ jobs:
         run: node sendify-docs/scripts/check-docs.mjs --boundary
       - name: Run the auction recipe and its retry
         run: node sendify-docs/scripts/test-recipes.mjs
+      - name: Follow the quickstart in Chrome
+        run: |
+          npm --prefix sendify-socket run build
+          node sendify-docs/scripts/smoke-quickstart.mjs
