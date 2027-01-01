@@ -10,6 +10,12 @@ npm install sendify framer-motion lucide-react
 
 `framer-motion` and `lucide-react` are peer dependencies and must be installed separately.
 
+## Supported runtimes
+
+Use Node.js 22.12.0 or later on the 22 line, or Node.js 24 or 26 for the server sender. It uses Node's native `fetch`. Run `npm run verify:runtime -- /path/to/sendify.tgz` to exercise the installed sender in ESM and CommonJS against a synthetic loopback HTTP endpoint. The runtime CI job checks the minimum Node version and the current 24 and 26 releases. See the [Node.js release schedule](https://github.com/nodejs/Release/blob/main/schedule.json).
+
+The browser feed targets ES2022 and requires `fetch`, URL, and WebSocket support for live updates. The release gate validates Chromium with the Next.js and standalone React browser fixtures. Other engines are outside the automated browser support policy. The fixture logs the browser engine and version used for each run.
+
 ## Usage
 
 ### Server-side: Sending notifications
