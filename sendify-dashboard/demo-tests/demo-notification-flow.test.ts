@@ -21,17 +21,17 @@ it("shows accepted sends in the intended inbox and persists one recipient's dism
   const second = await owner.mutation(api.notification.createNotifications, { projectId: alpha, userIds, content: "Second" })
   const other = await owner.mutation(api.notification.createNotifications, { projectId: beta, userIds, content: "Other project" })
 
-  const alphaHistory = await recipient.query(api.member.getNotifications, { projectId: alpha })
+  const alphaHistory = (await recipient.query(api.member.getNotifications, { projectId: alpha })).notifications
   expect(alphaHistory.map(({ _id }) => _id)).toEqual(expect.arrayContaining([first.notificationId, second.notificationId]))
   expect(alphaHistory).toHaveLength(2)
   await recipient.mutation(api.member.dismissNotification, { projectId: alpha, notificationId: first.notificationId })
 
   const signedInAgain = backend.withIdentity({ subject: "fixture-recipient" })
-  expect(await signedInAgain.query(api.member.getNotifications, { projectId: alpha }))
+  expect((await signedInAgain.query(api.member.getNotifications, { projectId: alpha })).notifications)
     .toMatchObject([{ _id: second.notificationId }])
-  expect(await signedInAgain.query(api.member.getNotifications, { projectId: beta }))
+  expect((await signedInAgain.query(api.member.getNotifications, { projectId: beta })).notifications)
     .toMatchObject([{ _id: other.notificationId }])
-  const peerHistory = await peer.query(api.member.getNotifications, { projectId: alpha })
+  const peerHistory = (await peer.query(api.member.getNotifications, { projectId: alpha })).notifications
   expect(peerHistory.map(({ _id }) => _id)).toContain(first.notificationId)
 })
 
@@ -73,7 +73,7 @@ async function verifyFreshFixture(previousProjectId?: string) {
   }
 
   const { notificationId } = await send(projectId)
-  const inbox = await recipient.query(api.member.getNotifications, { projectId })
+  const inbox = (await recipient.query(api.member.getNotifications, { projectId })).notifications
   expect(inbox).toMatchObject([{ _id: notificationId, projectId, content: "Fixture message" }])
 
   const members = await backend.run(({ db }) => db.query("members").collect())

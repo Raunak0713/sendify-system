@@ -54,7 +54,7 @@ it("sends from the mounted owner's sample button and sees one durable inbox row 
   }
   useQuery.mockImplementation((reference, args) => {
     expect(reference).toEqual(api.member.getNotifications)
-    expect(args).toEqual({ projectId })
+    expect(args).toEqual({ projectId, limit: 25 })
     return useSyncExternalStore(subscribe, () => inbox)
   })
   fetchMutation.mockImplementation(async (reference, input, options) => {
@@ -84,7 +84,7 @@ it("sends from the mounted owner's sample button and sees one durable inbox row 
 
   page.unmount()
   inbox = await readInbox()
-  expect(inbox).toMatchObject([{ _id: notificationId, content }])
+  expect(inbox.notifications).toMatchObject([{ _id: notificationId, content }])
   render(await Page())
   fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
   expect(screen.getAllByText(content)).toHaveLength(1)

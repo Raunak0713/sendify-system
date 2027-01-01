@@ -59,7 +59,7 @@ it("renders the accepted notification in the mounted inbox and dismisses that sa
   }
   useQuery.mockImplementation((reference, args) => {
     expect(reference).toEqual(api.member.getNotifications)
-    expect(args).toEqual({ projectId })
+    expect(args).toEqual({ projectId, limit: 25 })
     return useSyncExternalStore(subscribe, () => inbox)
   })
   const dismiss = vi.fn(async (input) => {
@@ -88,16 +88,36 @@ it("renders the accepted notification in the mounted inbox and dismisses that sa
   expect(response.status).toBe(200)
   const { notificationId } = await response.json()
   await act(refreshInbox)
-  expect(inbox).toMatchObject([{ _id: notificationId }])
+  expect(inbox.notifications).toMatchObject([{ _id: notificationId }])
   expect(screen.getAllByText(content)).toHaveLength(1)
   await act(refreshInbox)
-  expect(inbox).toMatchObject([{ _id: notificationId }])
+  expect(inbox.notifications).toMatchObject([{ _id: notificationId }])
   expect(screen.getAllByText(content)).toHaveLength(1)
 
   fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }))
   await waitFor(() => expect(screen.queryByText(content)).toBeNull())
   expect(dismiss).toHaveBeenCalledWith({ projectId, notificationId })
-  expect(await readInbox()).toEqual([])
+  expect((await readInbox()).notifications).toEqual([])
+})
+
+const row = (id: string, content: string, _creationTime = 1_700_000_000_000) =>
+  ({ _id: id, _creationTime, projectId: "fixture-project", content })
+
+it("keeps loaded rows visible while it loads older ones", () => {
+  const newest = { notifications: [row("new", "New notice")], nextCursor: "1:older" }
+  const longer = { notifications: [row("new", "New notice"), row("old", "Old notice", 1_600_000_000_000)], nextCursor: null }
+  let ready = false
+  useQuery.mockImplementation((_reference, { limit }) => limit === 25 ? newest : ready ? longer : undefined)
+  const feed = render(<NotificationFeed projectId="fixture-project" />)
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+  fireEvent.click(screen.getByRole("button", { name: "Load older notifications" }))
+  expect(screen.getByText("New notice")).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Loading older notifications…" })).toHaveProperty("disabled", true)
+
+  ready = true
+  feed.rerender(<NotificationFeed projectId="fixture-project" />)
+  expect(screen.getByText("Old notice").closest("li")?.querySelector("time")?.dateTime).toBe("2020-09-13T12:26:40.000Z")
+  expect(screen.queryByRole("button", { name: /older/ })).toBeNull()
 })
 
 it("labels the inbox as offline when its backend cannot be reached", () => {

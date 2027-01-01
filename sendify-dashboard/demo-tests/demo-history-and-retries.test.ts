@@ -7,6 +7,39 @@ import schema from "../../sendify-test/convex/schema"
 
 const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
 
+async function setup() {
+  const backend = convexTest(schema, modules)
+  const owner = backend.withIdentity({ subject: "fixture-owner" })
+  await owner.mutation(api.owner.createOwner, {})
+  const { projectId } = await owner.mutation(api.project.createProject, { name: "Fixture" })
+  const send = (content: string, extra: { idempotencyKey?: string; userIds?: string[] } = {}) =>
+    owner.mutation(api.notification.createNotifications, { projectId, userIds: ["fixture-reader"], content, ...extra })
+  return { backend, owner, projectId, send }
+}
+
+it("pages history in a stable order while new notifications arrive", async () => {
+  const { backend, projectId, send } = await setup()
+  const sent: string[] = []
+  for (let index = 0; index < 7; index++) sent.push((await send(`Notice ${index}`)).notificationId)
+  const reader = backend.withIdentity({ subject: "fixture-reader" })
+  const page = (cursor?: string) => reader.query(api.member.getNotifications, { projectId, limit: 3, cursor })
+
+  const first = await page()
+  await send("Arrived between pages")
+  const second = await page(first.nextCursor ?? undefined)
+  const third = await page(second.nextCursor ?? undefined)
+  const rows = [first, second, third].flatMap(({ notifications }) => notifications)
+  expect(rows.map(({ _id }) => _id)).toEqual([...sent].reverse())
+  expect(third.nextCursor).toBeNull()
+  for (const { _id, _creationTime } of rows) {
+    expect((await backend.run(({ db }) => db.get(_id)))?._creationTime).toBe(_creationTime)
+  }
+
+  for (const input of [{ cursor: "not-a-cursor" }, { limit: 0 }, { limit: 201 }, { limit: 1.5 }]) {
+    await expect(reader.query(api.member.getNotifications, { projectId, ...input })).rejects.toThrow("INVALID_HISTORY")
+  }
+})
+
 it("stores only the verified identity and clears profile data from older owner records", async () => {
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "fixture-owner", name: "Fixture", email: "fixture@example.test" })

@@ -129,7 +129,7 @@ it("delivers the REST acceptance ID in the same deployment’s reactive inbox up
     const { baseVersion, newVersion, modifications } = querySets[0]
     expect(modifications).toMatchObject([{ type: "Add", udfPath: "member:getNotifications", args: [{ projectId }] }])
 
-    const rows = await recipient.query(api.member.getNotifications, { projectId })
+    const rows = (await recipient.query(api.member.getNotifications, { projectId })).notifications
     expect(rows).toMatchObject([{ _id: notificationId, projectId, content: input.content }])
     opened[0].onmessage?.({
       data: JSON.stringify({
@@ -141,7 +141,7 @@ it("delivers the REST acceptance ID in the same deployment’s reactive inbox up
     })
     expect(update).toHaveBeenCalledTimes(1)
     expect(inbox.localQueryResult()).toEqual(rows)
-    expect(await recipient.query(api.member.getNotifications, { projectId })).toEqual(rows)
+    expect((await recipient.query(api.member.getNotifications, { projectId })).notifications).toEqual(rows)
   } finally {
     unsubscribe()
     await client.close()

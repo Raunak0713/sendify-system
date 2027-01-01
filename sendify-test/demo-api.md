@@ -8,7 +8,7 @@ the same Convex history and dismissal functions as the REST endpoints.
 | Path | JSON request | Successful response (200) |
 | --- | --- | --- |
 | `/api/v1/send-notifications` | `{ projectId, userIds, content, buttonText?, buttonUrl? }` | `{ success: true, notificationId }` |
-| `/api/v1/get-notifications` | `{ projectId }` | `{ success: true, notifications }` |
+| `/api/v1/get-notifications` | `{ projectId, cursor?, limit? }` | `{ success: true, notifications, nextCursor }` |
 | `/api/v1/delete-notifications` | `{ projectId, notificationId }` | `{ success: true }` |
 
 An authenticated owner sends to a project they own. The response identifies the
@@ -17,6 +17,15 @@ persisted notification. History items carry that same ID as `_id`, plus
 inbox updates through its Convex subscription. To dismiss, pass the accepted
 ID as `notificationId`. Repeating a dismissal succeeds and affects only the
 signed-in recipient's history.
+
+## Reading history
+
+History is ordered newest first. A page holds 25 notifications unless `limit` asks
+for 1–200. When `nextCursor` is a string, pass it as `cursor` to read the next page.
+Notifications that arrive between requests don't shift later pages. `nextCursor` is
+`null` on the last page. `_creationTime` is the stored time in Unix milliseconds.
+
+## Errors
 
 Every response includes `Cache-Control: no-store`. Errors use
 `{ success: false, code, error }`, with a human-readable message in `error`.

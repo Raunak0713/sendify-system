@@ -104,14 +104,15 @@ it("keeps the accepted ID in storage, REST history and the inbox through dismiss
       _id: notificationId, _creationTime: expect.any(Number), projectId, content,
       buttonText: "View", buttonUrl: "https://example.test/demo",
     }],
+    nextCursor: null,
   });
-  expect(await recipient.query(api.member.getNotifications, { projectId })).toEqual(payload.notifications);
+  expect((await recipient.query(api.member.getNotifications, { projectId })).notifications).toEqual(payload.notifications);
 
   const dismissRequest = () => request("delete-notifications", JSON.stringify({ projectId, notificationId }));
   expect(await checkResponse(await dismiss(dismissRequest()), 200)).toEqual({ success: true });
   expect(await checkResponse(await dismiss(dismissRequest()), 200)).toEqual({ success: true });
-  expect(await checkResponse(await readHistory(), 200)).toEqual({ success: true, notifications: [] });
-  expect(await recipient.query(api.member.getNotifications, { projectId })).toEqual([]);
+  expect(await checkResponse(await readHistory(), 200)).toEqual({ success: true, notifications: [], nextCursor: null });
+  expect((await recipient.query(api.member.getNotifications, { projectId })).notifications).toEqual([]);
 
   vi.mocked(fetchQuery).mockRejectedValueOnce(new Error("inert upstream detail"));
   expect(await checkResponse(await readHistory(), 500)).toEqual({

@@ -123,13 +123,13 @@ it("derives the REST history recipient from the Clerk session and scopes every r
     [ids.firstId, ids.anotherId].sort(),
   )
 
-  expect(await alice.query(api.member.getNotifications, { projectId: ids.otherProjectId })).toMatchObject([
+  expect((await alice.query(api.member.getNotifications, { projectId: ids.otherProjectId })).notifications).toMatchObject([
     { _id: ids.otherProjectNotificationId },
   ])
-  expect(await bob.query(api.member.getNotifications, { projectId: ids.projectId })).toMatchObject([
+  expect((await bob.query(api.member.getNotifications, { projectId: ids.projectId })).notifications).toMatchObject([
     { _id: ids.firstId },
   ])
-  expect(await bob.query(api.member.getNotifications, { projectId: ids.otherProjectId })).toEqual([])
+  expect((await bob.query(api.member.getNotifications, { projectId: ids.otherProjectId })).notifications).toEqual([])
 })
 
 it("dismisses one scoped association and retains unrelated, legacy, and cross-project links", async () => {
@@ -159,10 +159,10 @@ it("dismisses one scoped association and retains unrelated, legacy, and cross-pr
   expect(fetchMutation).toHaveBeenLastCalledWith(api.member.dismissNotification, {
     projectId: ids.projectId, notificationId: ids.firstId,
   }, { token: sessionToken, url: deployment })
-  expect(await alice.query(api.member.getNotifications, { projectId: ids.projectId })).toMatchObject([
+  expect((await alice.query(api.member.getNotifications, { projectId: ids.projectId })).notifications).toMatchObject([
     { _id: ids.anotherId },
   ])
-  expect(await bob.query(api.member.getNotifications, { projectId: ids.projectId })).toMatchObject([
+  expect((await bob.query(api.member.getNotifications, { projectId: ids.projectId })).notifications).toMatchObject([
     { _id: ids.firstId },
   ])
 

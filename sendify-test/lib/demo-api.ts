@@ -52,6 +52,8 @@ export function withDemoSession(
               return demoApiError("PROJECT_NOT_FOUND");
             case "INVALID_SEND":
               return demoApiError("INVALID_REQUEST", "Invalid send request");
+            case "INVALID_HISTORY":
+              return demoApiError("INVALID_REQUEST", "Invalid history cursor or limit");
             case "SEND_LIMIT":
               return demoApiError("SEND_LIMIT");
           }

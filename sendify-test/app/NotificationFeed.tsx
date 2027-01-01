@@ -4,7 +4,7 @@ import { useAuth } from "@clerk/clerk-react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { Bell, Clock, ExternalLink, X } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ConnectionStatus } from "./ConnectionStatus";
@@ -40,8 +40,18 @@ function getWebUrl(value: string | undefined) {
   }
 }
 
+const pageSize = 25;
+const maxLoaded = 200;
+
 function RecipientFeed({ projectId }: { projectId: string }) {
-  const notifications = useQuery(api.member.getNotifications, { projectId });
+  const [limit, setLimit] = useState(pageSize);
+  const history = useQuery(api.member.getNotifications, { projectId, limit });
+  // Keep the loaded rows on screen while a longer page is on its way.
+  const [loaded, setLoaded] = useState(history);
+  useEffect(() => {
+    if (history) setLoaded(history);
+  }, [history]);
+  const { notifications, nextCursor } = history ?? loaded ?? {};
   const dismissNotification = useMutation(api.member.dismissNotification);
   const [dismissing, setDismissing] = useState<Id<"notifications"> | null>(null);
   const [dismissError, setDismissError] = useState(false);
@@ -111,6 +121,18 @@ function RecipientFeed({ projectId }: { projectId: string }) {
                 })}
               </ul>
             )}
+            {nextCursor && (limit < maxLoaded ? (
+              <button
+                type="button"
+                disabled={!history}
+                onClick={() => setLimit((current) => Math.min(current + pageSize, maxLoaded))}
+                className="mt-3 w-full rounded border border-gray-200 bg-white p-2 text-sm text-blue-700 disabled:opacity-60"
+              >
+                {history ? "Load older notifications" : "Loading older notifications…"}
+              </button>
+            ) : (
+              <p className="mt-3 text-sm text-gray-600">Showing the newest {maxLoaded}. Older ones are available from the demo API.</p>
+            ))}
           </div>
         </PopoverContent>
       </Popover>
