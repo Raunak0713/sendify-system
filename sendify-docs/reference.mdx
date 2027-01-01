@@ -27,6 +27,19 @@ A value outside these limits is rejected with `INVALID_SEND` and nothing is stor
 
 Build links from your own configured origin and an encoded record ID. Don't pass through a URL that a user or another system supplied. Notification text and links are stored, so keep access tokens, one-time codes, and personal data out of them. Have the destination page check the signed-in user.
 
+## Delivery stages
+
+| Stage | Meaning | Where you see it |
+| --- | --- | --- |
+| Accepted | The notification and its dispatch work are stored. Quota is charged once. | `delivery: "queued"` and a `notificationId` |
+| Offered | The relay sent it to at least one open connection for the recipient. | Routing counts in project history |
+| Offline | The recipient had no open connection at that moment. | Routing counts in project history |
+| Live update unavailable | Live delivery failed after acceptance. History still has the notification. | Project history |
+
+None of these confirms that a device received the notification or that someone read it.
+
+After a disconnection, the feed reconnects with increasing delays and reloads recent history. A notification offered twice appears once.
+
 ## Retry a send
 
 The SDK makes one attempt with a 15-second deadline. On failure it throws `SendifySendError`, whose `outcome` and `retry` fields tell you what is safe.
@@ -43,3 +56,20 @@ The SDK makes one attempt with a 15-second deadline. On failure it throws `Sendi
 An accepted key returns the original `notificationId` on every retry. Keys apply within one project. If an unknown result had no key, look for the notification in project history before you send again, because a second send creates a second notification.
 
 Save your business record before you send, and never repeat that write to recover a notification. [Send Notifications](/send-notification#recover-from-an-uncertain-result) has a helper.
+
+## Supported setup
+
+| Part | Supported |
+| --- | --- |
+| Sender | Node.js 22.12 or later on the 22 line, 24, or 26 |
+| Feed | React 18 or 19 with Framer Motion 11 or 12, tested in Chromium |
+| Relay and dashboard | The versions in the same repository revision as the SDK |
+
+## Get support
+
+Share the opaque request reference and the time. Don't share message text, recipient IDs, sessions, or keys.
+
+- After a successful send, use `requestId` from the result. In the dashboard, open the notification's **Details** and select **Copy support reference**.
+- After a failed send, use `requestId` from `SendifySendError` when it is present, along with its `code`.
+
+If you run Sendify yourself, search your dashboard, Convex, and relay logs for that reference.

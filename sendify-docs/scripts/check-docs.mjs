@@ -46,6 +46,13 @@ if (declared.length === 0 || declared.join("\n") !== documented.join("\n")) {
   problems.push(`component.mdx options differ from the SDK.\nSDK:\n${declared.join("\n")}\nDocs:\n${documented.join("\n")}`);
 }
 
+const errorCodes = [...readFileSync(join(docs, "../sendify/src/sendError.ts"), "utf8").matchAll(/^ {2}\| "([A-Z_]+)"$/gm)].map(([, code]) => code);
+if (errorCodes.length === 0) problems.push("The SDK's error codes could not be read from sendError.ts");
+const reference = sources.get(join(docs, "reference.mdx")).prose;
+for (const code of errorCodes) {
+  if (!reference.includes(`\`${code}\``)) problems.push(`reference.mdx does not explain ${code}`);
+}
+
 const manifest = JSON.parse(readFileSync(join(docs, "../sendify/package.json"), "utf8"));
 const installed = JSON.parse(readFileSync(join(app, "node_modules/sendify/package.json"), "utf8"));
 const install = sources.get(join(docs, "snippets/install-sdk.mdx"));
