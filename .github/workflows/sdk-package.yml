@@ -58,6 +58,18 @@ jobs:
           - name: React 19 with Motion 12
             target: react
             profile: react19-motion12
+          - name: Current React 18 with Motion 11
+            target: react
+            profile: react18-motion11-current
+          - name: Current React 18 with Motion 12
+            target: react
+            profile: react18-motion12-current
+          - name: Current React 19 with Motion 11
+            target: react
+            profile: react19-motion11-current
+          - name: Current React 19 with Motion 12
+            target: react
+            profile: react19-motion12-current
     steps:
       - uses: actions/checkout@v6
         with:

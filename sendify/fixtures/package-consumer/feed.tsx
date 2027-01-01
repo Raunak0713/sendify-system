@@ -9,6 +9,7 @@ const getRecipientSession: RecipientSessionProvider = async () => ({
 })
 
 export function Feed() {
+  const [mounted, setMounted] = useState(true)
   const [theme, setTheme] = useState<"light" | "dark">("dark")
   const [submissions, setSubmissions] = useState(0)
 
@@ -24,17 +25,24 @@ export function Feed() {
         Switch to {theme === "dark" ? "light" : "dark"} theme
       </button>
       <div style={{ overflow: "hidden", transform: "translateZ(0)", width: 64, padding: 4 }}>
-        <NotificationFeed
-          userId="fixture-recipient"
-          projectId="fixture-project"
-          getRecipientSession={getRecipientSession}
-          baseUrl=""
-          realtime={false}
-          theme={theme}
-        />
+        {mounted && (
+          <NotificationFeed
+            userId="fixture-recipient"
+            projectId="fixture-project"
+            getRecipientSession={getRecipientSession}
+            baseUrl=""
+            realtime={false}
+            theme={theme}
+          />
+        )}
       </div>
       <button type="submit">Submit host form</button>
       <output aria-label="Host submissions">{submissions}</output>
+      <div>
+        <button type="button" onClick={() => setMounted(!mounted)}>
+          {mounted ? "Unmount feed" : "Mount feed"}
+        </button>
+      </div>
     </form>
   )
 }

@@ -1,9 +1,15 @@
+import { writeFileSync } from "node:fs"
 import { expect, test } from "@playwright/test"
 
 const appRouter = process.env.SDK_CONSUMER_TARGET === "next"
 const notification = "Message from the packed SDK fixture"
 
-test("the packed browser entry opens the feed and renders history", async ({ page, request }) => {
+test("the packed browser entry opens the feed and renders history", async ({ page, request, browser, browserName }) => {
+  const browserVersion = { name: browserName, version: browser.version() }
+  console.log(`SDK consumer browser: ${browserVersion.name} ${browserVersion.version}`)
+  if (process.env.SDK_CONSUMER_REPORT) {
+    writeFileSync(process.env.SDK_CONSUMER_REPORT + ".browser.json", JSON.stringify(browserVersion))
+  }
   if (appRouter) {
     const response = await request.get("/")
     expect(response.ok()).toBe(true)
@@ -38,6 +44,50 @@ test("the packed browser entry opens the feed and renders history", async ({ pag
   expect(errors).toEqual([])
 })
 
+test("unmounting the open packed feed aborts pending history and remounts cleanly", async ({ page }) => {
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window)
+    let heldInitialHistory = false
+    window.fetch = (input, init) => {
+      if (!heldInitialHistory && String(input).endsWith("/api/v1/get-notifications")) {
+        heldInitialHistory = true
+        window.fixtureHistory = { signal: init?.signal }
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal.reason), { once: true })
+        })
+      }
+      return fetch(input, init)
+    }
+  })
+  const remountedNotification = "New history after remount"
+  await page.route("**/api/v1/get-notifications", (route) => route.fulfill({
+    json: { success: true, notifications: [{ _id: "remounted", content: remountedNotification }] },
+  }))
+  const pageErrors = []
+  page.on("pageerror", (error) => pageErrors.push(error.message))
+  await page.goto("/")
+  await expect.poll(() => page.evaluate(() => window.fixtureHistory?.signal?.aborted)).toBe(false)
+  const bell = page.getByRole("button", { name: /^Notifications/ })
+  const dialog = page.getByRole("dialog", { name: "Notifications" })
+  await bell.click()
+  await expect(dialog).toBeVisible()
+
+  // Keyboard activation keeps the dialog open until the host removes it.
+  await page.getByRole("button", { name: "Unmount feed" }).press("Enter")
+  await expect(bell).toHaveCount(0)
+  await expect(page.locator("[role=dialog]")).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.fixtureHistory?.signal?.aborted)).toBe(true)
+
+  await page.getByRole("button", { name: "Mount feed" }).click()
+  await expect(bell).toHaveAccessibleName("Notifications (1 notification)")
+  await expect(bell).toHaveAttribute("aria-expanded", "false")
+  await bell.click()
+  await expect(dialog.getByText(remountedNotification)).toBeVisible()
+  expect(pageErrors).toEqual([])
+})
+
+// IntersectionObserver can report a fully visible element just below 1 after rounding.
+const fullViewportRatio = 0.9999
 const narrowScenarios = [
   { theme: "dark", reducedMotion: "no-preference", titleColor: "rgb(255, 77, 0)" },
   { theme: "light", reducedMotion: "reduce", titleColor: "rgb(178, 58, 0)" },
@@ -92,7 +142,7 @@ for (const { theme, reducedMotion, titleColor } of narrowScenarios) {
     await bell.focus()
     await page.keyboard.press("Enter")
     await expect(bell).toHaveAttribute("aria-expanded", "true")
-    await expect(dialog).toBeInViewport({ ratio: 1 })
+    await expect(dialog).toBeInViewport({ ratio: fullViewportRatio })
     await expect(heading).toHaveCSS("background-image", new RegExp(titleColor.replace(/[()]/g, "\\$&")))
     if (reducedMotion === "reduce") {
       const content = dialog.locator(":scope > div")
@@ -114,7 +164,7 @@ for (const { theme, reducedMotion, titleColor } of narrowScenarios) {
     await page.keyboard.press("Tab")
     await expect(action).toBeFocused()
     await expect(action).toHaveAttribute("href", "https://example.test/details")
-    await expect(action).toBeInViewport({ ratio: 1 })
+    await expect(action).toBeInViewport({ ratio: fullViewportRatio })
     await action.click({ trial: true })
 
     await page.keyboard.press("Escape")
