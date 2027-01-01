@@ -57,17 +57,19 @@ it("sends from the mounted owner's sample button and sees one durable inbox row 
     expect(args).toEqual({ projectId, limit: 25 })
     return useSyncExternalStore(subscribe, () => inbox)
   })
+  let loseNextResponse = true
   fetchMutation.mockImplementation(async (reference, input, options) => {
-    expect(reference).toEqual(api.notification.createNotifications)
     expect(options).toEqual({ token: "fixture-owner-token", url: deployment })
-    expect(input).toEqual({
-      projectId, userIds: ["fixture-owner"], content: "Your Sendify demo notification.",
-    })
-    const accepted = await owner.mutation(api.notification.createNotifications, input)
+    const result = await owner.mutation(reference, input)
     inbox = await readInbox()
     listeners.forEach(listener => listener())
-    return accepted
+    if (loseNextResponse) {
+      loseNextResponse = false
+      throw new Error("Synthetic lost response")
+    }
+    return result
   })
+  const sampleResult = () => screen.getByRole("status", { name: "Sample result" }).textContent
 
   const page = render(await Page())
   fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
@@ -76,9 +78,17 @@ it("sends from the mounted owner's sample button and sees one durable inbox row 
   fireEvent.click(screen.getByRole("button", { name: "Send a sample to my inbox" }))
 
   const content = "Your Sendify demo notification."
-  await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Sample accepted"))
-  const { notificationId } = await fetchMutation.mock.results[0].value
-  expect(screen.getByRole("status").textContent).toContain(notificationId)
+  // The first attempt commits but its response is lost. Its retry recovers the same notification.
+  await waitFor(() => expect(sampleResult()).toContain("Could not confirm the sample"))
+  fireEvent.click(screen.getByRole("button", { name: "Send a sample to my inbox" }))
+  await waitFor(() => expect(sampleResult()).toContain("Sample accepted"))
+  const [[, firstInput], [, retryInput]] = fetchMutation.mock.calls
+  expect(firstInput).toEqual({
+    projectId, userIds: ["fixture-owner"], content, idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+  })
+  expect(retryInput).toEqual(firstInput)
+  const { notificationId } = await fetchMutation.mock.results[1].value
+  expect(sampleResult()).toContain(notificationId)
   fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
   expect(screen.getAllByText(content)).toHaveLength(1)
 
@@ -95,7 +105,9 @@ it("requires the configured recipient's session before requesting a send", async
   vi.stubEnv("DEMO_FEED_SAMPLE_RECIPIENT_ID", "fixture-owner")
   const getToken = vi.fn()
   auth.mockResolvedValue({ userId: "other-recipient", getToken })
-  expect((await sendDemoSample()).message).toContain("Sign in as the configured demo owner")
+  const form = new FormData()
+  form.set("idempotencyKey", "fixture-request")
+  expect((await sendDemoSample({ message: "", completed: 0 }, form)).message).toContain("Sign in as the configured demo owner")
   expect(getToken).not.toHaveBeenCalled()
   expect(fetchMutation).not.toHaveBeenCalled()
 })
