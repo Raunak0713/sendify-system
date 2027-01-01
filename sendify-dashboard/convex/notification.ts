@@ -14,11 +14,12 @@ import { RATE_LIMITS } from "../lib/constants"
 import { consumeBudget, enforceBudget } from "./requestLimits"
 import { notificationFields } from "./notificationFields"
 import { isNotificationRequestId } from "../lib/notification-telemetry"
+import { relayErrorCode } from "../lib/relay-publication"
 import { HISTORY_PAGE_SIZE } from "../lib/history-pagination"
 
 const liveDispatch = v.union(
   v.object({ status: v.literal("pending") }),
-  v.object({ status: v.literal("unavailable") }),
+  v.object({ status: v.literal("unavailable"), code: v.optional(relayErrorCode) }),
   v.object({
     status: v.literal("processed"),
     offeredRecipientCount: v.optional(v.number()),
@@ -48,7 +49,7 @@ async function toProjectHistoryRowWithDispatch(ctx: QueryCtx, notification: Doc<
     .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
     .first()
   if (!dispatch || dispatch.projectId !== notification.projectId) return row
-  if (dispatch.failure) return { ...row, liveDispatch: { status: "unavailable" as const } }
+  if (dispatch.failure) return { ...row, liveDispatch: { status: "unavailable" as const, code: dispatch.failure.code } }
   if (dispatch.publishedAt === undefined) return { ...row, liveDispatch: { status: "pending" as const } }
   return { ...row, liveDispatch: { status: "processed" as const, ...dispatch.routing } }
 }

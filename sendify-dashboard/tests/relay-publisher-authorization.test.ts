@@ -29,7 +29,10 @@ it("only fans out a matching, actively claimed publication from the configured p
     expect((await publish({ ...first, userIds: ["unassociated-recipient"] })).status).toBe(403)
     const changed = await publish({ ...first, content: "Different content" })
     expect(changed.status).toBe(403)
-    expect(await changed.json()).toEqual({ error: "Publication not authorized" })
+    expect(await changed.json()).toEqual({
+      code: "PUBLICATION_FORBIDDEN", error: "Publication not authorized", retryable: false,
+      requestId: changed.headers.get("X-Request-Id"),
+    })
 
     await backend.run(({ db }) => db.patch(outboxId, { claimExpiresAt: Date.now() - 1 }))
     expect((await publish(first)).status).toBe(403)

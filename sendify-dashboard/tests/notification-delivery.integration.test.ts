@@ -249,7 +249,10 @@ it("keeps a lost acceptance durable through a relay outage and resumes without a
 
 it.each([302, 403])("records a permanent HTTP %s rejection without another debit or relay attempt", async (status) => {
   const { backend, owner, projectId, relay, request, historyIds, outboxState } = await setup()
-  relay.mockResolvedValue(new Response(null, { status, headers: { Location: "https://redirect.example.test" } }))
+  const requestId = "00000000-0000-4000-8000-000000000000"
+  relay.mockResolvedValue(status === 403
+    ? Response.json({ code: "PUBLICATION_FORBIDDEN", requestId, retryable: false }, { status })
+    : new Response(null, { status, headers: { Location: "https://redirect.example.test" } }))
 
   const response = await request("permanent-relay-failure")
   const { notificationId } = await response.json()
@@ -280,7 +283,10 @@ it.each([302, 403])("records a permanent HTTP %s rejection without another debit
   expect(relay).toHaveBeenCalledTimes(1)
   expect(await historyIds()).toEqual([notificationId])
   await expect(owner.query(api.notification.getNotificationByProjectReference, { projectId, reference: notificationId }))
-    .resolves.toMatchObject({ acceptedRecipientCount: 1, liveDispatch: { status: "unavailable" } })
+    .resolves.toMatchObject({
+      acceptedRecipientCount: 1,
+      liveDispatch: { status: "unavailable", ...(status === 403 ? { code: "PUBLICATION_FORBIDDEN" } : {}) },
+    })
 })
 
 it("retries transient relay responses with jitter and stops at five attempts", async () => {

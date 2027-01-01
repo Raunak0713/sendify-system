@@ -1,6 +1,6 @@
-import express from "express"
+import express, { type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express"
 import { createServer } from "node:http"
-import { timingSafeEqual } from "node:crypto"
+import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server } from "socket.io"
 
 export type RecipientScope = {
@@ -38,6 +38,28 @@ function publisherAuthorized(header: string | undefined, publisherToken: string)
   const supplied = Buffer.from(header ?? "")
   const expected = Buffer.from(`Bearer ${publisherToken}`)
   return supplied.length === expected.length && timingSafeEqual(supplied, expected)
+}
+
+type PublicationErrorCode =
+  | "INVALID_PUBLICATION"
+  | "PUBLISHER_UNAUTHORIZED"
+  | "PUBLICATION_FORBIDDEN"
+  | "RELAY_UNAVAILABLE"
+
+function publicationError(res: Response, status: number, code: PublicationErrorCode, error: string) {
+  res.status(status).json({ code, error, retryable: code === "RELAY_UNAVAILABLE", requestId: res.get("X-Request-Id") })
+}
+
+const handlePublicationError: ErrorRequestHandler = (error, _req, res, next) => {
+  if (res.headersSent) {
+    next(error)
+    return
+  }
+  if (error?.status >= 400 && error?.status < 500) {
+    publicationError(res, error.status === 413 ? 413 : 400, "INVALID_PUBLICATION", "Invalid publication")
+    return
+  }
+  publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
 }
 
 export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, authorizePublication }: RelayOptions) {
@@ -85,19 +107,21 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
 
   app.post(
     "/send-notification",
-    (req, res, next) => {
-      if (!publisherAuthorized(req.get("authorization"), publisherToken)) {
-        res.status(401).json({ error: "Unauthorized" })
+    (req: Request, res: Response, next: NextFunction) => {
+      const allowed = publisherAuthorized(req.get("authorization"), publisherToken)
+      const incomingId = req.get("x-request-id")
+      const requestId = allowed && incomingId && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(incomingId)
+        ? incomingId : randomUUID()
+      res.set("X-Request-Id", requestId)
+      if (!allowed) {
+        publicationError(res, 401, "PUBLISHER_UNAUTHORIZED", "Unauthorized")
         return
       }
-      const requestId = req.get("x-request-id")
-      if (requestId && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId)) {
-        res.once("finish", () => console.info({ operation: "notification-relay-publication", requestId, status: res.statusCode }))
-      }
+      res.once("finish", () => console.info({ operation: "notification-relay-publication", requestId, status: res.statusCode }))
       next()
     },
     express.json({ limit: "200kb" }),
-    async (req, res) => {
+    async (req: Request, res: Response) => {
       const { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp } = req.body ?? {}
       if (typeof outboxId !== "string" || !outboxId ||
           typeof attempt !== "number" || !Number.isSafeInteger(attempt) || attempt < 1 ||
@@ -109,18 +133,18 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
           userIds.some((id) => typeof id !== "string" || !id || id.length > 256) ||
           (buttonText !== undefined && typeof buttonText !== "string") ||
           (buttonUrl !== undefined && typeof buttonUrl !== "string")) {
-        res.status(400).json({ error: "Invalid publication" })
+        publicationError(res, 400, "INVALID_PUBLICATION", "Invalid publication")
         return
       }
 
       try {
         const publication = { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp }
         if (!(await authorizePublication(publication))) {
-          res.status(403).json({ error: "Publication not authorized" })
+          publicationError(res, 403, "PUBLICATION_FORBIDDEN", "Publication not authorized")
           return
         }
       } catch {
-        res.status(503).json({ error: "Publication authorization unavailable" })
+        publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
         return
       }
 
@@ -157,6 +181,7 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
       recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
       res.status(200).json({ message: "Live routing processed", notificationId, routing })
     },
+    handlePublicationError,
   )
 
   return { server, io }

@@ -1,5 +1,6 @@
 import { v, type Infer } from "convex/values"
 import { logger } from "../lib/logger"
+import { readRelayError, relayErrorCode } from "../lib/relay-publication"
 import { readServiceOrigin } from "../lib/service-origin"
 import { isNotificationRequestId, notificationMetric } from "../lib/notification-telemetry"
 import { internal } from "./_generated/api"
@@ -19,6 +20,7 @@ const relayFailure = v.object({
     v.literal("relay_response"),
   ),
   status: v.optional(v.number()),
+  code: v.optional(relayErrorCode),
 })
 
 const releaseDelivery = {
@@ -242,14 +244,17 @@ export const dispatch = internalAction({
         },
         body: JSON.stringify({ ...claimed.payload, outboxId, attempt }),
       })
-      if (!response.ok) {
-        failure = { reason: "relay_response", status: response.status }
-      } else if (response.headers.get("Content-Type")?.includes("application/json")) {
+      if (!response.ok) failure = { reason: "relay_response", status: response.status }
+      if (response.headers.get("Content-Type")?.includes("application/json")) {
         const receipt: unknown = await response.json().catch((error: unknown) => {
-          if (controller.signal.aborted) throw error
+          if (!failure && controller.signal.aborted) throw error
           return null
         })
-        routing = readRoutingSummary(receipt, claimed.payload.notificationId, claimed.payload.userIds.length)
+        if (failure) {
+          failure.code = readRelayError(receipt, response.status)
+        } else {
+          routing = readRoutingSummary(receipt, claimed.payload.notificationId, claimed.payload.userIds.length)
+        }
       }
     } catch {
       failure = { reason: controller.signal.aborted ? "relay_timeout" : "relay_unreachable" }
@@ -261,6 +266,7 @@ export const dispatch = internalAction({
       operation: "notification-dispatch", ...trace, attempt,
       metric: notificationMetric("notification_dispatch_latency", Date.now() - startedAt, failure?.reason ?? "published"),
       ...(failure?.status !== undefined ? { status: failure.status } : {}),
+      ...(failure?.code ? { code: failure.code } : {}),
     })
     await ctx.runMutation(internal.outbox.complete, {
       outboxId, attempt, published: failure === undefined, failure, routing,

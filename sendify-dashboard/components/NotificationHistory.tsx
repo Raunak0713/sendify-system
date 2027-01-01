@@ -1,5 +1,6 @@
 "use client"
 
+import { relayRecoveryMessage } from "@/lib/relay-publication"
 import { useRef, useState, type FormEvent } from "react"
 import { usePaginatedQuery, useQuery } from "convex/react"
 import { api } from "../convex/_generated/api"
@@ -229,7 +230,12 @@ function HistoryItem({ notification: n }: { notification: HistoryRow }) {
 
 function LiveDispatch({ dispatch }: { dispatch: HistoryRow["liveDispatch"] }) {
   if (dispatch?.status === "pending") return "Live update queued"
-  if (dispatch?.status === "unavailable") return "Live update unavailable"
+  if (dispatch?.status === "unavailable") {
+    return <>
+      Live update unavailable
+      {dispatch.code && <span className="block text-[#9A9A9A]">{relayRecoveryMessage(dispatch.code)}</span>}
+    </>
+  }
   if (dispatch?.status !== "processed" || dispatch.offeredRecipientCount === undefined) {
     return "Live routing details unavailable"
   }

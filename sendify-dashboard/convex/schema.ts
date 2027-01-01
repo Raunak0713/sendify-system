@@ -1,3 +1,4 @@
+import { relayErrorCode } from "../lib/relay-publication"
 import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { requestOperation } from "./requestLimitFields"
@@ -122,6 +123,7 @@ export default defineSchema({
     failure: v.optional(v.object({
       at: v.number(),
       reason: v.string(),
+      code: v.optional(relayErrorCode),
       status: v.optional(v.number()),
     })),
   })

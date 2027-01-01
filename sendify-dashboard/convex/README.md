@@ -122,6 +122,23 @@ to follow queue claims, relay offers, and retries. History recovery emits its ow
 request reference. A successful relay response confirms an offer to online subscribers.
 The recipient history endpoint can recover stored notifications after an outage.
 
+The relay's `POST /send-notification` returns a UUID in `X-Request-Id`. Error
+responses include the same `requestId`, a stable `code`, a short `error`
+message, and a `retryable` boolean. An authenticated publisher can supply a
+valid UUIDv4 to correlate the relay attempt with durable acceptance.
+
+| HTTP | Code | Recovery |
+| --- | --- | --- |
+| 400 / 413 | `INVALID_PUBLICATION` | Have the integration administrator correct the request body or size. |
+| 401 | `PUBLISHER_UNAUTHORIZED` | Have the integration administrator check the relay credentials. |
+| 403 | `PUBLICATION_FORBIDDEN` | Contact support to review authorization for the current outbox claim. |
+| 503 | `RELAY_UNAVAILABLE` | Allow the outbox to retry automatically. Check durable history and contact support if live updates remain unavailable. |
+| 200 | Routing summary | Check the offered and offline counts. The original send remains accepted and available in recipient history. |
+
+Project notification history displays the recovery guidance after a terminal
+live routing failure. Automatic retries reuse the accepted notification and
+its original quota charge.
+
 For latency dashboards, ingest the structured `metric` records. Their names are
 `notification_accept_latency`, `notification_queue_lag`, `notification_dispatch_latency`,
 and `notification_history_recovery`. Each records milliseconds and a bounded
