@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit --incremental false",
     "test:sdk-server": "node --test fixtures/sdk/createSender.test.mjs",
     "check:config": "node scripts/check-config.mjs",
-    "test:config": "node --test scripts/check-config.test.mjs"
+    "test:config": "node --test scripts/check-config.test.mjs",
+    "smoke": "node scripts/smoke-built-app.mjs",
+    "verify": "npm run lint && npm run typecheck && npm run test:config && npm run smoke"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.12.3",
@@ -44,6 +46,7 @@
     "autoprefixer": "^10.4.20",
     "eslint": "^9",
     "eslint-config-next": "15.5.31",
+    "playwright-core": "1.66.1",
     "postcss": "^8.5.3",
     "tailwindcss": "^4.0.9",
     "typescript": "^5"

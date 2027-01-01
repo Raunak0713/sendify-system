@@ -75,4 +75,18 @@ The inbox here is the demo's own component on its own backend. The published and
 candidate SDK packages are checked separately by `npm run test:sdk-server` and
 `scripts/smoke-sdk-client.mjs`.
 
+## Verify a change
+
+```bash
+npm run verify
+```
+
+This lints, type-checks, tests the settings check, and runs `npm run smoke`. CI runs the
+same command. The smoke check builds the app with fixture settings, starts the
+production server, and verifies routing, browser bundles, hydration in Chrome, an
+authenticated send and read, and the offline state. Clerk and Convex are replaced by
+loopback stand-ins. The check fails if the server or browser contacts any undeclared
+destination. Building downloads the app's fonts from Google Fonts. Set
+`SDK_CHROMIUM_EXECUTABLE_PATH` to use a browser other than the installed Chrome.
+
 The authorization and inbox tests run from `sendify-dashboard` with `npm run test:demo`.
