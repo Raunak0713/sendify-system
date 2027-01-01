@@ -526,11 +526,17 @@ it("publishes the original accepted notification after the real relay restarts",
     await expect(backend.query(internal.outbox.lookupDispatchReference, { reference: accepted.notificationId }))
       .resolves.toBeNull()
     const diagnosticLogs = JSON.stringify(logs.mock.calls)
-    for (const value of [recipient, projectId, accepted.notificationId, originalContent, recipientToken, publisherToken]) {
+    assert(socket.id)
+    assert(pending._id)
+    for (const value of [
+      recipient, projectId, accepted.notificationId, pending._id, socket.id, originalContent,
+      recipientToken, publisherToken, serviceKey,
+    ]) {
       expect(diagnosticLogs).not.toContain(value)
     }
     expect(logs).toHaveBeenCalledWith({
       operation: "notification-relay-publication", requestId, status: 200,
+      routing: { offeredRecipientCount: 1, offlineRecipientCount: 0 },
     })
   } finally {
     socket.disconnect()

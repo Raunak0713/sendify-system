@@ -172,7 +172,15 @@ export function createRelay({
         publicationError(res, 401, "PUBLISHER_UNAUTHORIZED", "Unauthorized")
         return
       }
-      res.once("finish", () => console.info({ operation: "notification-relay-publication", requestId, status: res.statusCode }))
+      res.once("finish", () => {
+        const routing: RoutingSummary | undefined = res.locals.routing
+        console.info({
+          operation: "notification-relay-publication",
+          requestId,
+          status: res.statusCode,
+          ...(routing ? { routing } : {}),
+        })
+      })
       const retryAfter = budget.admitPublisher()
       if (retryAfter !== null) {
         publicationOverloaded(res, 429, retryAfter)
@@ -223,6 +231,7 @@ export function createRelay({
       }
       const recent = recentlyPublished.get(notificationId)
       if (recent) {
+        res.locals.routing = recent.routing
         res.status(200).json({ message: "Live routing processed", notificationId, routing: recent.routing })
         return
       }
@@ -246,6 +255,7 @@ export function createRelay({
 
       const routing = { offeredRecipientCount, offlineRecipientCount: userIds.length - offeredRecipientCount }
       recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
+      res.locals.routing = routing
       res.status(200).json({ message: "Live routing processed", notificationId, routing })
     },
     handlePublicationError,

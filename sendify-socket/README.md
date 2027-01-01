@@ -23,3 +23,16 @@ return HTTP 503. Both return `RELAY_OVERLOADED`, the opaque request reference,
 and a `Retry-After` header with the retry delay in seconds. The dashboard outbox
 honors that delay alongside its backoff and attempt limit. Durable acceptance
 and recipient history remain available when the live relay declines an attempt.
+
+## Publication diagnostics
+
+For an authenticated publication, the relay logs the HTTP status and the opaque
+`requestId` under `notification-relay-publication`. Successful responses include
+aggregate offered and offline recipient counts. A repeated publication returns
+and logs the original counts. A count describes the relay's routing decision.
+
+Support staff with authorized operational log access can search by the request
+reference and follow the [dispatch lookup procedure](../sendify-dashboard/convex/README.md#tracing-a-missed-notification).
+Restrict the log sink to authorized operators and use its approved retention
+period. Leave verbose Socket.IO and Engine.IO debug tracing disabled during
+routine operation. Share only the opaque reference when escalating a request.
