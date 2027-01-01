@@ -8,6 +8,9 @@ After [configuring the sender](/installation), call it from your trusted server 
 ```ts lib/notifyAuction.ts
 import { sendify } from "@/lib/sendify";
 
+// Your application's own HTTPS origin. Set it per environment.
+const appOrigin = process.env.APP_ORIGIN ?? "https://yourapp.example";
+
 export async function notifyAuction(recipientIds: string[], auctionId: string) {
   if (recipientIds.length === 0) return;
 
@@ -15,17 +18,47 @@ export async function notifyAuction(recipientIds: string[], auctionId: string) {
     recipientIds,
     "A new auction just went live!",
     "Check it out",
-    `https://yourapp.example/auctions/${encodeURIComponent(auctionId)}`,
+    new URL(`/auctions/${encodeURIComponent(auctionId)}`, appOrigin).href,
+    { idempotencyKey: `auction-live:${auctionId}` },
   );
 }
 ```
 
-A send can return a notification ID with `delivery: "queued"` after the notification and its dispatch job are stored. The project history shows **Accepted** for durable sends and lists their live routing details separately. Routing counts distinguish recipients offered a live update through an active connection from recipients without an active connection at the time of routing. **Live update unavailable** means dispatch failed after acceptance. Recipients can still retrieve the accepted notification through history. An offer does not confirm device receipt or that someone read the notification. To display notifications for a signed-in account, follow the [authenticated feed setup](/component). The account ID routes notifications within the project. A verified recipient session authorizes history, dismissal, and live subscriptions.
+For a notification without a button, omit the button text and URL.
 
-## Send limits and action links
+A send returns a notification ID with `delivery: "queued"` after the notification and its dispatch work are stored. Recipients can read it from history even if live delivery is unavailable. See [what each stage means](/reference#delivery-stages).
 
-Each request can target up to 100 recipients. Keep each recipient ID within 256 characters and the notification text within 280 characters. The HTTP endpoint accepts a JSON body up to 160 KiB and returns HTTP 413 for a larger payload.
+To display notifications for a signed-in account, follow the [authenticated feed setup](/component). The account ID routes notifications within the project. A verified recipient session authorizes history, dismissal, and live subscriptions.
 
-The send budget allows 20 new send attempts per minute across server instances. Replaying a previously accepted request with the same idempotency key does not use the send budget again. SDK sends share the budget for their project, and dashboard sends share the budget for their owner account. An HTTP 429 response includes a `Retry-After` header with the number of seconds to wait before resubmitting.
+## Recover from an uncertain result
 
-You can omit both action arguments for a plain notification. To include an action, supply button text up to 64 characters and an absolute HTTP or HTTPS URL up to 512 characters together. Use a URL without embedded credentials and encode any spaces in the destination.
+A timeout can happen after Sendify stored the notification. Save your business record first, derive the idempotency key from it, and retry only the send.
+
+```ts lib/sendWithRetry.ts
+import { SendifySendError, type SendNotificationResult } from "sendify/server";
+
+// Pass a send that uses the same recipients, content, and idempotency key every time.
+export async function sendWithRetry(
+  send: () => Promise<SendNotificationResult | undefined>,
+  attempts = 3,
+  delayMs = 1_000,
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      const canRetry = error instanceof SendifySendError &&
+        (error.retry === "same_idempotency_key" || error.retry === "after_cooldown");
+      if (!canRetry || attempt >= attempts) throw error;
+      const waitMs = (error.retryAfterSeconds ?? 0) * 1_000 || delayMs * 2 ** (attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+```
+
+For example, `await sendWithRetry(() => notifyAuction(recipientIds, auction.id))` never creates a second auction or a second notification. If every attempt fails, keep the auction and retry the send later with the same key. See [Retry a send](/reference#retry-a-send) for each error.
+
+## Limits and links
+
+A send accepts up to 100 recipients and 280 characters of text. The [reference](/reference#send-fields) lists every field, limit, and link rule.

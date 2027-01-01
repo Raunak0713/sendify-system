@@ -26,3 +26,20 @@ A value outside these limits is rejected with `INVALID_SEND` and nothing is stor
 - To allow only your own destinations, pass `allowedActionOrigins` to the feed. A link to any other origin appears as plain text.
 
 Build links from your own configured origin and an encoded record ID. Don't pass through a URL that a user or another system supplied. Notification text and links are stored, so keep access tokens, one-time codes, and personal data out of them. Have the destination page check the signed-in user.
+
+## Retry a send
+
+The SDK makes one attempt with a 15-second deadline. On failure it throws `SendifySendError`, whose `outcome` and `retry` fields tell you what is safe.
+
+| Code | Outcome | What to do |
+| --- | --- | --- |
+| `INVALID_SEND`, `SEND_REJECTED` | Not sent | Correct the request. |
+| `UNAUTHORIZED` | Not sent | Check the send key and project ID pair. |
+| `SEND_LIMIT` | Not sent | The account has no notification quota left. |
+| `IDEMPOTENCY_CONFLICT` | Not sent | The key was used for a different send. Use a new key for new content or recipients. |
+| `RATE_LIMIT` | Not sent | Wait `retryAfterSeconds`, then send again. |
+| `SEND_TIMEOUT`, `SEND_ABORTED`, `SEND_NETWORK_ERROR`, `INVALID_SEND_RESPONSE`, `SEND_ACCEPTANCE_UNAVAILABLE` | Usually unknown | If `outcome` is `"unknown"`, repeat the same recipients, content, and order with the same idempotency key. If it is `"not_sent"`, send again. |
+
+An accepted key returns the original `notificationId` on every retry. Keys apply within one project. If an unknown result had no key, look for the notification in project history before you send again, because a second send creates a second notification.
+
+Save your business record before you send, and never repeat that write to recover a notification. [Send Notifications](/send-notification#recover-from-an-uncertain-result) has a helper.
