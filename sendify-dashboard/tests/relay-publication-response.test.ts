@@ -108,7 +108,7 @@ it("sanitizes unexpected failures after publication authorization and can proces
       code: "RELAY_UNAVAILABLE", error: "Live routing unavailable", retryable: true, requestId: incomingId,
     })
     expect(warn.mock.calls).toEqual([[{
-      operation: "notification-relay-publication-failed", requestId: incomingId, code: "RELAY_UNAVAILABLE",
+      operation: "notification-relay-publication-failed", serviceVersion: "unversioned", requestId: incomingId, code: "RELAY_UNAVAILABLE",
     }]])
 
     const success = await publish()

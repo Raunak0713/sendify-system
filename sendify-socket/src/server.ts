@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import dotenv from "dotenv"
 import { readRelayConfig } from "./config"
 import { createRelay, type RecipientScope } from "./relay"
@@ -22,7 +24,10 @@ async function convexAction<T>(path: string, args: object, deadline: number): Pr
   return result.value ?? null
 }
 
+const { version: serviceVersion } = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf8")) as { version: string }
+
 const { server, drain } = createRelay({
+  serviceVersion,
   publisherToken,
   frontendOrigin: config.frontendOrigin,
   requireBrowserOrigin: config.requireBrowserOrigin,

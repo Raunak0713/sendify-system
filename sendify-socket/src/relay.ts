@@ -25,6 +25,7 @@ type RelayOptions = {
   resolveRecipient: (token: string) => Promise<RecipientScope | null>
   authorizePublication: (publication: Publication) => Promise<boolean>
   publicationBudget?: PublicationBudgetOptions
+  serviceVersion?: string
 }
 
 function roomFor(projectId: string, developerUserId: string) {
@@ -45,6 +46,7 @@ type PublicationErrorCode =
   | "RELAY_OVERLOADED"
 
 function publicationError(res: Response, status: number, code: PublicationErrorCode, error: string) {
+  res.locals.errorCode = code
   const retryable = code === "RELAY_UNAVAILABLE" || code === "RELAY_OVERLOADED"
   res.status(status).json({ code, error, retryable, requestId: res.get("X-Request-Id") })
 }
@@ -72,7 +74,7 @@ function asyncPublication(handler: (req: Request, res: Response) => Promise<void
 const handlePublicationError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
   const requestId = res.get("X-Request-Id") ?? randomUUID()
   if (res.headersSent) {
-    console.warn({ operation: "notification-relay-response-interrupted", requestId })
+    console.warn({ operation: "notification-relay-response-interrupted", serviceVersion: res.app.locals.serviceVersion, requestId })
     res.destroy()
     return
   }
@@ -83,12 +85,18 @@ const handlePublicationError: ErrorRequestHandler = (error: unknown, _req, res, 
     return
   }
 
-  console.warn({ operation: "notification-relay-publication-failed", requestId, code: "RELAY_UNAVAILABLE" })
+  console.warn({
+    operation: "notification-relay-publication-failed",
+    serviceVersion: res.app.locals.serviceVersion,
+    requestId,
+    code: "RELAY_UNAVAILABLE",
+  })
   publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
 }
 
 export function createRelay({
   publisherToken, frontendOrigin, requireBrowserOrigin = false, resolveRecipient, authorizePublication, publicationBudget,
+  serviceVersion = "unversioned",
 }: RelayOptions) {
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
   const browserOrigins = readBrowserOrigins(frontendOrigin, requireBrowserOrigin)
@@ -100,6 +108,7 @@ export function createRelay({
   const maxRecentPublications = 50_000
 
   const app = express()
+  app.locals.serviceVersion = serviceVersion
   const server = createServer(app)
   let draining = false
   let activePublications = 0
@@ -200,6 +209,7 @@ export function createRelay({
   app.post(
     "/send-notification",
     (req: Request, res: Response, next: NextFunction) => {
+      const startedAt = performance.now()
       const allowed = publisherAuthorized(req.get("authorization"), publisherToken)
       const incomingId = req.get("x-request-id")
       const requestId = allowed && incomingId && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(incomingId)
@@ -218,8 +228,11 @@ export function createRelay({
         const routing: RoutingSummary | undefined = res.locals.routing
         console.info({
           operation: "notification-relay-publication",
+          serviceVersion,
           requestId,
           status: res.statusCode,
+          outcome: res.locals.errorCode ?? "processed",
+          durationMs: Math.round(performance.now() - startedAt),
           ...(routing ? { routing } : {}),
         })
       })

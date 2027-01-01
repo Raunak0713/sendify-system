@@ -543,7 +543,8 @@ it("publishes the original accepted notification after the real relay restarts",
       expect(diagnosticLogs).not.toContain(value)
     }
     expect(logs).toHaveBeenCalledWith({
-      operation: "notification-relay-publication", requestId, status: 200,
+      operation: "notification-relay-publication", serviceVersion: "unversioned", requestId, status: 200,
+      outcome: "processed", durationMs: expect.any(Number),
       routing: { offeredRecipientCount: 1, offlineRecipientCount: 0 },
     })
   } finally {

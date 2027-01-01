@@ -69,8 +69,10 @@ and recipient history remain available when the live relay declines an attempt.
 
 ## Publication diagnostics
 
-For an authenticated publication, the relay logs the HTTP status and the opaque
-`requestId` under `notification-relay-publication`. Successful responses include
+For an authenticated publication, the relay logs the service version, the HTTP
+status, the outcome, the duration in milliseconds, and the opaque `requestId`
+under `notification-relay-publication`. The outcome is `processed` or the
+returned error code. Connections and disconnections are not logged. Successful responses include
 aggregate offered and offline recipient counts. A repeated publication returns
 and logs the original counts. A count describes the relay's routing decision.
 
