@@ -20,7 +20,7 @@ export async function getRecipientSession(ctx: QueryCtx, token: string, now = Da
     .withIndex("by_digest", (q) => q.eq("tokenDigest", tokenDigest))
     .unique()
 
-  if (!session || session.expiresAt <= now) return null
+  if (!session || session.expiresAt <= now || session.revokedAt !== undefined) return null
   const project = await ctx.db.get(session.projectId)
   if (!project || project.deletingAt !== undefined) return null
   return session
@@ -50,6 +50,22 @@ export const createRecipientSession = mutation({
     const sessionId = await ctx.db.insert("recipientSessions", { ...args, expiresAt })
     await ctx.scheduler.runAt(expiresAt, internal.recipientSession.deleteExpiredSession, { sessionId })
     return expiresAt
+  },
+})
+
+export const revokeRecipientSession = mutation({
+  args: { projectId: v.id("projects"), tokenDigest: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { projectId, tokenDigest }) => {
+    if (!DIGEST_PATTERN.test(tokenDigest) || !(await getOwnedProject(ctx, projectId))) return false
+
+    const session = await ctx.db.query("recipientSessions")
+      .withIndex("by_digest", (q) => q.eq("tokenDigest", tokenDigest))
+      .unique()
+    if (session?.projectId === projectId && session.revokedAt === undefined) {
+      await ctx.db.patch(session._id, { revokedAt: Date.now() })
+    }
+    return true
   },
 })
 

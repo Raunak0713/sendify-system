@@ -146,6 +146,7 @@ export default defineSchema({
     developerUserId: v.string(),
     tokenDigest: v.string(),
     expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
   })
     .index("by_digest", ["tokenDigest"])
     .index("by_project", ["projectId"]),

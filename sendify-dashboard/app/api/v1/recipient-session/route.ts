@@ -10,8 +10,9 @@ import { apiFailure } from "../../../../lib/api-logger"
 import { checkRouteIngress, rateLimitErrorResponse } from "../../../../lib/route-rate-limit"
 import { MAX_RECIPIENT_ID_LENGTH } from "../../../../lib/constants"
 
+const projectIdSchema = z.string().min(1).max(128)
 const requestSchema = z.object({
-  projectId: z.string().min(1).max(128),
+  projectId: projectIdSchema,
   developerUserId: z.string().min(1).max(MAX_RECIPIENT_ID_LENGTH).refine((value) => value.trim().length > 0),
 })
 
@@ -53,5 +54,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, recipientSession, expiresAt }, { headers: responseHeaders })
   } catch (error) {
     return rateLimitErrorResponse(error) ?? apiFailure("recipient-session", "RECIPIENT_SESSION_UNAVAILABLE", "Unable to create a recipient session", 500, responseHeaders)
+  }
+}
+
+export async function DELETE(request: Request) {
+  const crossOrigin = rejectCrossOriginDashboardRequest(request)
+  if (crossOrigin) return crossOrigin
+
+  const ingress = checkRouteIngress("recipient-session-revocation")
+  if (ingress) return ingress
+
+  try {
+    const session = await getDashboardConvexSession()
+    if (!session) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401, headers: responseHeaders })
+    }
+
+    const projectId = projectIdSchema.safeParse(request.headers.get("X-Project-Id"))
+    const recipientSession = request.headers.get("X-Recipient-Session")
+    if (!projectId.success || !recipientSession || !/^[A-Za-z0-9_-]{43}$/.test(recipientSession)) {
+      return NextResponse.json({ success: false, error: "Invalid recipient session" }, { status: 400, headers: responseHeaders })
+    }
+
+    const tokenDigest = createHash("sha256").update(recipientSession).digest("hex")
+    const revoked = await fetchMutation(api.recipientSession.revokeRecipientSession, {
+      projectId: projectId.data as Id<"projects">,
+      tokenDigest,
+    }, { token: session.token })
+    if (!revoked) {
+      return NextResponse.json({ success: false, error: "Project not found" }, { status: 404, headers: responseHeaders })
+    }
+    return new NextResponse(null, { status: 204, headers: responseHeaders })
+  } catch (error) {
+    return rateLimitErrorResponse(error) ?? apiFailure("recipient-session-revocation", "RECIPIENT_SESSION_UNAVAILABLE", "Unable to revoke the recipient session", 500, responseHeaders)
   }
 }

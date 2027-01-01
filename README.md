@@ -65,3 +65,20 @@ The React feed offers **Load older notifications** when a cursor is available.
 - **Read by a person** would require a separate user action recorded by the application.
 
 The dashboard and SDK expose acceptance and feed activity. The feed badge counts available notifications, and opening the feed displays those entries.
+
+### Recipient session lifecycle
+
+Recipient sessions expire one hour after issuance. The relay removes the room
+membership at expiration and resolves a fresh credential on every connection.
+A connected session is also rechecked every 30 seconds. Revocations typically
+take effect at the next recheck, with a five-second deadline for the authorization
+lookup. A failed lookup closes the subscription until it can be authorized again.
+
+When a recipient signs out or loses access, the host server can use its verified
+project-owner integration to call `DELETE /api/v1/recipient-session` with
+`X-Project-Id` and `X-Recipient-Session`. Send the recipient credential only to the
+server. A 204 means the session is no longer valid in that project, including
+when the same revoke is repeated. History and new connections verify the
+revocation immediately against Convex. The SDK asks its session provider again
+when the relay disconnects, so the provider should issue replacements only while
+the host's recipient authorization is still valid.

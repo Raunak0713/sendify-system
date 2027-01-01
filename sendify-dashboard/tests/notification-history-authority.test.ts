@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { convexTest } from "convex-test"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { POST as readHistory } from "../app/api/v1/get-notifications/route"
-import { POST as issueSession } from "../app/api/v1/recipient-session/route"
+import { DELETE as revokeSession, POST as issueSession } from "../app/api/v1/recipient-session/route"
 import { api } from "../convex/_generated/api"
 import schema from "../convex/schema"
 
@@ -121,6 +121,45 @@ describe("notification history authority", () => {
     })
     await expect(t.action(api.member.getNotifications, { recipientSessionToken: alphaToken })).resolves.toBeNull()
     expect((await readHistory(jsonRequest("get-notifications", body, alphaToken))).status).toBe(401)
+  })
+
+  it("revokes only the verified owner's recipient session across relay and history authorization", async () => {
+    const { t, alice, bob, alpha, beta } = await setup()
+    fetchAction.mockImplementation((ref, args) => t.action(ref, args))
+    fetchMutation.mockImplementation((ref, args, options) => {
+      if (options.token === "verified-alice-token") return alice.mutation(ref, args)
+      if (options.token === "verified-bob-token") return bob.mutation(ref, args)
+      return t.mutation(ref, args)
+    })
+    const token = randomBytes(32).toString("base64url")
+    const session = {
+      projectId: alpha, developerUserId: "fixture-shared-user",
+      tokenDigest: createHash("sha256").update(token).digest("hex"),
+    }
+    await alice.mutation(api.recipientSession.createRecipientSession, session)
+    const revoke = (projectId: string = alpha, origin = "http://localhost") => revokeSession(
+      new Request("http://localhost/api/v1/recipient-session", {
+        method: "DELETE",
+        headers: { Origin: origin, "X-Project-Id": projectId, "X-Recipient-Session": token },
+      }),
+    )
+    const resolve = () => t.action(api.notification.resolveRelayRecipientSession, { recipientSessionToken: token })
+
+    getDashboardConvexSession.mockResolvedValue(null)
+    expect((await revoke()).status).toBe(401)
+    getDashboardConvexSession.mockResolvedValue({ userId: "fixture-bob", token: "verified-bob-token" })
+    expect((await revoke()).status).toBe(404)
+    expect((await revoke(beta)).status).toBe(204)
+    await expect(resolve()).resolves.toMatchObject({ projectId: alpha })
+
+    getDashboardConvexSession.mockResolvedValue({ userId: "fixture-alice", token: "verified-alice-token" })
+    expect((await revoke(alpha, "http://other.example.test")).status).toBe(403)
+    expect((await revoke()).status).toBe(204)
+    expect((await revoke()).status).toBe(204)
+    await expect(resolve()).resolves.toBeNull()
+    expect((await readHistory(jsonRequest("get-notifications", {}, token))).status).toBe(401)
+    await expect(alice.mutation(api.recipientSession.createRecipientSession, session))
+      .rejects.toThrow("RECIPIENT_SESSION_ALREADY_EXISTS")
   })
 
   it("traverses a large recipient history in bounded chronological REST pages", async () => {

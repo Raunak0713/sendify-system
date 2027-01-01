@@ -21,6 +21,8 @@ export type Publication = {
   buttonUrl?: string
 }
 
+const sessionRecheckMs = 30_000
+
 type RoutingSummary = { offeredRecipientCount: number; offlineRecipientCount: number }
 
 type RelayOptions = {
@@ -88,7 +90,7 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
 
     try {
       const scope = await resolveRecipient(recipientSession)
-      if (!scope || scope.expiresAt <= Date.now()) return next(subscriptionDenied())
+      if (!scope || !Number.isFinite(scope.expiresAt) || scope.expiresAt <= Date.now()) return next(subscriptionDenied())
 
       // Namespace acknowledgement must follow verified room membership.
       await socket.join(roomFor(scope.projectId, scope.developerUserId))
@@ -105,11 +107,41 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
 
   io.on("connection", (socket) => {
     const scope: RecipientScope = socket.data.scope
-    const expiration = setTimeout(() => {
+    const { recipientSession } = socket.handshake.auth
+    const endSession = () => {
       socket.emit("recipient-session-expired")
       socket.disconnect()
-    }, Math.min(2_147_483_647, Math.max(0, scope.expiresAt - Date.now())))
-    socket.once("disconnect", () => clearTimeout(expiration))
+    }
+    const expiry = setTimeout(endSession, Math.min(2_147_483_647, Math.max(0, scope.expiresAt - Date.now())))
+    let recheck: ReturnType<typeof setTimeout> | undefined
+    socket.once("disconnect", () => {
+      clearTimeout(expiry)
+      clearTimeout(recheck)
+    })
+
+    function scheduleRecheck(checkedAt: number) {
+      const nextCheck = checkedAt + sessionRecheckMs
+      if (nextCheck < scope.expiresAt) recheck = setTimeout(revalidate, Math.max(0, nextCheck - Date.now()))
+    }
+
+    async function revalidate() {
+      const checkedAt = Date.now()
+      try {
+        const active = await resolveRecipient(recipientSession)
+        if (!socket.connected) return
+        if (!active || active.projectId !== scope.projectId || active.developerUserId !== scope.developerUserId ||
+            active.expiresAt !== scope.expiresAt || scope.expiresAt <= Date.now()) {
+          endSession()
+          return
+        }
+        scheduleRecheck(checkedAt)
+      } catch {
+        // Stop live offers while authorization is unavailable. A reconnect must authorize again.
+        socket.disconnect()
+      }
+    }
+
+    scheduleRecheck(Date.now())
   })
 
   app.post(
