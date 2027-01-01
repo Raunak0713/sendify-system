@@ -76,7 +76,7 @@ export async function startRelay() {
 
   async function close() {
     for (const socket of sockets) socket.disconnect()
-    await relay.io.close()
+    await relay.close()
     vi.unstubAllEnvs()
   }
 

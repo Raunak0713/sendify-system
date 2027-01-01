@@ -281,5 +281,17 @@ export function createRelay({
   )
   app.use(handlePublicationError)
 
-  return { server, io }
+  let closing: Promise<void> | undefined
+  function close() {
+    closing ??= new Promise<void>((resolve, reject) => {
+      // Socket.IO's callback waits for the attached HTTP listener to close.
+      io.close((error) => {
+        if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(error)
+        else resolve()
+      }).catch(reject)
+    })
+    return closing
+  }
+
+  return { server, io, close }
 }
