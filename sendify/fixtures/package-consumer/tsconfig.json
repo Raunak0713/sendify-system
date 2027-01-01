@@ -10,5 +10,5 @@
     "isolatedModules": true,
     "esModuleInterop": true
   },
-  "include": ["app/**/*.tsx", "vite-app.tsx", "feed.tsx", "next-env.d.ts", ".next/types/**/*.ts"]
+  "include": ["app/**/*.tsx", "vite-app.tsx", "feed.tsx", "node/entries.mts", "next-env.d.ts", ".next/types/**/*.ts"]
 }

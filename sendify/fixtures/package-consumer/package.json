@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit --strict --module Node16 --target ES2022 node/entries.cts node/entries.mts",
+    "typecheck": "tsc --noEmit && tsc --noEmit --strict --module NodeNext --target ES2022 node/entries.cts node/entries.mts",
+    "verify:resolution": "node node/resolution.mjs",
     "build:next": "next build",
     "build:react": "vite build",
     "start:next": "next start --hostname 127.0.0.1",

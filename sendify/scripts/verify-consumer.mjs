@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const profiles = {
@@ -29,15 +29,20 @@ function npm(args) {
 }
 
 try {
-  execFileSync("npm", ["run", "build"], { cwd: sdk, stdio: "inherit" })
-  const [packed] = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", workspace], {
-    cwd: sdk,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-  }))
-  const archive = join(workspace, packed.filename)
+  let archive
+  if (process.env.SDK_CONSUMER_ARCHIVE) {
+    archive = resolve(process.env.SDK_CONSUMER_ARCHIVE)
+  } else {
+    execFileSync("npm", ["run", "build"], { cwd: sdk, stdio: "inherit" })
+    const [packed] = JSON.parse(execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", workspace], {
+      cwd: sdk,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    }))
+    archive = join(workspace, packed.filename)
+  }
   const digest = createHash("sha256").update(readFileSync(archive)).digest("hex")
-  console.log(`Verifying ${packed.filename} (${target}, SHA-256 ${digest})`)
+  console.log(`Verifying ${basename(archive)} (${target}, SHA-256 ${digest})`)
 
   cpSync(join(sdk, "fixtures", "package-consumer"), consumer, { recursive: true })
   const manifestPath = join(consumer, "package.json")
@@ -64,6 +69,7 @@ try {
 
   npm(["install", "--no-package-lock", "--no-audit", "--no-fund", "--strict-peer-deps", "--legacy-peer-deps=false"])
   npm(["run", "typecheck"])
+  npm(["run", "verify:resolution"])
   npm(["run", `build:${target}`])
   if (process.env.CI && !process.env.SDK_CHROMIUM_EXECUTABLE_PATH) {
     npm(["exec", "--", "playwright", "install", "--with-deps", "chromium"])

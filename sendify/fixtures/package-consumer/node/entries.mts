@@ -1,6 +1,16 @@
-import { createElement } from "react"
-import { Sendify } from "sendify/server"
-import { NotificationFeed } from "sendify/client"
-
-export const sender = new Sendify("fixture-key", "fixture-project")
-export const feed = createElement(NotificationFeed, { userId: "fixture-recipient" })
+export { NotificationFeed, Sendify } from "sendify"
+export type {
+  NotificationPayload,
+  RecipientSession,
+  RecipientSessionProvider,
+  SendifyConfig,
+  SendNotificationOptions,
+} from "sendify"
+export { Sendify as ServerSendify } from "sendify/server"
+export type { SendifyConfig as ServerConfig, SendNotificationOptions as ServerSendOptions } from "sendify/server"
+export { NotificationFeed as ClientFeed } from "sendify/client"
+export type {
+  NotificationPayload as ClientPayload,
+  RecipientSession as ClientSession,
+  RecipientSessionProvider as ClientProvider,
+} from "sendify/client"
