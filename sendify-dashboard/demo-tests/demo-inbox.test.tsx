@@ -10,10 +10,11 @@ import { NotificationFeed } from "../../sendify-test/app/NotificationFeed"
 import { api } from "../../sendify-test/convex/_generated/api"
 import schema from "../../sendify-test/convex/schema"
 
-const { fetchMutation, useMutation, useQuery } = vi.hoisted(() => ({
+const { fetchMutation, useMutation, useQuery, connectionState } = vi.hoisted(() => ({
   fetchMutation: vi.fn(),
   useMutation: vi.fn(),
   useQuery: vi.fn(),
+  connectionState: vi.fn(() => ({ isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 })),
 }))
 vi.mock("convex/nextjs", () => ({ fetchMutation }))
 vi.mock("@clerk/nextjs/server", () => ({
@@ -24,6 +25,7 @@ vi.mock("@clerk/clerk-react", () => ({
 }))
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvex: () => ({ connectionState }),
   useMutation,
   useQuery,
 }))
@@ -33,7 +35,7 @@ const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
 afterEach(() => {
   cleanup()
   vi.unstubAllEnvs()
-  vi.resetAllMocks()
+  vi.clearAllMocks()
 })
 
 it("renders the accepted notification in the mounted inbox and dismisses that same ID", async () => {
@@ -96,4 +98,11 @@ it("renders the accepted notification in the mounted inbox and dismisses that sa
   await waitFor(() => expect(screen.queryByText(content)).toBeNull())
   expect(dismiss).toHaveBeenCalledWith({ projectId, notificationId })
   expect(await readInbox()).toEqual([])
+})
+
+it("labels the inbox as offline when its backend cannot be reached", () => {
+  connectionState.mockReturnValue({ isWebSocketConnected: false, hasEverConnected: false, connectionRetries: 2 })
+  useQuery.mockReturnValue(undefined)
+  render(<NotificationFeed projectId="fixture-project" />)
+  expect(screen.getByRole("status", { name: "Inbox connection" }).textContent).toContain("Offline")
 })

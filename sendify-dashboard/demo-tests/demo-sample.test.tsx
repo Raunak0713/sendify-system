@@ -10,16 +10,18 @@ import { sendDemoSample } from "../../sendify-test/app/send-demo-sample"
 import { api } from "../../sendify-test/convex/_generated/api"
 import schema from "../../sendify-test/convex/schema"
 
-const { auth, fetchMutation, useQuery } = vi.hoisted(() => ({
+const { auth, fetchMutation, useQuery, connectionState } = vi.hoisted(() => ({
   auth: vi.fn(),
   fetchMutation: vi.fn(),
   useQuery: vi.fn(),
+  connectionState: vi.fn(() => ({ isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 })),
 }))
 vi.mock("convex/nextjs", () => ({ fetchMutation }))
 vi.mock("@clerk/nextjs/server", () => ({ auth }))
 vi.mock("@clerk/clerk-react", () => ({ useAuth: () => ({ userId: "fixture-owner" }) }))
 vi.mock("convex/react", () => ({
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvex: () => ({ connectionState }),
   useMutation: vi.fn(),
   useQuery,
 }))
@@ -29,7 +31,7 @@ const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
 afterEach(() => {
   cleanup()
   vi.unstubAllEnvs()
-  vi.resetAllMocks()
+  vi.clearAllMocks()
 })
 
 it("sends from the mounted owner's sample button and sees one durable inbox row after remount", async () => {
