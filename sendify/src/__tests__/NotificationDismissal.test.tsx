@@ -60,19 +60,32 @@ it("dismisses once per activation, marks the row busy, and focuses the neighbour
 })
 
 it.each([
-  { result: "rejected by the API", dismissal: new Response(null, { status: 500 }) },
-  { result: "offline", dismissal: new Error("Network error") },
-])("keeps the row, reports the failure, and retains focus when dismissal fails ($result)", async ({ dismissal }) => {
-  const fetchHistory = vi.fn()
-    .mockResolvedValueOnce(history("first", "second"))
-  if (dismissal instanceof Error) fetchHistory.mockRejectedValueOnce(dismissal)
-  else fetchHistory.mockResolvedValueOnce(dismissal)
-  vi.stubGlobal("fetch", fetchHistory)
+  { result: "HTTP failure", fail: () => new Response(null, { status: 503 }) },
+  { result: "API rejection", fail: () => Response.json({ success: false }) },
+  { result: "transport failure", fail: () => { throw new Error("Network error") } },
+])("keeps other rows and allows a durable retry after a dismissal $result", async ({ fail }) => {
+  const storedIds = new Set(["first", "second"])
+  let dismissalAttempts = 0
+  const fetchFixture = vi.fn<typeof fetch>(async (input, options) => {
+    const path = new URL(String(input)).pathname
+    if (path === "/api/v1/get-notifications") return history(...Array.from(storedIds))
+    if (path !== "/api/v1/delete-notifications") throw new Error(`Unexpected fixture path ${path}`)
+    if (++dismissalAttempts === 1) return fail()
+    const { notificationId } = JSON.parse(String(options?.body))
+    storedIds.delete(notificationId)
+    return Response.json({ success: true })
+  })
+  vi.stubGlobal("fetch", fetchFixture)
 
   try {
-    render(<NotificationFeed userId="dismiss-fixture" getRecipientSession={session} />)
-    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
-    expect(await screen.findByText("Content for second")).toBeDefined()
+    const openFeed = async () => {
+      const view = render(<NotificationFeed userId="dismiss-fixture" getRecipientSession={session} />)
+      fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+      await screen.findByText("Content for second")
+      return view
+    }
+
+    const view = await openFeed()
 
     const dismissFirst = screen.getAllByRole("button", { name: "Dismiss notification" })[0]
     dismissFirst.focus()
@@ -80,8 +93,32 @@ it.each([
 
     expect((await screen.findByRole("alert")).textContent).toContain("Unable to dismiss the notification")
     expect(screen.getByText("Content for first")).toBeDefined()
+    expect(screen.getByText("Content for second")).toBeDefined()
     expect(dismissFirst.getAttribute("aria-busy")).toBe("false")
     expect(document.activeElement).toBe(dismissFirst)
+    expect(dismissalAttempts).toBe(1)
+
+    fireEvent.click(dismissFirst)
+    await waitFor(() => expect(screen.queryByText("Content for first")).toBeNull())
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(dismissalAttempts).toBe(2)
+    expect(fetchFixture).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/api\/v1\/delete-notifications$/),
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ notificationId: "first" }),
+        headers: { Authorization: `Bearer ${"A".repeat(43)}`, "Content-Type": "application/json" },
+      }),
+    )
+
+    view.unmount()
+    await openFeed()
+    expect(fetchFixture).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/api\/v1\/get-notifications$/),
+      expect.objectContaining({ method: "POST" }),
+    )
+    expect(screen.queryByText("Content for first")).toBeNull()
+    expect(screen.getAllByRole("listitem")).toHaveLength(1)
   } finally {
     vi.unstubAllGlobals()
   }
