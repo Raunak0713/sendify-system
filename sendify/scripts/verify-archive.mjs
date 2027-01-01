@@ -1,26 +1,14 @@
 // Proves that a clean checkout builds, packs, and installs a usable archive.
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs"
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const packageRoot = fileURLToPath(new URL("../", import.meta.url))
-const requiredEntries = [
-  "package/dist/index.js",
-  "package/dist/index.mjs",
-  "package/dist/index.d.ts",
-  "package/dist/index.d.mts",
-  "package/dist/client.js",
-  "package/dist/client.mjs",
-  "package/dist/client.d.ts",
-  "package/dist/client.d.mts",
-  "package/dist/server.js",
-  "package/dist/server.mjs",
-  "package/dist/server.d.ts",
-  "package/dist/server.d.mts",
-]
+const [outputDirectory, ...extra] = process.argv.slice(2)
+if (extra.length) throw new Error("Usage: npm run verify:archive -- [output-directory]")
 const allowedEntries = new Set(["package/package.json", "package/README.md", "package/LICENSE"])
 
 function run(command, args, options = {}) {
@@ -29,6 +17,11 @@ function run(command, args, options = {}) {
 
 function assert(condition, message) {
   if (!condition) throw new Error(`verify-archive: ${message}`)
+}
+
+function packageTargets(value) {
+  if (typeof value === "string") return [value]
+  return Object.values(value ?? {}).flatMap(packageTargets)
 }
 
 /** Runs a snippet in the fixture consumer so package subpaths resolve through the exports map. */
@@ -50,7 +43,18 @@ try {
   assert(existsSync(join(packageRoot, "dist", "index.mjs")), "prepack did not build dist")
 
   const entries = run("tar", ["-tzf", archivePath]).split("\n").filter(Boolean)
-  for (const entry of requiredEntries) assert(entries.includes(entry), `archive is missing ${entry}`)
+  const manifest = JSON.parse(run("tar", ["-xOzf", archivePath, "package/package.json"]))
+  const targets = [
+    manifest.main,
+    manifest.module,
+    manifest.types,
+    ...packageTargets(manifest.typesVersions),
+    ...packageTargets(manifest.exports),
+  ]
+  for (const target of new Set(targets.filter(Boolean))) {
+    const entry = `package/${target.replace(/^\.\//, "")}`
+    assert(entries.includes(entry), `archive is missing declared target ${target}`)
+  }
   for (const entry of entries) {
     assert(entry.startsWith("package/dist/") || allowedEntries.has(entry), `archive contains unexpected ${entry}`)
   }
@@ -127,6 +131,8 @@ try {
      process.stdout.write("rendered");`,
   ])
   assert(rendered.endsWith("rendered"), "client entry did not render")
+
+  if (outputDirectory) copyFileSync(archivePath, join(resolve(outputDirectory), archiveName))
 
   console.log(`verify-archive: ${archiveName} sha256=${checksum}`)
   console.log(`verify-archive: ${entries.length} entries; server and client entries resolved`)

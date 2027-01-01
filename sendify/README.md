@@ -157,6 +157,17 @@ Motion 11.0.0 declares React 18 peers. Motion 11.18.2 declares React 19 peer sup
 
 To run a profile locally, set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable and run `npm run verify:consumer -- react react18-motion11` from this directory. Run `npm run verify:consumer -- next` for the App Router fixture.
 
+## SDK releases
+
+Commit the new package version and lockfile before staging from a clean checkout. Run these commands from the SDK directory with the locked dependencies installed and Chromium available for Playwright.
+
+```bash
+npm run release:stage -- /tmp/sendify-release
+npm run release:publish -- /tmp/sendify-release <reviewed-sha256>
+```
+
+Staging runs type checks and tests, builds one fresh tarball, checks every package target, and runs the Next.js and React peer matrix against those exact bytes. Keep the tarball and `release.json` together for review. The record identifies the source revision, version, and SHA-256. Publication checks the reviewed digest and submits that tarball directly.
+
 ## License
 
 MIT

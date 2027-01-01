@@ -62,9 +62,10 @@
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsup",
     "dev": "tsup --watch",
-    "patch": "npm run typecheck && npm run test && npm run build && npm version patch && npm publish --access public",
     "prepack": "npm run build",
-    "prepublishOnly": "npm run typecheck && npm run test",
+    "prepublishOnly": "node scripts/release.mjs reject-directory-publish",
+    "release:stage": "node scripts/release.mjs stage",
+    "release:publish": "node scripts/release.mjs publish",
     "verify:archive": "node scripts/verify-archive.mjs",
     "verify:consumer": "node scripts/verify-consumer.mjs",
     "test": "vitest run",
