@@ -49,3 +49,21 @@ claim or offering the notification.
 
 Use HTTPS for clickable actions in the React SDK. The feed renders a safe label as
 plain text when a stored URL fails its HTTPS or configured origin policy.
+
+## Bootstrap configuration
+
+Set `NODE_ENV=production` for a deployed relay. The process validates the
+following settings before listening.
+
+| Setting | Production value |
+| --- | --- |
+| `CONVEX_URL` | The exact HTTPS origin of the Convex deployment used by the dashboard, with no path. Convex verifies the Clerk issuer and the `convex` audience and serves scoped recipient and publication authorization. |
+| `SOCKET_PUBLISHER_TOKEN` | The server-only bearer token shared with that Convex deployment. Supply it without whitespace. |
+| `FRONTEND_URL` | A comma-separated list of exact HTTP(S) browser origins, including any non-default ports. Wildcards are rejected. |
+| `PORT` | The deployment port, from 1 to 65535. |
+
+For local development, copy `.env.example` to `.env`, choose a matching local
+publisher token, and run `npm run dev`. With `NODE_ENV=development` or `test`,
+the relay binds to loopback. The default local Convex origin is
+`http://127.0.0.1:3210`, the browser origin is `http://localhost:3000`, and the
+relay port is 5000. Port 0 selects a free port for isolated fixtures.

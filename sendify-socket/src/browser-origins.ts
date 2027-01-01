@@ -8,7 +8,7 @@ export function readBrowserOrigins(config: string | undefined, required: boolean
     const value = entry.trim()
     try {
       const url = new URL(value)
-      if ((url.protocol === "http:" || url.protocol === "https:") &&
+      if ((url.protocol === "http:" || url.protocol === "https:") && !url.hostname.includes("*") &&
           (value === url.origin || value === url.origin + "/")) return url.origin
     } catch {
       // Report invalid configuration without echoing the supplied value.
