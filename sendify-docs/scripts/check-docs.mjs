@@ -40,6 +40,9 @@ const expectProblem = (found, expected) => {
   }
 };
 expectProblem(malformed("syntax"), "fixtures/malformed/syntax.mdx:10:");
+const unsupported = malformed("imports");
+expectProblem(unsupported, "fixtures/malformed/imports.mdx:9:");
+expectProblem(unsupported, "fixtures/malformed/imports.mdx:10:");
 
 problems.push(...typecheck([...sources.values()]));
 
