@@ -41,6 +41,7 @@ type HistoryRequest = {
   controller: AbortController
   received: Map<string, NotificationPayload>
   dismissed: Set<string>
+  catchUpAfter: boolean
 }
 
 async function recipientRequest(
@@ -82,6 +83,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     lifetime: null as AbortController | null,
     history: null as HistoryRequest | null,
     historyHead: null as string | null,
+    hasLoadedHistory: false,
     dismissals: new Set<string>(),
   }), [source])
 
@@ -89,9 +91,17 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     setSnapshot((previous) => previous.source === source ? apply(previous) : previous)
   }, [source])
 
-  const fetchHistory = useCallback(async (cursor?: string, catchUp = false) => {
+  const fetchHistory = useCallback(async function readHistory(cursor?: string, catchUp = false) {
     if (!source.enabled || !network.lifetime || network.lifetime.signal.aborted) return
     if (cursor !== undefined && network.history) return
+
+    if (catchUp && !network.hasLoadedHistory && network.history &&
+        !network.history.controller.signal.aborted) {
+      // The initial read may predate the subscription. Finish it before a
+      // single catch-up read so the opening loading state has one owner.
+      network.history.catchUpAfter = true
+      return
+    }
 
     const superseded = network.history
     superseded?.controller.abort()
@@ -100,6 +110,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       // The replacement snapshot can be stale for the same arrivals and removals.
       received: new Map(superseded?.received),
       dismissed: new Set(superseded?.dismissed),
+      catchUpAfter: false,
     }
     network.history = request
     const { signal } = request.controller
@@ -123,7 +134,9 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         const result = await recipientRequest(`${apiBase}/api/v1/get-notifications${query}`, source, signal)
         if (signal.aborted) return
         if (!result || result.expiresAt <= Date.now()) {
+          request.catchUpAfter = false
           network.historyHead = null
+          network.hasLoadedHistory = false
           update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
           return
         }
@@ -131,7 +144,9 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         const page = parseHistoryPage(await result.response.json())
         if (signal.aborted) return
         if (result.expiresAt <= Date.now()) {
+          request.catchUpAfter = false
           network.historyHead = null
+          network.hasLoadedHistory = false
           update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
           return
         }
@@ -142,7 +157,10 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         if (!nextCursor || page.records.some((record) => record.notificationId === head)) break
       }
 
-      if (!loadingOlder) network.historyHead = records[0]?.notificationId ?? null
+      if (!loadingOlder) {
+        network.historyHead = records[0]?.notificationId ?? null
+        network.hasLoadedHistory = true
+      }
       update((previous) => {
         const notifications = loadingOlder
           ? new Map(previous.notifications)
@@ -176,7 +194,10 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           : { ...previous, isLoading: false, error: "Unable to load notifications. Please try again." })
       }
     } finally {
-      if (network.history === request) network.history = null
+      if (network.history === request) {
+        network.history = null
+        if (request.catchUpAfter && !signal.aborted) void readHistory(undefined, true)
+      }
     }
   }, [apiBase, network, source, update])
 
@@ -201,6 +222,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     const delay = Math.max(0, state.expiresAt - Date.now())
     const timer = setTimeout(() => {
       network.historyHead = null
+      network.hasLoadedHistory = false
       update((previous) => ({
         ...previous,
         notifications: new Map(),

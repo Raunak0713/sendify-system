@@ -209,3 +209,36 @@ it.each([
     vi.unstubAllGlobals()
   }
 })
+
+it("finishes the opening snapshot before running one subscription catch-up", async () => {
+  let finishOpening!: (response: Response) => void
+  let finishCatchUp!: (response: Response) => void
+  const fetchHistory = vi.fn()
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishOpening = resolve }))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishCatchUp = resolve }))
+  vi.stubGlobal("fetch", fetchHistory)
+
+  try {
+    render(<NotificationFeed userId="opening-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      relay.refresh()
+      relay.refresh()
+    })
+    expect(fetchHistory).toHaveBeenCalledTimes(1)
+    expect(fetchHistory.mock.calls[0][1].signal.aborted).toBe(false)
+    expect(screen.getByText("Loading notifications…", { selector: "p" })).toBeDefined()
+
+    await act(async () => finishOpening(history("opening")))
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
+    expect(screen.getByText("Content for opening")).toBeDefined()
+    expect(screen.queryByText("Loading notifications…")).toBeNull()
+
+    await act(async () => finishCatchUp(history("gap", "opening")))
+    expect(screen.getByText("Content for gap")).toBeDefined()
+    expect(screen.getAllByText("Content for opening")).toHaveLength(1)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
