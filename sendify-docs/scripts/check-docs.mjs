@@ -27,6 +27,9 @@ function checkLinks({ path, prose }) {
 }
 for (const source of sources.values()) {
   problems.push(...checkLinks(source));
+  if (/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/i.test([source.prose, ...source.fences.map(({ code }) => code)].join("\n"))) {
+    problems.push(`${relative(docs, source.path)} contains an email address. Examples use opaque account IDs`);
+  }
 }
 for (const file of readdirSync(join(docs, "snippets"))) {
   if (!sources.has(join(docs, "snippets", file))) problems.push(`snippets/${file} is not used by any page`);

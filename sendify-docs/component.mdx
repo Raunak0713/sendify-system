@@ -7,7 +7,7 @@ import Inbox from "/snippets/inbox.mdx";
 
 ## Choose the project and identify the recipient
 
-Use one stable, opaque application account ID per recipient within a project. Use that ID as the send recipient and as the feed's `userId`. The project ID scopes the inbox and the recipient ID identifies a row within it. The feed's props serve as UI scope. Sendify authorizes history, dismissal, and live subscriptions with a short-lived recipient session scoped to both IDs.
+Use one stable, opaque application account ID per recipient within a project. Use that ID as the send recipient and as the feed's `userId`. Choose an ID that never changes, such as your account table's primary key. Don't use an email address or username. The project ID scopes the inbox and the recipient ID identifies a row within it. The feed's props serve as UI scope. Sendify authorizes history, dismissal, and live subscriptions with a short-lived recipient session scoped to both IDs.
 
 Keep the project's send key on your server. It authorizes sends for that project. Your application's authentication and authorization checks determine which users can trigger a send and which recipient session your server can return.
 
