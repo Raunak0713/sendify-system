@@ -23,6 +23,12 @@ function checkLinks({ path, prose }) {
     if (!anchors.has(page)) found.push(`${relative(docs, path)} links to ${target}, which is not in the navigation`);
     else if (anchor && !anchors.get(page).has(anchor)) found.push(`${relative(docs, path)} links to a missing section: ${target}`);
   }
+  // A full address takes readers out of the version or preview they opened.
+  for (const [, target] of prose.matchAll(/(?:\]\(|href=")(https?:\/\/[^)\s"]*)[)"]/g)) {
+    if (/^(?:docs\.sendify\.100xbuild\.com|(?:www\.)?sendify\.com)$/.test(new URL(target).hostname)) {
+      found.push(`${relative(docs, path)} links to ${target}. Use a path such as /installation for a guide`);
+    }
+  }
   return found;
 }
 for (const source of sources.values()) {
@@ -85,6 +91,7 @@ expectProblem(unsupported, "fixtures/malformed/imports.mdx:10:");
 const badLinks = checkLinks(readSource(join(docs, "fixtures/malformed/links.mdx")));
 expectProblem(badLinks, "fixtures/malformed/links.mdx links to /missing-page,");
 expectProblem(badLinks, "fixtures/malformed/links.mdx links to a missing section: /testing#missing-section");
+expectProblem(badLinks, "fixtures/malformed/links.mdx links to https://docs.sendify.100xbuild.com/theme.");
 
 problems.push(...typecheck([...sources.values()]));
 
