@@ -12,7 +12,7 @@ it("shows accepted sends in the intended inbox and persists one recipient's dism
   const owner = backend.withIdentity({ subject: "fixture-owner" })
   const recipient = backend.withIdentity({ subject: "fixture-recipient" })
   const peer = backend.withIdentity({ subject: "fixture-peer" })
-  await owner.mutation(api.owner.createOwner, { name: "Fixture", email: "owner@example.test", profileImg: "" })
+  await owner.mutation(api.owner.createOwner, {})
   const { projectId: alpha } = await owner.mutation(api.project.createProject, { name: "Alpha" })
   const { projectId: beta } = await owner.mutation(api.project.createProject, { name: "Beta" })
 
@@ -45,7 +45,7 @@ async function verifyFreshFixture(previousProjectId?: string) {
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "fixture-owner" })
   const recipient = backend.withIdentity({ subject: "fixture-recipient" })
-  await owner.mutation(api.owner.createOwner, { name: "Fixture", email: "owner@example.test", profileImg: "" })
+  await owner.mutation(api.owner.createOwner, {})
   const project = await owner.mutation(api.project.createProject, { name: "Fixture inbox" })
   let projectId = project.projectId
 

@@ -1,18 +1,17 @@
-import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { findOwner, requireSubject } from "./projectAuthority";
 
 export const createOwner = mutation({
-  args: {
-    name: v.string(),
-    email: v.string(),
-    profileImg: v.string(),
-  },
-  handler: async (ctx, profile) => {
+  args: {},
+  handler: async (ctx) => {
     const subject = await requireSubject(ctx);
     const existingOwner = await findOwner(ctx, subject);
-    if (existingOwner) return existingOwner._id;
+    if (!existingOwner) return ctx.db.insert("owners", { clerkId: subject });
 
-    return ctx.db.insert("owners", { ...profile, clerkId: subject });
+    const { _id, name, email, profileImg } = existingOwner;
+    if (name !== undefined || email !== undefined || profileImg !== undefined) {
+      await ctx.db.patch(_id, { name: undefined, email: undefined, profileImg: undefined });
+    }
+    return _id;
   },
 });

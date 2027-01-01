@@ -72,7 +72,7 @@ it("keeps the accepted ID in storage, REST history and the inbox through dismiss
   const owner = backend.withIdentity({ subject: ownerSubject });
   const recipient = backend.withIdentity({ subject: recipientSubject });
   const clients = new Map([[ownerSubject, owner], [recipientSubject, recipient]]);
-  await owner.mutation(api.owner.createOwner, { name: "Contract fixture", email: "owner@example.test", profileImg: "" });
+  await owner.mutation(api.owner.createOwner, {});
   const { projectId } = await owner.mutation(api.project.createProject, { name: "Contract fixture" });
 
   vi.mocked(fetchQuery).mockImplementation((ref, ...args) => {

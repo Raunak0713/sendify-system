@@ -3,10 +3,11 @@ import { v } from "convex/values"
 
 export default defineSchema({
   owners: defineTable({
-    name: v.string(),
-    email: v.string(),
     clerkId: v.string(),
-    profileImg: v.string()
+    // Accepted for existing rows. Onboarding clears them because the demo never reads a profile.
+    name: v.optional(v.string()),
+    email: v.optional(v.string()),
+    profileImg: v.optional(v.string()),
   }).index("by_clerk_id", ["clerkId"]),
 
   projects: defineTable({

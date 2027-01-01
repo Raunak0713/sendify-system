@@ -5,7 +5,6 @@ import { api } from "../../sendify-test/convex/_generated/api"
 import schema from "../../sendify-test/convex/schema"
 
 const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
-const profile = { name: "Synthetic owner", email: "fixture@example.test", profileImg: "" }
 
 describe("demo project ownership", () => {
   it("binds onboarding to the verified owner and isolates project operations", async () => {
@@ -13,10 +12,10 @@ describe("demo project ownership", () => {
     const alice = t.withIdentity({ subject: "demo-owner-alice" })
     const bob = t.withIdentity({ subject: "demo-owner-bob" })
 
-    await expect(t.mutation(api.owner.createOwner, profile)).rejects.toThrow("UNAUTHENTICATED")
-    const aliceId = await alice.mutation(api.owner.createOwner, profile)
-    expect(await alice.mutation(api.owner.createOwner, profile)).toBe(aliceId)
-    const bobId = await bob.mutation(api.owner.createOwner, profile)
+    await expect(t.mutation(api.owner.createOwner, {})).rejects.toThrow("UNAUTHENTICATED")
+    const aliceId = await alice.mutation(api.owner.createOwner, {})
+    expect(await alice.mutation(api.owner.createOwner, {})).toBe(aliceId)
+    const bobId = await bob.mutation(api.owner.createOwner, {})
     expect(aliceId).not.toBe(bobId)
     expect(await t.run((ctx) => ctx.db.get(aliceId))).toMatchObject({ clerkId: "demo-owner-alice" })
 

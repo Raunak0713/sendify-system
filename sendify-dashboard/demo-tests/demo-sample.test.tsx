@@ -37,7 +37,7 @@ it("sends from the mounted owner's sample button and sees one durable inbox row 
   vi.stubEnv("NEXT_PUBLIC_CONVEX_URL", deployment)
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "fixture-owner" })
-  await owner.mutation(api.owner.createOwner, { name: "Fixture", email: "owner@example.test", profileImg: "" })
+  await owner.mutation(api.owner.createOwner, {})
   const { projectId } = await owner.mutation(api.project.createProject, { name: "Fixture inbox" })
   vi.stubEnv("DEMO_FEED_PROJECT_ID", projectId)
   vi.stubEnv("DEMO_FEED_SAMPLE_RECIPIENT_ID", "fixture-owner")

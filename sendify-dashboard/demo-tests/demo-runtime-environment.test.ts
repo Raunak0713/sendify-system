@@ -74,7 +74,7 @@ it("delivers the REST acceptance ID in the same deployment’s reactive inbox up
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "fixture-owner" })
   const recipient = backend.withIdentity({ subject: "fixture-recipient" })
-  await owner.mutation(api.owner.createOwner, { name: "Fixture", email: "owner@example.test", profileImg: "" })
+  await owner.mutation(api.owner.createOwner, {})
   const { projectId } = await owner.mutation(api.project.createProject, { name: "Fixture inbox" })
   const input = { projectId, userIds: ["fixture-recipient"], content: "Fixture message" }
 

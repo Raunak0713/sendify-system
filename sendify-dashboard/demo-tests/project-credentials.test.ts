@@ -9,7 +9,7 @@ const modules = import.meta.glob("../../sendify-test/convex/**/*.ts")
 it("projects expose display metadata and stop issuing or storing demo keys", async () => {
   const t = convexTest(schema, modules)
   const owner = t.withIdentity({ subject: "demo-owner" })
-  const ownerId = await owner.mutation(api.owner.createOwner, { name: "Demo", email: "", profileImg: "" })
+  const ownerId = await owner.mutation(api.owner.createOwner, {})
   const legacyId = await t.run((ctx) => ctx.db.insert("projects", {
     name: "Legacy",
     ownerId,
@@ -40,7 +40,7 @@ it("projects expose display metadata and stop issuing or storing demo keys", asy
 it("cleans legacy keys across pages with a repeatable cursor", async () => {
   const t = convexTest(schema, modules)
   const owner = t.withIdentity({ subject: "demo-batch-owner" })
-  const ownerId = await owner.mutation(api.owner.createOwner, { name: "Demo", email: "", profileImg: "" })
+  const ownerId = await owner.mutation(api.owner.createOwner, {})
   await t.run(async (ctx) => {
     for (let index = 0; index < 101; index += 1) {
       await ctx.db.insert("projects", {

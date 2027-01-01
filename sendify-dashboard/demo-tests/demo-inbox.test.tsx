@@ -41,7 +41,7 @@ it("renders the accepted notification in the mounted inbox and dismisses that sa
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "fixture-owner" })
   const recipient = backend.withIdentity({ subject: "fixture-recipient" })
-  await owner.mutation(api.owner.createOwner, { name: "Fixture", email: "owner@example.test", profileImg: "" })
+  await owner.mutation(api.owner.createOwner, {})
   const { projectId } = await owner.mutation(api.project.createProject, { name: "Fixture inbox" })
   const readInbox = () => recipient.query(api.member.getNotifications, { projectId })
   const listeners = new Set<() => void>()
