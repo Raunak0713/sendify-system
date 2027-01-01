@@ -133,3 +133,44 @@ it.each(["relay first", "history first"])(
     }
   },
 )
+
+it("carries live arrivals and confirmed removals across a superseded history request", async () => {
+  let finishFirstRefresh!: (response: Response) => void
+  let finishSecondRefresh!: (response: Response) => void
+  const fetchHistory = vi.fn()
+    .mockResolvedValueOnce(history("dismissed", "history-only"))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishFirstRefresh = resolve }))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { finishSecondRefresh = resolve }))
+  vi.stubGlobal("fetch", (url: string, options: RequestInit) => (
+    url.endsWith("/delete-notifications")
+      ? Promise.resolve(Response.json({ success: true }))
+      : fetchHistory(url, options)
+  ))
+
+  try {
+    render(<NotificationFeed userId="sync-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    const rowToDismiss = (await screen.findByText("Content for dismissed")).closest("li")!
+
+    await act(async () => { relay.refresh() })
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
+    await act(async () => relay.deliver({ notificationId: "live-only", content: "Content for live-only" }))
+    fireEvent.click(within(rowToDismiss).getByRole("button", { name: "Dismiss notification" }))
+    await waitFor(() => expect(screen.queryByText("Content for dismissed")).toBeNull())
+
+    await act(async () => { relay.refresh() })
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(3))
+    expect(fetchHistory.mock.calls[1][1].signal.aborted).toBe(true)
+    await act(async () => finishSecondRefresh(history("dismissed", "history-only", "second-snapshot")))
+    await act(async () => finishFirstRefresh(history("first-snapshot")))
+
+    expect(screen.getByText("Content for live-only")).toBeDefined()
+    expect(screen.getByText("Content for history-only")).toBeDefined()
+    expect(screen.getByText("Content for second-snapshot")).toBeDefined()
+    expect(screen.queryByText("Content for first-snapshot")).toBeNull()
+    expect(screen.queryByText("Content for dismissed")).toBeNull()
+    expect(screen.getByRole("button", { name: "Notifications (3 notifications)" })).toBeDefined()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

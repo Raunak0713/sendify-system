@@ -92,11 +92,13 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     if (!source.enabled || !network.lifetime || network.lifetime.signal.aborted) return
     if (cursor !== undefined && network.history) return
 
-    network.history?.controller.abort()
+    const superseded = network.history
+    superseded?.controller.abort()
     const request: HistoryRequest = {
       controller: new AbortController(),
-      received: new Map(),
-      dismissed: new Set(),
+      // The replacement snapshot can be stale for the same arrivals and removals.
+      received: new Map(superseded?.received),
+      dismissed: new Set(superseded?.dismissed),
     }
     network.history = request
     const { signal } = request.controller
