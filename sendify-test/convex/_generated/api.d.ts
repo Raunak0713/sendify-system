@@ -18,6 +18,7 @@ import type * as member from "../member.js";
 import type * as notification from "../notification.js";
 import type * as owner from "../owner.js";
 import type * as project from "../project.js";
+import type * as retention from "../retention.js";
 
 /**
  * A utility for referencing Convex functions in your app's API.
@@ -33,6 +34,7 @@ declare const fullApi: ApiFromModules<{
   notification: typeof notification;
   owner: typeof owner;
   project: typeof project;
+  retention: typeof retention;
 }>;
 export declare const api: FilterApi<
   typeof fullApi,

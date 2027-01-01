@@ -1,4 +1,4 @@
-import { internalMutation, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -135,36 +135,6 @@ export const dismissNotification = mutation({
 
       for (const link of links) {
         await ctx.db.delete(link._id);
-      }
-    }
-  },
-});
-
-export const deleteInactiveUsers = internalMutation({
-  handler: async (ctx) => {
-    const oneMinuteAgo = new Date(Date.now() - 60000); 
-
-    const members = await ctx.db.query("members").collect();
-
-    for (const member of members) {
-      const recentNotification = await ctx.db
-        .query("notificationMembers")
-        .withIndex("by_member", (q) => q.eq("memberId", member._id))
-        .order("desc")
-        .first();
-
-      if (!recentNotification || recentNotification._creationTime < oneMinuteAgo.getTime()) {
-        const notificationMembersToDelete = await ctx.db
-          .query("notificationMembers")
-          .withIndex("by_member", (q) => q.eq("memberId", member._id))
-          .collect();
-
-        for (const notificationMember of notificationMembersToDelete) {
-          await ctx.db.delete(notificationMember._id);
-        }
-
-        // Delete the member
-        await ctx.db.delete(member._id);
       }
     }
   },

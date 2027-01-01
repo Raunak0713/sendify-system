@@ -3,10 +3,6 @@ import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 
-crons.interval(
-  "delete inactive users",
-  { hours : 720 },
-  internal.member.deleteInactiveUsers
-)
+crons.interval("delete expired demo data", { hours: 1 }, internal.retention.sweep, {});
 
-export default crons
+export default crons;

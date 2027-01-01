@@ -21,7 +21,9 @@ export default defineSchema({
     ownerId: v.id("owners"),
     day: v.number(),
     recipientsSent: v.number(),
-  }).index("by_owner", ["ownerId"]),
+  })
+    .index("by_owner", ["ownerId"])
+    .index("by_day", ["day"]),
 
   demoSendRequests: defineTable({
     projectId: v.id("projects"),

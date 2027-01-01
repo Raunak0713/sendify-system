@@ -75,6 +75,24 @@ The inbox here is the demo's own component on its own backend. The published and
 candidate SDK packages are checked separately by `npm run test:sdk-server` and
 `scripts/smoke-sdk-client.mjs`.
 
+## Data retention
+
+An hourly Convex job deletes expired demo data in bounded batches. It keeps running
+until nothing expired is left, so a record is deleted within about an hour of expiring.
+
+| Data | Deleted |
+| --- | --- |
+| Notifications, with their text, links, and inbox entries | 30 days after the send |
+| Saved request keys for retries | 30 days after the send |
+| Recipients | Once they are 30 days old and have nothing in their inbox. A later send adds them again. |
+| Daily send counts | After the UTC day ends |
+| Projects and owners | Never by the job. Delete a project from the dashboard. |
+
+A notification sent to a deleted project expires on the same schedule. Each batch logs
+`demo_retention` with the number of records deleted. `done: true` marks the end of a run.
+To run it now, use `npx convex run retention:sweep`. To empty only your own inbox, select
+**Reset my inbox**.
+
 ## Verify a change
 
 ```bash
