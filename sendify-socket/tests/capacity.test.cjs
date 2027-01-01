@@ -89,6 +89,19 @@ test("the largest declared burst stays within the relay's latency targets and ex
       assert.ok(measured[name] <= target, `${name} was ${Math.round(measured[name])} ms, over the ${target} ms target`)
     }
 
+    // A cohort leaves and returns while every other subscription stays connected.
+    relay.process.send("start")
+    await once(relay.process, "message")
+    const cohort = sockets.slice(0, registrationsDuringBurst)
+    for (const socket of cohort) socket.disconnect()
+    const returned = await Promise.all(cohort.map((_, index) => register("returning", `reader${index}`)))
+    relay.process.send("stop")
+    const [churn] = await once(relay.process, "message")
+    const reconnectP95 = percentile(returned, 0.95)
+    t.diagnostic(`${cohort.length} of ${sockets.length} reconnected: ${Math.round(reconnectP95)} ms p95, ${Math.round(churn.p99)} ms event-loop p99`)
+    assert.ok(reconnectP95 <= targets.registrationP95)
+    assert.ok(churn.p99 <= targets.eventLoopP99)
+
     const excess = await publish("project0", publicationsPerProject)
     assert.equal(excess.response.status, 429)
     assert.equal(excess.body.code, "RELAY_OVERLOADED")
