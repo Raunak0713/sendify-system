@@ -25,6 +25,18 @@ In the [dashboard](https://sendify.100xbuild.com/dashboard/projects), open **Pro
 | `SENDIFY_PROJECT_ID` | Selects the project. It grants no access by itself. | Server, and the browser as the feed's `projectId`. |
 | `SENDIFY_BASE_URL` | Selects the Sendify API the sender calls. | Server, and the browser as the feed's `baseUrl`. |
 
+### Use one project per environment
+
+A recipient is identified by the project ID and your account ID together. The same account ID in two projects has two separate inboxes, and a send key works only for its own project.
+
+| Environment | Project and key | API and relay |
+| --- | --- | --- |
+| Local and automated tests | A sandbox project with synthetic recipients | The sandbox deployment, or the hosted service |
+| Preview | A preview project, never the production key | The same pair for the sender and the feed |
+| Production | The production project | The production pair |
+
+Change the project ID, send key, and URLs together. A key from one environment with another environment's project ID is rejected with `UNAUTHORIZED`.
+
 ## Create the sender
 
 Save this on the server as `lib/sendify.ts`. With the default Next.js TypeScript alias, server modules can import it as `@/lib/sendify`. If you use a `src` directory, place it in `src/lib` and point the alias at `src`.
