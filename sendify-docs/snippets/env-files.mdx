@@ -1,0 +1,18 @@
+Commit a template that holds names only.
+
+```dotenv .env.example
+# Server only. Create the key under Project Credentials in the dashboard.
+SENDIFY_API_KEY=
+SENDIFY_PROJECT_ID=
+# Optional. Leave empty to use the hosted API.
+SENDIFY_BASE_URL=
+```
+
+Keep real values out of source control.
+
+```gitignore .gitignore
+.env*
+!.env.example
+```
+
+For local development, copy the template to `.env.local` and fill it in. In a deployment, set the same names in your host's secret store. Never add the `NEXT_PUBLIC_` prefix to the send key, because Next.js puts those values in browser code.

@@ -1,181 +1,22 @@
 ---
 title: "Testing"
-description: "Send a synthetic notification through a server route and confirm receipt in the browser."
+description: "Check sends, live updates, and recovery before you release."
 ---
 
-Follow the [installation guide](/installation) and copy the [Inbox component](/component#mount-the-feed). This fixture uses Next.js App Router, a dedicated Sendify dashboard and relay, and an isolated Convex deployment for that dashboard. Configure Clerk in the test app and dashboard with the same fixture Clerk instance and configure the dashboard Convex deployment to verify the Clerk `convex` JWT template. Sign in with the synthetic account that owns the fixture project.
+Run these checks in a sandbox project with synthetic recipients. The [Quickstart](/quickstart) provides the test page they use. Keep that page and its routes out of your production app.
 
-Set these additional values in the test app's `.env.local`:
+## Check the whole path
 
-| Setting | Value |
-| --- | --- |
-| `SENDIFY_TEST_RECIPIENT_ID` | The synthetic project owner's Clerk user ID. This also enables the test route. |
-| `SENDIFY_CONVEX_URL` | The fixture dashboard's Convex deployment URL. Install `convex` in the test app. |
-| `SENDIFY_BASE_URL` | The fixture dashboard origin. Configure the [server sender](/installation) to use the same origin. |
-| `SENDIFY_SOCKET_URL` | The relay origin for that dashboard. Configure the dashboard and relay to allow the test app's origin. |
+1. Open the inbox and send a test notification. It should appear without a reload.
+2. Reload. The notification should still be there.
+3. Sign in as a second synthetic recipient. Their inbox should stay empty.
+4. In the browser's Network panel, confirm that history and relay requests carry a recipient session and that the send key appears nowhere.
 
-Keep this page and these routes in the test app. Use a send key from the same fixture project and keep it in the server environment.
+## Check recovery
 
-## Restrict the fixture to the signed-in synthetic account
+1. Stop the relay and send another notification. The send should still be accepted, and the feed should show that live updates are offline.
+2. Start the relay. The feed should reconnect and load the notification from history once.
+3. Repeat a send with the same [idempotency key](/reference#retry-a-send). The result should carry the same `notificationId`, and the inbox should show one row.
+4. Dismiss one of two notifications and reload. The other should remain.
 
-```ts lib/sendify-fixture.ts
-import "server-only";
-import { auth } from "@clerk/nextjs/server";
-
-export async function getFixtureSession() {
-  const recipientId = process.env.SENDIFY_TEST_RECIPIENT_ID;
-  const projectId = process.env.SENDIFY_PROJECT_ID;
-  const session = await auth();
-
-  if (!recipientId || !projectId || session.userId !== recipientId) return null;
-  return { recipientId, projectId, getToken: session.getToken };
-}
-```
-
-## Send from a server route
-
-The browser sends an authenticated same-origin POST with an empty body. The route chooses the configured project, signed-in fixture recipient, and message.
-
-```ts app/api/sendify/test/route.ts
-import { sendify } from "@/lib/sendify";
-import { getFixtureSession } from "@/lib/sendify-fixture";
-
-export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(request.url).origin) {
-    return new Response(null, { status: 403 });
-  }
-
-  const fixture = await getFixtureSession();
-  if (!fixture) return new Response(null, { status: 403 });
-
-  try {
-    const result = await sendify.sendNotifications(
-      [fixture.recipientId],
-      "This is a Sendify test notification.",
-    );
-    if (!result.success || !result.notificationId) {
-      return new Response(null, { status: 502 });
-    }
-    return Response.json({ notificationId: result.notificationId });
-  } catch {
-    return new Response(null, { status: 502 });
-  }
-}
-```
-
-## Issue a scoped session for the inbox
-
-The fixture owner signs the Convex request using their authenticated Clerk session. The Sendify backend verifies project ownership before storing the recipient scope. Only the short-lived recipient proof is returned to the browser.
-
-```ts app/api/sendify/session/route.ts
-import { createHash, randomBytes } from "node:crypto";
-import { ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
-import { getFixtureSession } from "@/lib/sendify-fixture";
-
-const issueSession = makeFunctionReference<
-  "mutation",
-  { projectId: string; developerUserId: string; tokenDigest: string },
-  number | null
->("recipientSession:createRecipientSession");
-
-const headers = { "Cache-Control": "no-store" };
-
-export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(request.url).origin) {
-    return new Response(null, { status: 403, headers });
-  }
-
-  const fixture = await getFixtureSession();
-  if (!fixture) return new Response(null, { status: 403, headers });
-
-  const convexUrl = process.env.SENDIFY_CONVEX_URL;
-  if (!convexUrl) return new Response(null, { status: 503, headers });
-
-  try {
-    const token = await fixture.getToken({ template: "convex" });
-    if (!token) return new Response(null, { status: 401, headers });
-
-    const client = new ConvexHttpClient(convexUrl);
-    client.setAuth(token);
-    const recipientSession = randomBytes(32).toString("base64url");
-    const tokenDigest = createHash("sha256").update(recipientSession).digest("hex");
-    const expiresAt = await client.mutation(issueSession, {
-      projectId: fixture.projectId,
-      developerUserId: fixture.recipientId,
-      tokenDigest,
-    });
-    if (expiresAt === null) return new Response(null, { status: 403, headers });
-
-    return Response.json({ recipientSession, expiresAt }, { headers });
-  } catch {
-    return new Response(null, { status: 502, headers });
-  }
-}
-```
-
-## Open the inbox and send
-
-```tsx components/send-test-button.tsx
-"use client";
-
-import { useState } from "react";
-
-export function SendTestButton() {
-  const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState("");
-
-  async function sendTest() {
-    setPending(true);
-    setStatus("");
-    try {
-      const response = await fetch("/api/sendify/test", { method: "POST" });
-      if (!response.ok) throw new Error("Test send failed");
-      const { notificationId } = await response.json();
-      setStatus(`Test accepted (${notificationId}). Check your inbox.`);
-    } catch {
-      setStatus("The test notification could not be sent.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <>
-      <button type="button" disabled={pending} onClick={sendTest}>
-        Send test notification
-      </button>
-      <p role="status">{status}</p>
-    </>
-  );
-}
-```
-
-```tsx app/testing/page.tsx
-import { Inbox } from "@/components/inbox";
-import { SendTestButton } from "@/components/send-test-button";
-import { getFixtureSession } from "@/lib/sendify-fixture";
-
-export default async function TestingPage() {
-  const fixture = await getFixtureSession();
-  if (!fixture) return <p>Sign in as the configured fixture account.</p>;
-
-  const baseUrl = process.env.SENDIFY_BASE_URL;
-  const socketUrl = process.env.SENDIFY_SOCKET_URL;
-  if (!baseUrl || !socketUrl) return <p>Configure the fixture dashboard and relay URLs.</p>;
-
-  return (
-    <>
-      <Inbox
-        projectId={fixture.projectId}
-        recipientId={fixture.recipientId}
-        baseUrl={baseUrl}
-        socketUrl={socketUrl}
-      />
-      <SendTestButton />
-    </>
-  );
-}
-```
-
-Open `/testing` and open the notification bell. Select **Send test notification** and confirm the test appears in the inbox. Reload and open the inbox again to verify that the accepted notification is still there. In the browser's Network panel, check that the test request carries the app session and that history and relay requests carry scoped recipient proof. The project send key is used only in the server's request to Sendify.
+If a check fails, use the [error and recovery tables](/reference).

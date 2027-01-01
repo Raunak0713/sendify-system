@@ -1,0 +1,137 @@
+---
+title: "Quickstart"
+description: "Go from an empty Next.js app to a visible notification on one page."
+---
+
+import EnvFiles from "/snippets/env-files.mdx";
+import FixtureSession from "/snippets/fixture-session.mdx";
+import Inbox from "/snippets/inbox.mdx";
+import InstallSdk from "/snippets/install-sdk.mdx";
+import SendTestButton from "/snippets/send-test-button.mdx";
+import Sender from "/snippets/sender.mdx";
+import SessionRoute from "/snippets/session-route.mdx";
+import TestSendRoute from "/snippets/test-send-route.mdx";
+import TestingPage from "/snippets/testing-page.mdx";
+
+You will build a test page with a notification bell and a send button. It uses synthetic data and your own sandbox deployment of Sendify, so no production credential is involved.
+
+## Before you start
+
+You need:
+
+- Node.js 22.12 or later and a Next.js 15 app that uses the App Router, TypeScript, and the default `@/*` alias. To create one, run `npx create-next-app@15 sendify-quickstart --ts --app --no-src-dir --import-alias "@/*"`.
+- A sandbox Sendify dashboard, relay, and Convex deployment. Follow [Self-hosting](/self-hosting).
+- The Clerk instance used by that dashboard, with one synthetic account.
+
+## 1. Create a project
+
+Sign in to your sandbox dashboard with the synthetic account and create a project. Open **Project Credentials**, copy the project ID, and select **Create send key**.
+
+**Checkpoint:** you have a project ID and a send key.
+
+## 2. Install the packages
+
+<InstallSdk />
+
+```bash
+npm install @clerk/nextjs@6 convex
+```
+
+## 3. Add your settings
+
+<EnvFiles />
+
+Add these values to the quickstart app's `.env.local` too.
+
+```dotenv .env.local
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=<sandbox Clerk publishable key>
+CLERK_SECRET_KEY=<sandbox Clerk secret key>
+SENDIFY_TEST_RECIPIENT_ID=<Clerk user ID of the synthetic account>
+SENDIFY_CONVEX_URL=<Convex URL of the sandbox dashboard>
+SENDIFY_BASE_URL=<origin of the sandbox dashboard>
+SENDIFY_SOCKET_URL=<origin of the sandbox relay>
+```
+
+Allow this app's origin, such as `http://localhost:3001`, in the dashboard's `SENDIFY_EMBED_ORIGINS` and the relay's `FRONTEND_URL`.
+
+**Checkpoint:** `git status` lists `.env.example` and does not list `.env.local`.
+
+## 4. Add sign-in
+
+```ts middleware.ts
+import { clerkMiddleware } from "@clerk/nextjs/server";
+
+export default clerkMiddleware();
+
+export const config = {
+  matcher: ["/((?!_next|.*\\..*).*)", "/api/(.*)"],
+};
+```
+
+```tsx app/layout.tsx
+import { ClerkProvider, SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <ClerkProvider>
+      <html lang="en">
+        <body>
+          <SignedOut><SignInButton /></SignedOut>
+          <SignedIn><UserButton /></SignedIn>
+          {children}
+        </body>
+      </html>
+    </ClerkProvider>
+  );
+}
+```
+
+<FixtureSession />
+
+## 5. Add the sender and a test route
+
+<Sender />
+
+<TestSendRoute />
+
+## 6. Issue a session for the inbox
+
+This server route exchanges the signed-in account for a short-lived session that can read one inbox. Your sandbox verifies that the account owns the project before it stores the session.
+
+<SessionRoute />
+
+## 7. Add the inbox and the button
+
+<Inbox />
+
+<SendTestButton />
+
+This page passes the inbox its project, recipient, and endpoints.
+
+<TestingPage />
+
+## 8. Send a notification
+
+Start the app on the origin you allowed.
+
+```bash
+npm run dev -- --port 3001
+```
+
+1. Open `http://localhost:3001/testing` and sign in with the synthetic account. **Checkpoint:** you see a bell and **Send test notification**.
+2. Open the bell. **Checkpoint:** the inbox is empty and shows **Live updates on**.
+3. Select **Send test notification**. **Checkpoint:** the page shows `Test accepted`, and the bell's count changes to 1 without a reload. Open the bell to read **This is a Sendify test notification.**
+4. Reload and open the bell. **Checkpoint:** the same notification is still there.
+
+## If something doesn't work
+
+| What you see | What to check |
+| --- | --- |
+| `Set SENDIFY_API_KEY in the server environment.` | Add the named setting to `.env.local` and restart the app. |
+| **Sign in as the configured fixture account.** | Sign in, and compare `SENDIFY_TEST_RECIPIENT_ID` with your Clerk user ID. |
+| **The test notification could not be sent.** | Use a send key and project ID from the same project, and the dashboard origin in `SENDIFY_BASE_URL`. |
+| The bell asks you to sign in to reconnect | Check `SENDIFY_CONVEX_URL`, the Clerk `convex` JWT template, and that the synthetic account owns the project. |
+| The inbox shows **Live updates temporarily offline** | Check `SENDIFY_SOCKET_URL` and the relay's `FRONTEND_URL`. Accepted notifications still appear after a reload. |
+| `Test accepted`, but nothing in the inbox | Confirm the inbox and sender use the same project ID. Then [trace the send](/reference#get-support). |
+
+Next, replace the test route with a [real send](/send-notification) and connect the feed to [your own accounts](/component).

@@ -19,7 +19,7 @@ Expose a same-origin `POST /api/sendify/session` route in your application. For 
 2. Have your trusted backend issue a session for that project and recipient. The Sendify dashboard's `POST /api/v1/recipient-session` accepts `{ projectId, developerUserId }` and requires authenticated Sendify project-owner access. Use a project-owner integration on your server. Keep that identity and the send key out of the browser.
 3. Return only `{ recipientSession, expiresAt }` with `Cache-Control: no-store`. Return HTTP 401 for a signed-out caller and HTTP 403 for an account outside the project. The browser sends no recipient or project override to your route.
 
-If you operate the Sendify backend yourself, an authenticated project-owner backend can also issue sessions through the owner-checked Convex mutation `recipientSession:createRecipientSession`. The [testing guide](/testing) includes a synthetic fixture for that setup. In a customer-facing application, authenticate customers in your app and keep the project-owner session with the trusted backend that issues their scoped recipient sessions.
+If you operate the Sendify backend yourself, an authenticated project-owner backend can also issue sessions through the owner-checked Convex mutation `recipientSession:createRecipientSession`. The [Quickstart](/quickstart) includes a synthetic fixture for that setup. In a customer-facing application, authenticate customers in your app and keep the project-owner session with the trusted backend that issues their scoped recipient sessions.
 
 ## Mount the feed
 
