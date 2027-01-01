@@ -103,6 +103,29 @@ it("renders the accepted notification in the mounted inbox and dismisses that sa
 const row = (id: string, content: string, _creationTime = 1_700_000_000_000) =>
   ({ _id: id, _creationTime, projectId: "fixture-project", content })
 
+it("keeps both rows and explains recovery when a dismissal is rejected, then removes one on retry", async () => {
+  let history = { notifications: [row("first", "First notice"), row("second", "Second notice")], nextCursor: null }
+  useQuery.mockImplementation(() => history)
+  const dismiss = vi.fn().mockRejectedValueOnce(new Error("Synthetic outage"))
+    .mockImplementation(async ({ notificationId }) => {
+      history = { ...history, notifications: history.notifications.filter(({ _id }) => _id !== notificationId) }
+    })
+  useMutation.mockReturnValue(dismiss)
+
+  render(<NotificationFeed projectId="fixture-project" />)
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+  const [dismissFirst] = screen.getAllByRole("button", { name: "Dismiss notification" })
+  fireEvent.click(dismissFirst)
+  expect((await screen.findByRole("alert")).textContent).toContain("still in your inbox")
+  expect(screen.getByText("First notice")).toBeTruthy()
+  expect(screen.getByText("Second notice")).toBeTruthy()
+
+  fireEvent.click(dismissFirst)
+  await waitFor(() => expect(screen.queryByText("First notice")).toBeNull())
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(screen.getByText("Second notice")).toBeTruthy()
+})
+
 it("keeps loaded rows visible while it loads older ones", () => {
   const newest = { notifications: [row("new", "New notice")], nextCursor: "1:older" }
   const longer = { notifications: [row("new", "New notice"), row("old", "Old notice", 1_600_000_000_000)], nextCursor: null }

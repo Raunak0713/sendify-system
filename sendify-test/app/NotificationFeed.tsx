@@ -83,7 +83,7 @@ function RecipientFeed({ projectId }: { projectId: string }) {
         <PopoverContent align="start" className="mt-2 w-[min(420px,calc(100vw-3rem))] overflow-hidden rounded-xl border-gray-200 bg-white p-0 shadow-2xl">
           <h1 className="border-b border-gray-200 p-4 font-medium text-gray-800">Notifications</h1>
           <div className="max-h-[350px] min-h-32 overflow-y-auto bg-gray-50 p-3">
-            {dismissError && <p role="alert" className="p-2 text-sm text-red-700">Could not dismiss the notification.</p>}
+            {dismissError && <p role="alert" className="p-2 text-sm text-red-700">Could not dismiss the notification. It is still in your inbox. Check your connection and try again.</p>}
             {!notifications?.length ? (
               <p className="p-4 text-sm text-gray-600">{notifications ? "No notifications yet" : "Loading notifications…"}</p>
             ) : (
