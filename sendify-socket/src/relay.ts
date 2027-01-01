@@ -21,6 +21,8 @@ export type Publication = {
   buttonUrl?: string
 }
 
+type RoutingSummary = { offeredRecipientCount: number; offlineRecipientCount: number }
+
 type RelayOptions = {
   publisherToken: string
   frontendOrigin: string
@@ -42,7 +44,7 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
 
   // The worker can retry after fanout if it misses the relay response.
-  const recentlyPublished = new Map<string, number>()
+  const recentlyPublished = new Map<string, { expiresAt: number; routing: RoutingSummary }>()
   const replayWindow = 10 * 60_000
   const maxRecentPublications = 50_000
 
@@ -123,31 +125,37 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
       }
 
       const now = Date.now()
-      for (const [id, expiresAt] of recentlyPublished) {
+      for (const [id, { expiresAt }] of recentlyPublished) {
         if (expiresAt > now) break
         recentlyPublished.delete(id)
       }
-      if (recentlyPublished.has(notificationId)) {
-        res.status(200).json({ message: "Notification published", notificationId })
+      const recent = recentlyPublished.get(notificationId)
+      if (recent) {
+        res.status(200).json({ message: "Live routing processed", notificationId, routing: recent.routing })
         return
       }
       if (recentlyPublished.size >= maxRecentPublications) {
         const oldest = recentlyPublished.keys().next().value
         if (oldest !== undefined) recentlyPublished.delete(oldest)
       }
-      recentlyPublished.set(notificationId, now + replayWindow)
-
-      for (const userId of new Set<string>(userIds)) {
+      const recipients = new Set<string>(userIds)
+      let offeredRecipientCount = 0
+      for (const userId of recipients) {
+        let offered = false
         const room = io.sockets.adapter.rooms.get(roomFor(projectId, userId))
         for (const socketId of room ?? []) {
           const socket = io.sockets.sockets.get(socketId)
           if (socket && socket.data.scope.expiresAt > now) {
             socket.emit("new-notification", { notificationId, content, buttonText, buttonUrl, timestamp })
+            offered = true
           }
         }
+        if (offered) offeredRecipientCount++
       }
 
-      res.status(200).json({ message: "Notification published", notificationId })
+      const routing = { offeredRecipientCount, offlineRecipientCount: recipients.size - offeredRecipientCount }
+      recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
+      res.status(200).json({ message: "Live routing processed", notificationId, routing })
     },
   )
 

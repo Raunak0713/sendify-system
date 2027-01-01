@@ -71,6 +71,11 @@ it("acknowledges a recovered publication without offering the same notification 
     const firstDelivery = new Promise((resolve) => socket.once("new-notification", resolve))
     expect((await publish(first)).status).toBe(200)
     await firstDelivery
+    const recipientSocket = socket.id && relay.io.sockets.sockets.get(socket.id)
+    if (!recipientSocket) throw new Error("Expected the fixture recipient to be connected")
+    for (const room of recipientSocket.rooms) {
+      if (room !== recipientSocket.id) await recipientSocket.leave(room)
+    }
 
     // Simulate a stopped worker after the relay offered the notification but before completion.
     const expiredAt = Date.now() - 1
@@ -85,7 +90,11 @@ it("acknowledges a recovered publication without offering the same notification 
       notificationId: first.notificationId, content: first.content, timestamp: first.timestamp,
     }])
     const published = await backend.run(({ db }) => db.get(outboxId))
-    expect(published).toMatchObject({ attempts: 2, publishedAt: expect.any(Number) })
+    expect(published).toMatchObject({
+      attempts: 2,
+      publishedAt: expect.any(Number),
+      routing: { offeredRecipientCount: 1, offlineRecipientCount: 0 },
+    })
     expect(published?.nextAttemptAt).toBeUndefined()
     expect(published?.failure).toBeUndefined()
   } finally {

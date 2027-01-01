@@ -34,6 +34,25 @@ function canRetry(failure: Infer<typeof relayFailure>) {
   return status === 408 || status === 429 || (status >= 500 && status < 600)
 }
 
+const routingSummary = v.object({
+  offeredRecipientCount: v.number(),
+  offlineRecipientCount: v.number(),
+})
+
+function readRoutingSummary(value: unknown, notificationId: string, recipientCount: number) {
+  if (typeof value !== "object" || value === null || !("notificationId" in value) ||
+      value.notificationId !== notificationId || !("routing" in value)) return
+  const routing = value.routing
+  if (typeof routing !== "object" || routing === null ||
+      !("offeredRecipientCount" in routing) || !("offlineRecipientCount" in routing)) return
+  const { offeredRecipientCount, offlineRecipientCount } = routing
+  if (typeof offeredRecipientCount !== "number" || typeof offlineRecipientCount !== "number" ||
+      !Number.isSafeInteger(offeredRecipientCount) || !Number.isSafeInteger(offlineRecipientCount) ||
+      offeredRecipientCount < 0 || offlineRecipientCount < 0 ||
+      offeredRecipientCount + offlineRecipientCount !== recipientCount) return
+  return { offeredRecipientCount, offlineRecipientCount }
+}
+
 const publicationArgs = v.object({
   outboxId: v.string(),
   attempt: v.number(),
@@ -131,9 +150,10 @@ export const complete = internalMutation({
     attempt: v.number(),
     published: v.boolean(),
     failure: v.optional(relayFailure),
+    routing: v.optional(routingSummary),
   },
   returns: v.null(),
-  handler: async (ctx, { outboxId, attempt, published, failure }) => {
+  handler: async (ctx, { outboxId, attempt, published, failure, routing }) => {
     const entry = await ctx.db.get(outboxId)
     const now = Date.now()
     if (entry?.claimExpiresAt === undefined || entry.claimExpiresAt <= now || entry.attempts !== attempt) return null
@@ -145,7 +165,7 @@ export const complete = internalMutation({
 
 
     if (published) {
-      await ctx.db.patch(outboxId, { ...releaseDelivery, publishedAt: now })
+      await ctx.db.patch(outboxId, { ...releaseDelivery, publishedAt: now, routing })
       return null
     }
 
@@ -209,6 +229,7 @@ export const dispatch = internalAction({
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), publishDeadline)
     let failure: Infer<typeof relayFailure> | undefined
+    let routing: Infer<typeof routingSummary> | undefined
     try {
       const response = await fetch(`${relayUrl}/send-notification`, {
         method: "POST",
@@ -221,7 +242,15 @@ export const dispatch = internalAction({
         },
         body: JSON.stringify({ ...claimed.payload, outboxId, attempt }),
       })
-      if (!response.ok) failure = { reason: "relay_response", status: response.status }
+      if (!response.ok) {
+        failure = { reason: "relay_response", status: response.status }
+      } else if (response.headers.get("Content-Type")?.includes("application/json")) {
+        const receipt: unknown = await response.json().catch((error: unknown) => {
+          if (controller.signal.aborted) throw error
+          return null
+        })
+        routing = readRoutingSummary(receipt, claimed.payload.notificationId, claimed.payload.userIds.length)
+      }
     } catch {
       failure = { reason: controller.signal.aborted ? "relay_timeout" : "relay_unreachable" }
     } finally {
@@ -234,7 +263,7 @@ export const dispatch = internalAction({
       ...(failure?.status !== undefined ? { status: failure.status } : {}),
     })
     await ctx.runMutation(internal.outbox.complete, {
-      outboxId, attempt, published: failure === undefined, failure,
+      outboxId, attempt, published: failure === undefined, failure, routing,
     })
     return null
   },

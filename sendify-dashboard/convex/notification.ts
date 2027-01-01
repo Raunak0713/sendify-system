@@ -16,10 +16,21 @@ import { notificationFields } from "./notificationFields"
 import { isNotificationRequestId } from "../lib/notification-telemetry"
 import { HISTORY_PAGE_SIZE } from "../lib/history-pagination"
 
+const liveDispatch = v.union(
+  v.object({ status: v.literal("pending") }),
+  v.object({ status: v.literal("unavailable") }),
+  v.object({
+    status: v.literal("processed"),
+    offeredRecipientCount: v.optional(v.number()),
+    offlineRecipientCount: v.optional(v.number()),
+  }),
+)
+
 const projectHistoryRow = v.object({
   ...notificationFields.fields,
   acceptedRecipientCount: v.optional(v.number()),
   recipientCount: v.optional(v.number()),
+  liveDispatch: v.optional(liveDispatch),
 })
 
 type ProjectHistoryDates = { from?: number; before?: number }
@@ -29,6 +40,17 @@ function toProjectHistoryRow(notification: Doc<"notifications">): typeof project
   const { acceptedRecipientCount } = notification
   if (acceptedRecipientCount === undefined) return notification
   return { ...notification, recipientCount: acceptedRecipientCount }
+}
+
+async function toProjectHistoryRowWithDispatch(ctx: QueryCtx, notification: Doc<"notifications">) {
+  const row = toProjectHistoryRow(notification)
+  const dispatch = await ctx.db.query("notificationOutbox")
+    .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
+    .first()
+  if (!dispatch || dispatch.projectId !== notification.projectId) return row
+  if (dispatch.failure) return { ...row, liveDispatch: { status: "unavailable" as const } }
+  if (dispatch.publishedAt === undefined) return { ...row, liveDispatch: { status: "pending" as const } }
+  return { ...row, liveDispatch: { status: "processed" as const, ...dispatch.routing } }
 }
 
 async function readProjectHistory(
@@ -68,7 +90,8 @@ export const getNotificationPageByProject = query({
   }),
   handler: async (ctx, { projectId, paginationOpts, from, before }) => {
     const results = await readProjectHistory(ctx, projectId, paginationOpts, { from, before })
-    return { ...results, page: results.page.map(toProjectHistoryRow) }
+    const page = await Promise.all(results.page.map((notification) => toProjectHistoryRowWithDispatch(ctx, notification)))
+    return { ...results, page }
   },
 })
 
@@ -84,7 +107,7 @@ export const getNotificationByProjectReference = query({
     if (from !== undefined && notification._creationTime < from) return null
     if (before !== undefined && notification._creationTime >= before) return null
 
-    return toProjectHistoryRow(notification)
+    return toProjectHistoryRowWithDispatch(ctx, notification)
   },
 })
 

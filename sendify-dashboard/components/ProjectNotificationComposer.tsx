@@ -150,7 +150,7 @@ export function ProjectNotificationComposer({
       setReview(null)
       if (isBulk) onBulkAccepted(recipients.length)
       onClose()
-      toast.success("Notification queued for delivery", toastStyles.success)
+      toast.success("Notification accepted", toastStyles.success)
     } catch (error) {
       setSendError(sendFailureMessage(error))
     } finally {

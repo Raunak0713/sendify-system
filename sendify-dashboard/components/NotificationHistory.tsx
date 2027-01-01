@@ -148,7 +148,7 @@ function HistoryResults({ projectId, filter, onSendTest }: {
         </div>
         <p className="text-white font-medium mb-1">{filtered ? "No matching notifications" : "No notifications yet"}</p>
         <p className="text-sm text-[#9A9A9A] max-w-sm">
-          {filtered ? "Change the dates or notification reference and try again." : "Notifications sent to this project will appear here."}
+          {filtered ? "Change the dates or notification reference and try again." : "Notifications accepted for this project will appear here."}
         </p>
         {!filtered && <Button className="mt-4" variant="outline" onClick={onSendTest}>Go to test send</Button>}
       </div>
@@ -207,6 +207,10 @@ function HistoryItem({ notification: n }: { notification: HistoryRow }) {
             <dd className="text-white">{n.acceptedRecipientCount === undefined ? "Recorded" : "Accepted"}</dd>
           </div>
           <div>
+            <dt>Live update</dt>
+            <dd className="text-white"><LiveDispatch dispatch={n.liveDispatch} /></dd>
+          </div>
+          <div>
             <dt>Notification reference</dt>
             <dd className="break-all font-mono text-white">{n._id}</dd>
           </div>
@@ -220,4 +224,15 @@ function HistoryItem({ notification: n }: { notification: HistoryRow }) {
       </details>
     </li>
   )
+}
+
+
+function LiveDispatch({ dispatch }: { dispatch: HistoryRow["liveDispatch"] }) {
+  if (dispatch?.status === "pending") return "Live update queued"
+  if (dispatch?.status === "unavailable") return "Live update unavailable"
+  if (dispatch?.status !== "processed" || dispatch.offeredRecipientCount === undefined) {
+    return "Live routing details unavailable"
+  }
+
+  return <>{dispatch.offeredRecipientCount} offered a live update · {dispatch.offlineRecipientCount} without an active connection</>
 }

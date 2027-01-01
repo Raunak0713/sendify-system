@@ -115,6 +115,10 @@ export default defineSchema({
     nextAttemptAt: v.optional(v.number()),
     claimExpiresAt: v.optional(v.number()),
     publishedAt: v.optional(v.number()),
+    routing: v.optional(v.object({
+      offeredRecipientCount: v.number(),
+      offlineRecipientCount: v.number(),
+    })),
     failure: v.optional(v.object({
       at: v.number(),
       reason: v.string(),
@@ -122,6 +126,7 @@ export default defineSchema({
     })),
   })
     .index("by_project_and_intent", ["projectId", "idempotencyKey"])
+    .index("by_notification", ["notificationId"])
     .index("by_next_attempt", ["nextAttemptAt"]),
 
   members: defineTable({

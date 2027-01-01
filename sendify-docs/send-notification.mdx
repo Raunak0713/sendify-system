@@ -20,7 +20,7 @@ export async function notifyAuction(recipientIds: string[], auctionId: string) {
 }
 ```
 
-The send response reports acceptance and can include a notification ID. To display notifications for a signed-in account, follow the [authenticated feed setup](/component). The account ID routes notifications within the project. A verified recipient session authorizes history, dismissal, and live subscriptions.
+A send can return a notification ID with `delivery: "queued"` after the notification and its dispatch job are stored. The project history shows **Accepted** for durable sends and lists their live routing details separately. Routing counts distinguish recipients offered a live update through an active connection from recipients without an active connection at the time of routing. **Live update unavailable** means dispatch failed after acceptance. Recipients can still retrieve the accepted notification through history. An offer does not confirm device receipt or that someone read the notification. To display notifications for a signed-in account, follow the [authenticated feed setup](/component). The account ID routes notifications within the project. A verified recipient session authorizes history, dismissal, and live subscriptions.
 
 ## Send limits and action links
 

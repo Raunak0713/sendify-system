@@ -313,7 +313,7 @@ it.each([
     expect(composer.getByRole("textbox", { name: "Message" })).toHaveValue(content)
   }
   await user.click(composer.getByRole("button", { name: submit }))
-  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification queued for delivery", expect.anything()))
+  await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification accepted", expect.anything()))
 
   expect(requestKeys).toEqual([expect.any(String), requestKeys[0]])
   expect(acceptanceIds).toEqual([expect.any(String), acceptanceIds[0]])
@@ -371,7 +371,7 @@ it("recovers a project history query without losing its filter and opens the sam
         if (failReference) throw new Error("Synthetic upstream history trace")
         return {
           _id: "known-reference", projectId, _creationTime: Date.now(),
-          content: "Matching notification", acceptedRecipientCount: 1,
+          content: "Matching notification", acceptedRecipientCount: 1, liveDispatch: { status: "unavailable" },
         }
       default:
         throw new Error("Unexpected project history fixture query")
@@ -390,6 +390,10 @@ it("recovers a project history query without losing its filter and opens the sam
   expect(screen.getByRole("searchbox", { name: "Notification reference" })).toHaveValue("known-reference")
   expect(screen.getByRole("region", { name: "History results" })).toHaveFocus()
   expect(screen.getByText("Matching notification")).toBeVisible()
+  await user.click(screen.getByText("Details", { selector: "summary" }))
+  expect(screen.getByText("Accepted", { selector: "dd" })).toBeVisible()
+  expect(screen.getByText("Live update unavailable")).toBeVisible()
+  expect(screen.queryByText("Delivered")).not.toBeInTheDocument()
 
   historyStatus = "Exhausted"
   await user.click(screen.getByRole("button", { name: "Clear filters" }))

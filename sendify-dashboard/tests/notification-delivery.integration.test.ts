@@ -64,7 +64,7 @@ async function setup() {
   const relay = vi.fn<typeof fetch>()
   vi.stubGlobal("fetch", relay)
 
-  function request(key: string, content = originalContent) {
+  function request(key: string, content = originalContent, userIds = [recipient]) {
     return send(new NextRequest("https://delivery.example.test/api/v1/send-notifications", {
       method: "POST",
       headers: {
@@ -73,7 +73,7 @@ async function setup() {
         "X-API-Key": serviceKey,
         "X-Project-ID": projectId,
       },
-      body: JSON.stringify({ projectId, userIds: [recipient], content }),
+      body: JSON.stringify({ projectId, userIds, content }),
     }))
   }
 
@@ -100,7 +100,7 @@ async function setup() {
     }))
   }
 
-  return { backend, relay, projectId, request, historyIds, bringRelayOnline, outboxState }
+  return { backend, owner, relay, projectId, request, historyIds, bringRelayOnline, outboxState }
 }
 
 it("commits acceptance before live dispatch and publishes the same stored ID", async () => {
@@ -248,7 +248,7 @@ it("keeps a lost acceptance durable through a relay outage and resumes without a
 })
 
 it.each([302, 403])("records a permanent HTTP %s rejection without another debit or relay attempt", async (status) => {
-  const { backend, relay, request, historyIds, outboxState } = await setup()
+  const { backend, owner, projectId, relay, request, historyIds, outboxState } = await setup()
   relay.mockResolvedValue(new Response(null, { status, headers: { Location: "https://redirect.example.test" } }))
 
   const response = await request("permanent-relay-failure")
@@ -279,6 +279,8 @@ it.each([302, 403])("records a permanent HTTP %s rejection without another debit
   expect(await outboxState()).toEqual(state)
   expect(relay).toHaveBeenCalledTimes(1)
   expect(await historyIds()).toEqual([notificationId])
+  await expect(owner.query(api.notification.getNotificationByProjectReference, { projectId, reference: notificationId }))
+    .resolves.toMatchObject({ acceptedRecipientCount: 1, liveDispatch: { status: "unavailable" } })
 })
 
 it("retries transient relay responses with jitter and stops at five attempts", async () => {
@@ -478,5 +480,72 @@ it("publishes the original accepted notification after the real relay restarts",
   } finally {
     socket.disconnect()
     await restartedRelay.io.close()
+  }
+}, 15_000)
+
+it("reports online, offline, and mixed routing separately from durable acceptance", async () => {
+  const realFetch = globalThis.fetch
+  const { backend, owner, relay, projectId, request, outboxState } = await setup()
+  relay.mockImplementation(realFetch)
+  const instance = createRelay({
+    publisherToken,
+    frontendOrigin: "*",
+    authorizePublication: (publication) =>
+      backend.action(api.outbox.authorizePublication, { publisherToken, publication }),
+    resolveRecipient: (recipientSessionToken) =>
+      backend.action(api.notification.resolveRelayRecipientSession, { recipientSessionToken }),
+  })
+  const sockets: ReturnType<typeof connect>[] = []
+  try {
+    instance.server.listen(0, "127.0.0.1")
+    await once(instance.server, "listening")
+    const relayOrigin = `http://127.0.0.1:${(instance.server.address() as AddressInfo).port}`
+    vi.stubEnv("SOCKET_SERVER_URL", relayOrigin)
+    for (let i = 0; i < 2; i++) {
+      const socket = connect(relayOrigin, {
+        autoConnect: false, reconnection: false, transports: ["websocket"],
+        auth: { recipientSession: recipientToken },
+      })
+      sockets.push(socket)
+      const connected = new Promise<void>((resolve, reject) => {
+        socket.once("connect", resolve)
+        socket.once("connect_error", reject)
+      })
+      socket.connect()
+      await connected
+    }
+
+    const offline = "offline-fixture"
+    const fixtures = [
+      { label: "Online", userIds: [recipient], offeredRecipientCount: 1, offlineRecipientCount: 0 },
+      { label: "Offline", userIds: [offline], offeredRecipientCount: 0, offlineRecipientCount: 1 },
+      { label: "Mixed", userIds: [recipient, offline], offeredRecipientCount: 1, offlineRecipientCount: 1 },
+    ]
+    for (const { label, userIds, offeredRecipientCount, offlineRecipientCount } of fixtures) {
+      const response = await request(`routing-${label}`, label, userIds)
+      expect(response.status).toBe(200)
+      const receipt = await response.json()
+      expect(receipt).toMatchObject({ success: true, delivery: "queued" })
+      expect(receipt).not.toHaveProperty("routing")
+      const reference = receipt.notificationId
+      const readStatus = () => owner.query(api.notification.getNotificationByProjectReference, { projectId, reference })
+      await expect(readStatus()).resolves.toMatchObject({
+        acceptedRecipientCount: userIds.length, liveDispatch: { status: "pending" },
+      })
+      await vi.advanceTimersByTimeAsync(1)
+      await backend.finishInProgressScheduledFunctions()
+      await expect(readStatus()).resolves.toMatchObject({
+        acceptedRecipientCount: userIds.length,
+        liveDispatch: { status: "processed", offeredRecipientCount, offlineRecipientCount },
+      })
+      await expect(backend.query(api.notification.getNotificationByProjectReference, { projectId, reference }))
+        .resolves.toBeNull()
+    }
+
+    expect(relay).toHaveBeenCalledTimes(3)
+    expect((await outboxState()).quota).toMatchObject({ notificationSent: 103 })
+  } finally {
+    for (const socket of sockets) socket.disconnect()
+    await instance.io.close()
   }
 }, 15_000)
