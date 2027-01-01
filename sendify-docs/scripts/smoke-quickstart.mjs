@@ -182,6 +182,9 @@ try {
   ]);
   await page.goto(`${appOrigin}/testing`);
   await page.getByText("Sign in as the configured fixture account.").waitFor();
+  const deniedSend = await context.request.post(`${appOrigin}/api/sendify/test`, { headers: { Origin: appOrigin } });
+  assert.equal(deniedSend.status(), 403);
+  assert.equal(notifications.length, 0, "A signed-out visitor reached the send API");
 
   await context.addCookies([
     { name: "__session", value: clerkSession(), url: appOrigin },
