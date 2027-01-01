@@ -22,7 +22,8 @@
               "testing",
               "example-1",
               "example-2",
-              "theme"
+              "theme",
+              "self-hosting"
             ]
           }
         ]
