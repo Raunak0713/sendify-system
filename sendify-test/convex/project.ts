@@ -37,9 +37,11 @@ export const createProject = mutation({
 });
 
 export const getProjectById = query({
-  args: { projectId: v.id("projects") },
-  handler: async (ctx, { projectId }) => {
-    const project = await getOwnedProject(ctx, projectId);
+  args: { projectId: v.string() },
+  handler: async (ctx, args) => {
+    // An ID from the address bar can be malformed. Treat it as a missing project.
+    const projectId = ctx.db.normalizeId("projects", args.projectId);
+    const project = projectId && await getOwnedProject(ctx, projectId);
     if (!project) return null;
 
     const members = await ctx.db

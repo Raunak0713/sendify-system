@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuth } from "@clerk/clerk-react";
+import Link from "next/link";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useParams, useRouter } from "next/navigation";
@@ -14,8 +16,37 @@ import { useState } from "react";
 import { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
 
+// Sending to yourself creates the project's first recipient.
+const FirstRecipient = ({ projectId }: { projectId: Id<"projects"> }) => {
+  const { userId } = useAuth();
+  const send = useMutation(api.notification.createNotifications);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [status, setStatus] = useState<"idle" | "sending" | "failed">("idle");
+
+  const addRecipient = async () => {
+    if (!userId) return;
+    setStatus("sending");
+    try {
+      await send({ projectId, userIds: [userId], content: "Your first Sendify demo notification.", idempotencyKey });
+      toast.success("You are this project's first recipient");
+    } catch {
+      setStatus("failed");
+    }
+  };
+
+  return (
+    <div className="mt-4 space-y-3 rounded-lg border border-zinc-700 p-4">
+      <p className="text-white/80">This project has no recipients yet. Send a sample to yourself to add the first one.</p>
+      <Button disabled={!userId || status === "sending"} onClick={() => void addRecipient()}>
+        {status === "sending" ? "Sending sample…" : "Send a sample to yourself"}
+      </Button>
+      {status === "failed" && <p role="alert" className="text-red-400">Could not confirm the sample. Trying again won&apos;t send it twice.</p>}
+    </div>
+  );
+};
+
 const ProjectPage = () => {
-  const { projectId } = useParams<{ projectId: Id<"projects"> }>();
+  const { projectId } = useParams<{ projectId: string }>();
   const router = useRouter();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const details = useQuery(api.project.getProjectById, isAuthenticated ? { projectId } : "skip");
@@ -36,12 +67,12 @@ const ProjectPage = () => {
   };
 
   const handleProjectNameChange = async (name: string) => {
-    await changeProjectName({ id: projectId, name });
+    await changeProjectName({ id: projectId as Id<"projects">, name });
     toast.success("Project name changed successfully");
   };
 
   const handleProjectDelete = async () => {
-    await deleteProject({ id: projectId });
+    await deleteProject({ id: projectId as Id<"projects"> });
     toast.success("Project deleted successfully");
     router.push("/dashboard/projects");
   };
@@ -50,10 +81,17 @@ const ProjectPage = () => {
     setTestNotification({ ...testNotification, [e.target.name]: e.target.value });
   };
 
-  if (isLoading) return <p className="text-zinc-400">Loading project…</p>;
+  if (isLoading) return <p role="status" className="text-zinc-400">Loading project…</p>;
   if (!isAuthenticated) return <p className="text-zinc-400">Sign in to view the project.</p>;
-  if (details === undefined) return <p className="text-zinc-400">Loading project…</p>;
-  if (!details) return <p className="text-zinc-400">Project unavailable.</p>;
+  if (details === undefined) return <p role="status" className="text-zinc-400">Loading project…</p>;
+  if (!details) {
+    return (
+      <div className="space-y-3 text-zinc-400">
+        <p>This project doesn&apos;t exist or belongs to another account.</p>
+        <Link href="/dashboard/projects" className="text-white underline">Back to projects</Link>
+      </div>
+    );
+  }
   const { project, members } = details;
 
   return (
@@ -73,7 +111,8 @@ const ProjectPage = () => {
 
         {/* Members Tab */}
         <TabsContent value="members">
-          <Table className="mt-4 border-collapse border border-zinc-700 rounded-lg overflow-hidden w-full">
+          {members.length === 0 && <FirstRecipient projectId={project._id} />}
+          {members.length > 0 && <Table className="mt-4 border-collapse border border-zinc-700 rounded-lg overflow-hidden w-full">
             <TableHeader className="bg-zinc-700/30">
               <TableRow className="border-b border-zinc-700 hover:bg-transparent">
                 <TableHead className="text-white/80 px-4 py-3 text-left w-12">#</TableHead>
@@ -138,7 +177,7 @@ const ProjectPage = () => {
                 </TableRow>
               ))}
             </TableBody>
-          </Table>
+          </Table>}
         </TabsContent>
 
         {/* General Tab */}
