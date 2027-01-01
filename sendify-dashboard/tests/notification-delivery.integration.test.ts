@@ -405,7 +405,6 @@ it("publishes the original accepted notification after the real relay restarts",
   function startRelay(port: number) {
     const instance = createRelay({
       publisherToken,
-      frontendOrigin: "*",
       authorizePublication: (publication) =>
         backend.action(api.outbox.authorizePublication, { publisherToken, publication }),
       resolveRecipient: (recipientSessionToken) =>
@@ -519,7 +518,6 @@ it("reports online, offline, and mixed routing separately from durable acceptanc
   relay.mockImplementation(realFetch)
   const instance = createRelay({
     publisherToken,
-    frontendOrigin: "*",
     authorizePublication: (publication) =>
       backend.action(api.outbox.authorizePublication, { publisherToken, publication }),
     resolveRecipient: (recipientSessionToken) =>

@@ -76,7 +76,6 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
 
   const relay = createRelay({
     publisherToken,
-    frontendOrigin: "*",
     authorizePublication: (publication) =>
       t.action(api.outbox.authorizePublication, { publisherToken, publication }),
     resolveRecipient: (recipientSessionToken) =>

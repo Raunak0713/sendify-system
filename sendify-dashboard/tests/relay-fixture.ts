@@ -22,7 +22,6 @@ export async function startRelay() {
   })
   const project = (name: string) => owner.mutation(api.project.createProject, { name })
   const relay = createRelay({
-    frontendOrigin: "*",
     publisherToken: fixturePublisher,
     resolveRecipient: (recipientSessionToken) =>
       backend.action(api.notification.resolveRelayRecipientSession, { recipientSessionToken }),

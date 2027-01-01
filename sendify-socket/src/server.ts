@@ -24,7 +24,8 @@ async function convexAction<T>(path: string, args: object, deadline: number): Pr
 const publisherToken = process.env.SOCKET_PUBLISHER_TOKEN ?? ""
 const { server } = createRelay({
   publisherToken,
-  frontendOrigin: process.env.FRONTEND_URL || "*",
+  frontendOrigin: process.env.FRONTEND_URL,
+  requireBrowserOrigin: process.env.NODE_ENV === "production",
   resolveRecipient: (recipientSessionToken) => convexAction<RecipientScope>(
     "notification:resolveRelayRecipientSession", { recipientSessionToken }, 5_000,
   ),

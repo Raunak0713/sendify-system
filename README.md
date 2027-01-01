@@ -51,6 +51,13 @@ dashboard requests scoped recipient sessions through its same-origin API and use
 them to subscribe to the relay over WebSocket. Notification history remains available
 when the dashboard has no public relay URL or the live connection is interrupted.
 Keep `SOCKET_PUBLISHER_TOKEN` in Convex and the relay's server environment.
+Set the relay's `FRONTEND_URL` to a comma-separated list of exact HTTP(S) origins
+for the dashboard and browser apps that connect to it. Include the scheme and
+any non-default port. With `NODE_ENV=production`, the relay requires at least
+one origin at startup. Polling and WebSocket both enforce the allowlist for
+requests carrying an Origin header, and all subscriptions require a valid
+recipient session. The internal publisher endpoint requires its service token
+and provides no browser CORS access.
 
 Recipient history requests return up to 25 notifications at a time. When a
 response includes `nextCursor`, pass it as the `cursor` query parameter on the

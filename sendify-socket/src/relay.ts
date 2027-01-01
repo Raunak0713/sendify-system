@@ -1,7 +1,8 @@
 import express, { type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express"
-import { createServer } from "node:http"
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server } from "socket.io"
+import { readBrowserOrigins } from "./browser-origins"
 
 export type RecipientScope = {
   projectId: string
@@ -27,7 +28,8 @@ type RoutingSummary = { offeredRecipientCount: number; offlineRecipientCount: nu
 
 type RelayOptions = {
   publisherToken: string
-  frontendOrigin: string
+  frontendOrigin?: string
+  requireBrowserOrigin?: boolean
   resolveRecipient: (token: string) => Promise<RecipientScope | null>
   authorizePublication: (publication: Publication) => Promise<boolean>
 }
@@ -64,8 +66,11 @@ const handlePublicationError: ErrorRequestHandler = (error, _req, res, next) => 
   publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
 }
 
-export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, authorizePublication }: RelayOptions) {
+export function createRelay({
+  publisherToken, frontendOrigin, requireBrowserOrigin = false, resolveRecipient, authorizePublication,
+}: RelayOptions) {
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
+  const browserOrigins = readBrowserOrigins(frontendOrigin, requireBrowserOrigin)
 
   // The worker can retry after fanout if it misses the relay response.
   const recentlyPublished = new Map<string, { expiresAt: number; routing: RoutingSummary }>()
@@ -75,7 +80,16 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
   const app = express()
   const server = createServer(app)
   const io = new Server(server, {
-    cors: { origin: frontendOrigin, methods: ["GET", "POST"] },
+    cors: {
+      origin: (origin, callback) => callback(null, origin !== undefined && browserOrigins.has(origin)),
+      methods: ["GET", "POST"],
+    },
+  })
+  io.engine.use((req: IncomingMessage, _res: ServerResponse, next: (error?: Error) => void) => {
+    // Apply the same admission rule to polling requests and WebSocket handshakes/upgrades.
+    const origin = req.headers.origin
+    if (origin !== undefined && !browserOrigins.has(origin)) return next(new Error("Origin denied"))
+    next()
   })
 
   const subscriptionDenied = () => Object.assign(new Error("Unauthorized"), {
