@@ -1,4 +1,23 @@
-# Relay publication budget
+# Sendify relay
+
+## Relay verification
+
+From the repository root with Node.js 24, install the locked dependencies and
+run the same gate as the Dashboard send contract workflow.
+
+```sh
+npm --prefix sendify-socket ci --legacy-peer-deps &&
+  SKIP_INSTALL_SIMPLE_GIT_HOOKS=1 npm --prefix sendify-dashboard ci --legacy-peer-deps &&
+  npm --prefix sendify-socket test
+```
+
+For an existing install, run `npm test` from `sendify-socket`. The gate builds the
+relay and checks publication parsing, starts the compiled executable with
+synthetic settings, and runs the dashboard's Socket.IO contract test for live
+offers and independent recipient connections. The smoke test and transport
+fixture bind to ephemeral loopback ports.
+
+## Publication budget
 
 The relay applies these process-local limits to `POST /send-notification`.
 

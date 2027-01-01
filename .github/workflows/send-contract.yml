@@ -32,6 +32,9 @@ jobs:
         working-directory: sendify-socket
       - run: npm ci --legacy-peer-deps
         working-directory: sendify-dashboard
+      - name: Verify relay unit, transport, and compiled startup contracts
+        working-directory: sendify-socket
+        run: npm test
       - name: Build and install the candidate SDK in a clean consumer
         working-directory: sendify
         run: |

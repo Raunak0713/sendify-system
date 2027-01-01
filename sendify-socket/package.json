@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node dist/server.js",
     "dev": "ts-node src/server.ts",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "npm run build && node --test tests/*.test.cjs && npm --prefix ../sendify-dashboard test -- tests/relay-multiple-connections.integration.test.ts"
   },
   "keywords": [],
   "author": "",
