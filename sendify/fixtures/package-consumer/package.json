@@ -5,6 +5,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit --strict --module NodeNext --target ES2022 node/entries.cts node/entries.mts",
     "verify:resolution": "node node/resolution.mjs",
+    "verify:bundle-budgets": "node node/bundle-budgets.mjs",
     "build:next": "next build",
     "build:react": "vite build",
     "start:next": "next start --hostname 127.0.0.1",

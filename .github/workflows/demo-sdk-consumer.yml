@@ -42,7 +42,7 @@ jobs:
         run: |
           artifact_dir="$(mktemp -d "$RUNNER_TEMP/demo-sdk.XXXXXX")"
           if [[ "$ARTIFACT" == "candidate" ]]; then
-            archive="$(cd sendify && npm run build >&2 && npm pack --silent --pack-destination "$artifact_dir")"
+            archive="$(cd sendify && npm run build >&2 && npm pack --ignore-scripts --silent --pack-destination "$artifact_dir")"
             npm --prefix sendify-test install --no-save --package-lock=false --legacy-peer-deps "$artifact_dir/$archive"
           else
             url="$(node -p 'require("./sendify-test/package-lock.json").packages["node_modules/sendify"].resolved')"

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url"
 const packageRoot = fileURLToPath(new URL("../", import.meta.url))
 const [outputDirectory, ...extra] = process.argv.slice(2)
 if (extra.length) throw new Error("Usage: npm run verify:archive -- [output-directory]")
-const allowedEntries = new Set(["package/package.json", "package/README.md", "package/LICENSE"])
+const standardEntries = ["package/package.json", "package/README.md", "package/LICENSE"]
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...options }).trim()
@@ -51,14 +51,19 @@ try {
     ...packageTargets(manifest.typesVersions),
     ...packageTargets(manifest.exports),
   ]
-  for (const target of new Set(targets.filter(Boolean))) {
-    const entry = `package/${target.replace(/^\.\//, "")}`
-    assert(entries.includes(entry), `archive is missing declared target ${target}`)
+  const expectedEntries = new Set(standardEntries)
+  for (const target of targets.filter(Boolean)) {
+    const path = target.replace(/^\.\//, "")
+    assert(path === "package.json" || /^dist\/.+\.(?:m?js|d\.m?ts)$/.test(path), `unexpected package target ${target}`)
+    expectedEntries.add(`package/${path}`)
+  }
+  for (const entry of expectedEntries) {
+    assert(entries.includes(entry), `archive is missing ${entry}`)
   }
   for (const entry of entries) {
-    assert(entry.startsWith("package/dist/") || allowedEntries.has(entry), `archive contains unexpected ${entry}`)
+    assert(expectedEntries.has(entry), `archive contains unexpected ${entry}`)
   }
-  assert(!entries.some((entry) => entry.endsWith(".test.ts") || entry.endsWith(".test.tsx")), "archive ships tests")
+  assert(entries.length === expectedEntries.size, "archive contains duplicate entries")
 
   const checksum = createHash("sha256").update(readFileSync(archivePath)).digest("hex")
 

@@ -4,6 +4,9 @@ import { basename } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const require = createRequire(import.meta.url)
+const manifest = require("sendify/package.json")
+assert.equal(manifest.name, "sendify")
+assert.deepEqual(Object.keys(manifest.exports).sort(), [".", "./client", "./package.json", "./server"])
 const entries = [
   ["sendify", "index", ["NotificationFeed", "Sendify"]],
   ["sendify/server", "server", ["Sendify"]],

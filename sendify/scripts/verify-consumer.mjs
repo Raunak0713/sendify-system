@@ -70,6 +70,7 @@ try {
   npm(["install", "--no-package-lock", "--no-audit", "--no-fund", "--strict-peer-deps", "--legacy-peer-deps=false"])
   npm(["run", "typecheck"])
   npm(["run", "verify:resolution"])
+  if (target === "react") npm(["run", "verify:bundle-budgets"])
   npm(["run", `build:${target}`])
   if (process.env.CI && !process.env.SDK_CHROMIUM_EXECUTABLE_PATH) {
     npm(["exec", "--", "playwright", "install", "--with-deps", "chromium"])

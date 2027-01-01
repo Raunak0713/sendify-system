@@ -37,7 +37,7 @@ jobs:
         run: |
           npm run build
           consumer="$(mktemp -d "$RUNNER_TEMP/sendify-consumer.XXXXXX")"
-          archive="$(npm pack --silent --pack-destination "$consumer")"
+          archive="$(npm pack --ignore-scripts --silent --pack-destination "$consumer")"
           sha256sum "$consumer/$archive"
           npm install --prefix "$consumer" --no-audit --no-fund "$consumer/$archive"
           echo "SENDIFY_TEST_PACKAGE=$consumer/node_modules/sendify" >> "$GITHUB_ENV"

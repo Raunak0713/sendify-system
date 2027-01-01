@@ -157,6 +157,8 @@ Motion 11.0.0 declares React 18 peers. Motion 11.18.2 declares React 19 peer sup
 
 To run a profile locally, set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable and run `npm run verify:consumer -- react react18-motion11` from this directory. Run `npm run verify:consumer -- next` for the App Router fixture.
 
+The package gate shares one checked tarball across its installed consumers. It accepts only the manifest's compiled targets and required package metadata. The standalone React fixtures report and enforce separate gzip budgets for the sender and feed. The feed budget includes animation, icons, and Socket.IO, with React and React DOM supplied by the host. Review intentional budget increases alongside the measured change.
+
 ## SDK releases
 
 Choose the increase from the last stable version before staging. Use `major` for incompatible changes to the public API, supported imports, or supported runtime ranges. Use `minor` for backwards-compatible features and `patch` for backwards-compatible fixes.

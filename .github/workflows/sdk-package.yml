@@ -26,10 +26,18 @@ jobs:
         working-directory: sendify
       - name: Build, pack, and install from a clean checkout
         working-directory: sendify
-        run: npm run verify:archive
+        run: |
+          mkdir "$RUNNER_TEMP/sendify-archive"
+          npm run verify:archive -- "$RUNNER_TEMP/sendify-archive"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sendify-sdk-archive
+          path: ${{ runner.temp }}/sendify-archive/*.tgz
+          if-no-files-found: error
 
   consumer:
     name: Packed SDK consumer (${{ matrix.name }})
+    needs: archive
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -59,11 +67,17 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: sendify/package-lock.json
-      - run: npm ci --legacy-peer-deps
-        working-directory: sendify
+      - uses: actions/download-artifact@v7
+        with:
+          name: sendify-sdk-archive
+          path: ${{ runner.temp }}/sendify-archive
       - name: Type-check and open the packed widget
         env:
           TARGET: ${{ matrix.target }}
           PROFILE: ${{ matrix.profile }}
-        run: npm run verify:consumer -- "$TARGET" "$PROFILE"
+        run: |
+          set -- "$RUNNER_TEMP"/sendify-archive/*.tgz
+          test "$#" -eq 1
+          test -f "$1"
+          SDK_CONSUMER_ARCHIVE="$1" npm run verify:consumer -- "$TARGET" "$PROFILE"
         working-directory: sendify
