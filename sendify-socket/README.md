@@ -17,6 +17,8 @@ synthetic settings, and runs the dashboard's Socket.IO contract test for live
 offers and independent recipient connections. The smoke test and transport
 fixture bind to ephemeral loopback ports.
 
+The relay supports Node.js 22.12 or later on the 22 line, 24, and 26.
+
 ## Publication budget
 
 The relay applies these process-local limits to `POST /send-notification`.
