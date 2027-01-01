@@ -4,7 +4,7 @@ import { useState, useMemo, useCallback, useEffect, useId, useLayoutEffect, useR
 import { motion, AnimatePresence } from "framer-motion"
 import { X } from "lucide-react"
 import { useNotifications } from "./hooks/useNotifications"
-import { useNotificationSocket } from "./hooks/useNotificationSocket"
+import { useNotificationSocket, type LiveStatus } from "./hooks/useNotificationSocket"
 import { useForcedColors, usePrefersReducedMotion } from "./hooks/useMediaPreference"
 import { BellIcon } from "./components/BellIcon"
 import { NotificationAnnouncements } from "./components/NotificationAnnouncements"
@@ -35,6 +35,14 @@ interface NotificationFeedProps {
   enabled?: boolean
   /** HTTPS origins allowed for notification action links. Defaults to any HTTPS origin. */
   allowedActionOrigins?: string[]
+}
+
+const liveStatusLabels: Record<LiveStatus, string> = {
+  connecting: "Connecting to live updates",
+  synchronizing: "Syncing live updates",
+  live: "Live updates on",
+  offline: "Live updates temporarily offline",
+  expired: "Notification session expired or unavailable. Sign in to reconnect.",
 }
 
 const panelWidth = 420
@@ -137,12 +145,30 @@ function NotificationFeed({
     addNotification,
   } = useNotifications(source, apiBase)
 
+  const [liveConnection, setLiveConnection] = useState<{
+    source: typeof source
+    status: LiveStatus
+  }>()
+
+  const updateLiveStatus = useCallback((status: LiveStatus) => {
+    setLiveConnection({ source, status })
+  }, [source])
+
+  const socketStatus = liveConnection?.source === source ? liveConnection.status : "connecting"
+  const liveStatus = wsUrl !== null && !source.suspended
+    ? error === sessionUnavailable ? "expired" : socketStatus
+    : null
+  const liveAnnouncement = isCardOpen && (liveStatus === "offline" || liveStatus === "expired")
+    ? liveStatusLabels[liveStatus]
+    : null
+
   const reconnect = useNotificationSocket({
     source,
     enabled: source.enabled && wsUrl !== null && error !== sessionUnavailable,
     socketUrl: wsUrl ?? "",
     onNewNotification: addNotification,
     onReconnect: catchUp,
+    onStatusChange: updateLiveStatus,
   })
 
   const retry = useCallback(() => {
@@ -330,6 +356,9 @@ function NotificationFeed({
       }}
     >
       <span role="status" style={visuallyHidden}>{loadingStatus}</span>
+      <span role="status" aria-label="Live notification connection" style={visuallyHidden}>
+        {liveAnnouncement}
+      </span>
 
       <BellIcon
         count={notifications.length}
@@ -420,6 +449,16 @@ function NotificationFeed({
                   <X size={16} aria-hidden="true" />
                 </button>
               </div>
+              {liveStatus && (
+                <div style={styles.syncNotice}>
+                  <span style={{ overflowWrap: "anywhere" }}>{liveStatusLabels[liveStatus]}</span>
+                  {(liveStatus === "offline" || liveStatus === "expired") && !error && (
+                    <button type="button" onClick={reconnect} style={styles.syncRetryButton}>
+                      Reconnect live updates
+                    </button>
+                  )}
+                </div>
+              )}
               {dismissalError && <p role="alert" style={{ color: styles.errorMessage.color }}>{dismissalError}</p>}
 
               <div

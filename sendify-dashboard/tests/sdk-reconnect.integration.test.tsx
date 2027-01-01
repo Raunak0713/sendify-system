@@ -1,7 +1,7 @@
 import { once } from "node:events"
 import { request } from "node:http"
 import type { AddressInfo } from "node:net"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import { NotificationFeed } from "../../sendify/src/NotificationFeed"
 import { createRelay } from "../../sendify-socket/src/relay"
@@ -27,9 +27,20 @@ it("reauthorizes the feed after transport loss and leaves the recipient room on 
     authorizePublication: async () => true,
   })
   const anchor = { _id: "prior-history", content: "Prior history" }
+  let releaseCatchUp!: () => void
+  let catchUpStarted!: () => void
+  const catchUpGate = new Promise<void>((resolve) => { releaseCatchUp = resolve })
+  const waitingForCatchUp = new Promise<void>((resolve) => { catchUpStarted = resolve })
+  let failedCatchUp = false
   const fetchHistory = vi.fn(async (url: string, options: RequestInit) => {
     if (new Headers(options.headers).get("Authorization") === `Bearer ${replacementToken}` &&
         !new URL(url).searchParams.has("cursor")) {
+      if (!failedCatchUp) {
+        catchUpStarted()
+        await catchUpGate
+        failedCatchUp = true
+        return new Response(null, { status: 503 })
+      }
       return Response.json({
         success: true, notifications: [{ _id: "offline", content: "Recovered offline item" }],
         nextCursor: "older-page",
@@ -74,9 +85,13 @@ it("reauthorizes the feed after transport loss and leaves the recipient room on 
       socketUrl={url}
     />)
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    expect(screen.getByText("Connecting to live updates")).toBeInTheDocument()
+    expect(screen.queryByText("Live updates on")).not.toBeInTheDocument()
     const [first] = await act(() => firstConnection)
     expect(resolveRecipient.mock.calls).toEqual([[firstToken]])
     expect(await screen.findByText("Prior history")).toBeInTheDocument()
+    expect(await screen.findByText("Live updates on")).toBeInTheDocument()
+    expect(screen.getByRole("status", { name: "Live notification connection" })).toBeEmptyDOMElement()
     await act(() => publish("before-recovery", "Live before reconnect"))
     expect(await screen.findByText("Live before reconnect")).toBeInTheDocument()
 
@@ -95,12 +110,16 @@ it("reauthorizes the feed after transport loss and leaves the recipient room on 
     const replacementConnection = once(relay.io, "connection", { signal: deadline })
     let acknowledged = false
     void replacementConnection.then(() => { acknowledged = true }, () => {})
-    await act(async () => {
-      first.conn.close()
-      await Promise.race([joinStarted, replacementConnection])
-    })
     try {
+      first.conn.close()
+      await waitFor(() => {
+        expect(screen.getByRole("status", { name: "Live notification connection" }))
+          .toHaveTextContent("Live updates temporarily offline")
+      })
+      await act(() => Promise.race([joinStarted, replacementConnection]))
       expect(acknowledged).toBe(false)
+      expect(screen.getByText("Connecting to live updates")).toBeInTheDocument()
+      expect(screen.queryByText("Live updates on")).not.toBeInTheDocument()
     } finally {
       releaseJoin()
     }
@@ -108,6 +127,17 @@ it("reauthorizes the feed after transport loss and leaves the recipient room on 
     expect(replacement.id).not.toBe(first.id)
     expect(resolveRecipient.mock.calls).toEqual([[firstToken], [replacementToken]])
     expect(adapter.rooms.get(room)?.has(replacement.id)).toBe(true)
+    await act(() => waitingForCatchUp)
+    try {
+      expect(screen.getByText("Syncing live updates")).toBeInTheDocument()
+      expect(screen.queryByText("Live updates on")).not.toBeInTheDocument()
+    } finally {
+      releaseCatchUp()
+    }
+    expect(await screen.findByText("Unable to load notifications. Please try again.")).toBeInTheDocument()
+    expect(screen.queryByText("Live updates on")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading notifications", hidden: true }))
+    expect(await screen.findByText("Live updates on")).toBeInTheDocument()
     expect(await screen.findByText("Recovered offline item")).toBeInTheDocument()
     expect(screen.getAllByText("Recovered offline item")).toHaveLength(1)
     expect(screen.getByText("Prior history")).toBeInTheDocument()

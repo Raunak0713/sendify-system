@@ -5,12 +5,15 @@ import { io, type Socket } from "socket.io-client"
 import { parseLiveNotification, type OrderedNotification } from "../payloads"
 import type { RecipientSession, RecipientSessionSource } from "../recipientSession"
 
+export type LiveStatus = "connecting" | "synchronizing" | "live" | "offline" | "expired"
+
 type UseNotificationSocketOptions = {
   source: RecipientSessionSource
   enabled: boolean
   socketUrl: string
   onNewNotification: (notification: OrderedNotification, expiresAt: number) => void
-  onReconnect: () => void
+  onReconnect: (complete: () => void) => void
+  onStatusChange: (status: LiveStatus) => void
 }
 
 export function useNotificationSocket({
@@ -19,6 +22,7 @@ export function useNotificationSocket({
   socketUrl,
   onNewNotification,
   onReconnect,
+  onStatusChange,
 }: UseNotificationSocketOptions) {
   const currentSocket = useRef<Socket | null>(null)
 
@@ -28,16 +32,26 @@ export function useNotificationSocket({
     let active = true
     let session: RecipientSession | undefined
     let retriedAuthorization = false
+    let sessionUnavailable = false
+    let connection = 0
+    onStatusChange("connecting")
     const socket = io(socketUrl, {
       autoConnect: false,
       forceNew: true,
       auth: (callback) => {
+        if (!active) return
+        // The transport is open and namespace authorization is still pending.
+        onStatusChange("connecting")
         void source.get(session).then((next) => {
           if (!active) return
           session = next ?? undefined
+          sessionUnavailable = next === null
           callback(next ? { recipientSession: next.recipientSession } : {})
         }, () => {
-          if (active) callback({})
+          if (!active) return
+          sessionUnavailable = false
+          session = undefined
+          callback({})
         })
       },
     })
@@ -52,19 +66,36 @@ export function useNotificationSocket({
 
     socket.on("connect", () => {
       retriedAuthorization = false
-      onReconnect()
+      const acknowledged = ++connection
+      // The relay acknowledges the namespace only after authorizing and
+      // joining the recipient room. A live connection also needs catch-up.
+      onStatusChange("synchronizing")
+      onReconnect(() => {
+        if (active && connection === acknowledged) onStatusChange("live")
+      })
     })
 
     socket.on("connect_error", () => {
-      if (!active || socket.active || !session || retriedAuthorization) return
+      if (!active) return
+      if (socket.active) {
+        onStatusChange("offline")
+        return
+      }
 
       // Middleware refusals do not trigger Socket.IO's transport reconnection.
-      retriedAuthorization = true
-      socket.connect()
+      if (session && !retriedAuthorization) {
+        retriedAuthorization = true
+        socket.connect()
+        return
+      }
+      onStatusChange(sessionUnavailable || session ? "expired" : "offline")
     })
 
     socket.on("disconnect", (reason) => {
-      if (active && reason === "io server disconnect") socket.connect()
+      if (!active) return
+      connection++
+      onStatusChange("offline")
+      if (reason === "io server disconnect") socket.connect()
     })
 
     socket.connect()
@@ -74,10 +105,12 @@ export function useNotificationSocket({
       socket.removeAllListeners()
       socket.disconnect()
     }
-  }, [enabled, source, socketUrl, onNewNotification, onReconnect])
+  }, [enabled, source, socketUrl, onNewNotification, onReconnect, onStatusChange])
 
   return useCallback(() => {
     const socket = currentSocket.current
-    if (socket && !socket.active) socket.connect()
+    if (!socket || socket.connected) return
+    if (socket.active) socket.disconnect()
+    socket.connect()
   }, [])
 }

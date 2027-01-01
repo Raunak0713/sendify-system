@@ -44,10 +44,13 @@ function initialState(source: RecipientSessionSource): FeedState {
   }
 }
 
+type Reconciliation = { complete?: () => void }
+
 type HistoryRequest = {
   controller: AbortController
   received: Map<string, OrderedNotification>
-  catchUpAfter: boolean
+  reconciliation?: Reconciliation
+  catchUpAfter?: Reconciliation
 }
 
 function equalNotification(a: OrderedNotification | undefined, b: OrderedNotification) {
@@ -126,6 +129,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     history: null as HistoryRequest | null,
     historyIds: new Set<string>(),
     recentLiveIds: new Set<string>(),
+    pendingReconciliation: undefined as Reconciliation | undefined,
     hasLoadedHistory: false,
     dismissals: new Set<string>(),
     // Keep confirmed dismissal IDs for this identity. An arbitrarily delayed
@@ -137,15 +141,16 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     setSnapshot((previous) => previous.source === source ? apply(previous) : previous)
   }, [source])
 
-  const fetchHistory = useCallback(async function readHistory(cursor?: string, catchUp = false) {
+  const fetchHistory = useCallback(async function readHistory(cursor?: string, reconciliation?: Reconciliation) {
     if (!source.enabled || !network.lifetime || network.lifetime.signal.aborted) return
-    if (cursor !== undefined && network.history) return
+    const loadingOlder = cursor !== undefined
+    if (loadingOlder && network.history) return
 
-    if (catchUp && !network.hasLoadedHistory && network.history &&
+    if (reconciliation && !network.hasLoadedHistory && network.history &&
         !network.history.controller.signal.aborted) {
       // The initial read may predate the subscription. Finish it before a
       // single catch-up read so the opening loading state has one owner.
-      network.history.catchUpAfter = true
+      network.history.catchUpAfter = reconciliation
       return
     }
 
@@ -155,11 +160,15 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       controller: new AbortController(),
       // The replacement snapshot can be stale for the same arrivals.
       received: new Map(superseded?.received),
-      catchUpAfter: false,
+      // A manual retry or refresh can replace the request while the socket
+      // is still waiting for its durable catch-up.
+      reconciliation: loadingOlder ? undefined : (
+        reconciliation ?? superseded?.catchUpAfter ?? superseded?.reconciliation ?? network.pendingReconciliation
+      ),
     }
+    if (!loadingOlder) network.pendingReconciliation = undefined
     network.history = request
     const { signal } = request.controller
-    const loadingOlder = cursor !== undefined
     // Only the first history request for a session blocks the feed. Later
     // reconnects and refreshes keep the confirmed list mounted.
     update((previous) => loadingOlder
@@ -168,7 +177,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
 
     try {
       const knownIds = network.historyIds
-      const incremental = catchUp && network.hasLoadedHistory
+      const incremental = Boolean(request.reconciliation && network.hasLoadedHistory)
       const records: OrderedNotification[] = []
       const visited = new Set<string>()
       let nextCursor = cursor ?? null
@@ -180,7 +189,8 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         const result = await recipientRequest(`${apiBase}/api/v1/get-notifications${query}`, source, signal)
         if (signal.aborted) return
         if (!result || result.expiresAt <= Date.now()) {
-          request.catchUpAfter = false
+          request.catchUpAfter = undefined
+          request.reconciliation = undefined
           network.historyIds.clear()
           network.recentLiveIds.clear()
           network.hasLoadedHistory = false
@@ -269,9 +279,11 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           isLoading: false,
           hasLoadedHistory: true,
           isLoadingMore: false,
-          error: null,
+          error: loadingOlder ? previous.error : null,
         }
       })
+      if (!request.catchUpAfter) request.reconciliation?.complete?.()
+      request.reconciliation = undefined
     } catch (error) {
       if (!signal.aborted) {
         const timedOut = error instanceof RequestInterrupted && error.kind === "timeout"
@@ -286,13 +298,21 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     } finally {
       if (network.history === request) {
         network.history = null
-        if (request.catchUpAfter && !signal.aborted) void readHistory(undefined, true)
+        if (request.catchUpAfter && !signal.aborted) {
+          void readHistory(undefined, request.catchUpAfter)
+        } else if (request.reconciliation && !signal.aborted) {
+          // Keep the completion pending so a manual history retry can finish
+          // synchronizing after a transient failure.
+          network.pendingReconciliation = request.reconciliation
+        }
       }
     }
   }, [apiBase, network, source, update])
 
   const fetchNotifications = useCallback(() => fetchHistory(), [fetchHistory])
-  const catchUp = useCallback(() => fetchHistory(undefined, true), [fetchHistory])
+  const catchUp = useCallback((complete?: () => void) => {
+    return fetchHistory(undefined, { complete })
+  }, [fetchHistory])
   const loadOlder = useCallback(() => {
     if (!state.isLoading && state.nextCursor) void fetchHistory(state.nextCursor)
   }, [fetchHistory, state.isLoading, state.nextCursor])
@@ -349,6 +369,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         network.history?.controller.abort()
         network.historyIds.clear()
         network.recentLiveIds.clear()
+        network.pendingReconciliation = undefined
         network.hasLoadedHistory = false
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
         return false
