@@ -1,4 +1,4 @@
-import express, { type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express"
+import express, { type ErrorRequestHandler, type NextFunction, type Request, type RequestHandler, type Response } from "express"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server } from "socket.io"
@@ -54,15 +54,36 @@ function publicationOverloaded(res: Response, status: 429 | 503, retryAfter: num
   publicationError(res, status, "RELAY_OVERLOADED", "Live routing capacity temporarily exhausted")
 }
 
-const handlePublicationError: ErrorRequestHandler = (error, _req, res, next) => {
+class PublicationInputError extends Error {
+  constructor(readonly status: 400 | 413) {
+    super("Invalid publication")
+  }
+}
+
+// Express 4 forwards synchronous errors, so explicitly forward rejected publications.
+function asyncPublication(handler: (req: Request, res: Response) => Promise<void>): RequestHandler {
+  return (req, res, next) => {
+    void handler(req, res).catch((error: unknown) => {
+      next(error instanceof PublicationInputError ? error : new Error("Publication handling failed"))
+    })
+  }
+}
+
+const handlePublicationError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+  const requestId = res.get("X-Request-Id") ?? randomUUID()
   if (res.headersSent) {
-    next(error)
+    console.warn({ operation: "notification-relay-response-interrupted", requestId })
+    res.destroy()
     return
   }
-  if (error?.status >= 400 && error?.status < 500) {
-    publicationError(res, error.status === 413 ? 413 : 400, "INVALID_PUBLICATION", "Invalid publication")
+
+  res.set("X-Request-Id", requestId)
+  if (error instanceof PublicationInputError) {
+    publicationError(res, error.status, "INVALID_PUBLICATION", error.message)
     return
   }
+
+  console.warn({ operation: "notification-relay-publication-failed", requestId, code: "RELAY_UNAVAILABLE" })
   publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
 }
 
@@ -196,15 +217,17 @@ export function createRelay({
       }
       parsePublicationBody(req, res, (error: unknown) => {
         release()
+        if (typeof error === "object" && error !== null && "status" in error &&
+            typeof error.status === "number" && error.status >= 400 && error.status < 500) {
+          next(new PublicationInputError(error.status === 413 ? 413 : 400))
+          return
+        }
         next(error)
       })
     },
-    async (req: Request, res: Response) => {
+    asyncPublication(async (req, res) => {
       const publication = parsePublication(req.body)
-      if (!publication) {
-        publicationError(res, 400, "INVALID_PUBLICATION", "Invalid publication")
-        return
-      }
+      if (!publication) throw new PublicationInputError(400)
 
       const { projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp } = publication
       const admission = budget.admitProject(projectId, userIds.length)
@@ -217,9 +240,6 @@ export function createRelay({
           publicationError(res, 403, "PUBLICATION_FORBIDDEN", "Publication not authorized")
           return
         }
-      } catch {
-        publicationError(res, 503, "RELAY_UNAVAILABLE", "Live routing unavailable")
-        return
       } finally {
         admission.release()
       }
@@ -257,9 +277,9 @@ export function createRelay({
       recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
       res.locals.routing = routing
       res.status(200).json({ message: "Live routing processed", notificationId, routing })
-    },
-    handlePublicationError,
+    }),
   )
+  app.use(handlePublicationError)
 
   return { server, io }
 }

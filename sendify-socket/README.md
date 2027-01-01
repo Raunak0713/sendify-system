@@ -67,3 +67,16 @@ publisher token, and run `npm run dev`. With `NODE_ENV=development` or `test`,
 the relay binds to loopback. The default local Convex origin is
 `http://127.0.0.1:3210`, the browser origin is `http://localhost:3000`, and the
 relay port is 5000. Port 0 selects a free port for isolated fixtures.
+
+## Publication failures
+
+`POST /send-notification` errors contain `code`, `error`, `retryable`, and
+`requestId`. The opaque request reference matches the `X-Request-Id` response
+header. Authenticated publishers can supply the UUIDv4 reference from a
+dispatch. Invalid publications and malformed JSON return `INVALID_PUBLICATION`
+with HTTP 400. Bodies over the admission limit return the same code with HTTP
+413. Unexpected failures return HTTP 503 with retryable `RELAY_UNAVAILABLE`.
+
+Use the request reference to correlate failures with relay telemetry. Error
+envelopes and failure logs contain fixed diagnostics instead of payloads or
+dependency errors.

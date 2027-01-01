@@ -69,3 +69,57 @@ it("returns stable publisher outcomes and an opaque reference across transport e
     await relay.io.close()
   }
 }, 7_000)
+
+it("sanitizes unexpected failures after publication authorization and can process a retry", async () => {
+  const publisherToken = "fixture-publisher"
+  const incomingId = "00000000-0000-4000-8000-000000000002"
+  const publication = {
+    outboxId: "fixture-outbox", attempt: 1, projectId: "fixture-project", notificationId: "fixture-notification",
+    userIds: ["fixture-recipient"], content: "fixture-content-marker",
+  }
+  const relay = createRelay({
+    publisherToken,
+    resolveRecipient: async () => null,
+    authorizePublication: async () => true,
+  })
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  vi.spyOn(relay.io.sockets.adapter.rooms, "get").mockImplementationOnce(() => {
+    throw new Error("fixture-internal-marker")
+  })
+  const deadline = AbortSignal.timeout(5_000)
+
+  try {
+    relay.server.listen(0, "127.0.0.1")
+    await once(relay.server, "listening", { signal: deadline })
+    const { port } = relay.server.address() as AddressInfo
+    const publish = () => fetch(`http://127.0.0.1:${port}/send-notification`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${publisherToken}`, "Content-Type": "application/json", "X-Request-Id": incomingId,
+      },
+      body: JSON.stringify(publication),
+      signal: deadline,
+    })
+
+    const response = await publish()
+    expect(response.status).toBe(503)
+    expect(response.headers.get("X-Request-Id")).toBe(incomingId)
+    expect(await response.json()).toEqual({
+      code: "RELAY_UNAVAILABLE", error: "Live routing unavailable", retryable: true, requestId: incomingId,
+    })
+    expect(warn.mock.calls).toEqual([[{
+      operation: "notification-relay-publication-failed", requestId: incomingId, code: "RELAY_UNAVAILABLE",
+    }]])
+
+    const success = await publish()
+    expect(success.status).toBe(200)
+    expect(await success.json()).toEqual({
+      message: "Live routing processed",
+      notificationId: publication.notificationId,
+      routing: { offeredRecipientCount: 0, offlineRecipientCount: 1 },
+    })
+  } finally {
+    warn.mockRestore()
+    await relay.io.close()
+  }
+}, 7_000)
