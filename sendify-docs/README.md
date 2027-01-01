@@ -1,32 +1,32 @@
-# Mintlify Starter Kit
+# Sendify documentation
 
-Click on `Use this template` to copy the Mintlify starter kit. The starter kit contains examples including
+These guides are published with [Mintlify](https://mintlify.com/docs). Pages are listed in `docs.json`.
 
-- Guide pages
-- Navigation
-- Customizations
-- API Reference pages
-- Use of popular components
+## Preview
 
-### Development
-
-Install the [Mintlify CLI](https://www.npmjs.com/package/mintlify) to preview the documentation changes locally. To install, use the following command
-
-```
-npm i -g mintlify
+```bash
+npx mint dev
 ```
 
-Run the following command at the root of your documentation (where docs.json is)
+## Edit an example
 
+Code that appears on more than one page lives in `snippets/` and is imported by each page. Edit it there.
+
+Give every TypeScript example a file name after the language, such as `ts lib/sendify.ts`. The check writes each example to that path in `fixtures/app` and compiles it there.
+
+## Check the guides
+
+From the repository root, install the fixture and the SDK once. Repeat the last three commands after an SDK change.
+
+```bash
+npm --prefix sendify-docs/fixtures/app ci
+npm --prefix sendify run build
+(cd sendify && npm pack --pack-destination /tmp)
+npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false /tmp/sendify-1.20.58.tgz
 ```
-mintlify dev
+
+`check-docs.mjs` checks links, compiles the examples, and compares the feed options with the SDK. It reports the page and line of each problem.
+
+```bash
+node sendify-docs/scripts/check-docs.mjs
 ```
-
-### Publishing Changes
-
-Install our Github App to auto propagate changes from your repo to your deployment. Changes will be deployed to production automatically after pushing to the default branch. Find the link to install on your dashboard. 
-
-#### Troubleshooting
-
-- Mintlify dev isn't running - Run `mintlify install` it'll re-install dependencies.
-- Page loads as a 404 - Make sure you are running in a folder with `docs.json`

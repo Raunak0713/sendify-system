@@ -1,0 +1,102 @@
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const docs = fileURLToPath(new URL("../", import.meta.url));
+export const app = join(docs, "fixtures/app");
+const generated = ["app", "components", "lib", "middleware.ts"];
+
+export function navigationPages() {
+  const { navigation } = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8"));
+  return navigation.tabs.flatMap(({ groups }) => groups.flatMap(({ pages }) => pages));
+}
+
+export function readSource(path) {
+  const text = readFileSync(path, "utf8");
+  const lines = text.split("\n");
+  const fences = [];
+  let open = null;
+  lines.forEach((line, index) => {
+    const fence = /^\s*```(.*)$/.exec(line);
+    if (!fence) return;
+    if (open) {
+      fences.push({ ...open, code: lines.slice(open.line, index).join("\n") });
+      open = null;
+      return;
+    }
+    const [language = "", file] = fence[1].trim().split(/\s+/);
+    // `line` is the 1-based line of the opening fence, so code line n is at line + n.
+    open = { source: path, line: index + 1, language, file };
+  });
+  if (open) throw new Error(`${relative(docs, path)}:${open.line} opens a code block that never closes`);
+
+  const prose = text.replace(/^\s*```.*\n[\s\S]*?^\s*```\s*$/gm, "");
+  const snippets = [...prose.matchAll(/^import (\w+) from "(\/snippets\/[^"]+)";$/gm)]
+    .map(([, name, file]) => ({ name, path: join(docs, file), used: prose.includes(`<${name} />`) }));
+  return { path, prose, fences, snippets };
+}
+
+/** Writes every TypeScript example to the fixture app and remembers where each came from. */
+export function writeExamples(sources) {
+  for (const entry of generated) rmSync(join(app, entry), { recursive: true, force: true });
+  // Next keeps route types from earlier builds, including pages that no longer exist.
+  rmSync(join(app, ".next/types"), { recursive: true, force: true });
+  const problems = [];
+  const origins = new Map();
+  for (const { fences } of sources) {
+    for (const fence of fences) {
+      if (!/^(?:ts|tsx|js|jsx)$/.test(fence.language)) continue;
+      const at = `${relative(docs, fence.source)}:${fence.line}`;
+      if (!fence.file) {
+        problems.push(`${at} needs a file name after the language`);
+        continue;
+      }
+      if (!generated.includes(fence.file.split("/")[0])) {
+        problems.push(`${at} names a file outside ${generated.join(", ")}`);
+        continue;
+      }
+      const previous = origins.get(fence.file);
+      if (previous) {
+        if (previous.code !== fence.code || previous.source !== fence.source) {
+          problems.push(`${at} repeats ${fence.file}. Move the example to snippets/ and import it`);
+        }
+        continue;
+      }
+      origins.set(fence.file, fence);
+      const target = join(app, fence.file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, `${fence.code}\n`);
+    }
+  }
+  return { origins, problems };
+}
+
+/** Rewrites compiler diagnostics to the guide and line that contain the example. */
+export function locateDiagnostics(output, origins) {
+  return output.split("\n").filter((line) => /error TS\d+/.test(line)).map((line) => {
+    const match = /^(.+?)\((\d+),(\d+)\): (.*)$/.exec(line);
+    const origin = match && origins.get(match[1]);
+    return origin ? `${relative(docs, origin.source)}:${origin.line + Number(match[2])}:${match[3]} ${match[4]}` : line;
+  });
+}
+
+export function collectSources() {
+  const pages = navigationPages();
+  const problems = [];
+  const sources = new Map();
+  for (const page of pages) {
+    const path = join(docs, `${page}.mdx`);
+    if (!existsSync(path)) {
+      problems.push(`docs.json lists ${page}, which does not exist`);
+      continue;
+    }
+    const source = readSource(path);
+    sources.set(path, source);
+    for (const snippet of source.snippets) {
+      if (!existsSync(snippet.path)) problems.push(`${page}.mdx imports a missing snippet: ${relative(docs, snippet.path)}`);
+      else if (!sources.has(snippet.path)) sources.set(snippet.path, readSource(snippet.path));
+      if (!snippet.used) problems.push(`${page}.mdx imports ${snippet.name} without using it`);
+    }
+  }
+  return { pages, sources, problems };
+}

@@ -1,0 +1,11 @@
+---
+title: "Malformed example"
+---
+
+The check must report line 10 of this file.
+
+```ts lib/malformed.ts
+export const apiKey = process.env.SENDIFY_API_KEY;
+
+export const required = apiKey || throw new Error("missing");
+```
