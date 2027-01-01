@@ -86,9 +86,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 }
 ```
 
+This helper runs on the server and admits only the configured synthetic account.
+
 <FixtureSession />
 
 ## 5. Add the sender and a test route
+
+Both files run on the server. The send key never reaches the browser.
 
 <Sender />
 
@@ -102,11 +106,13 @@ This server route exchanges the signed-in account for a short-lived session that
 
 ## 7. Add the inbox and the button
 
+These two files run in the browser.
+
 <Inbox />
 
 <SendTestButton />
 
-This page passes the inbox its project, recipient, and endpoints.
+This page runs on the server and passes the inbox its project, recipient, and endpoints.
 
 <TestingPage />
 
