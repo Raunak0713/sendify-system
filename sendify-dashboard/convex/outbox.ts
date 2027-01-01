@@ -121,8 +121,14 @@ export const isClaimedPublication = internalQuery({
     if (!entry || entry.attempts !== publication.attempt || entry.publishedAt !== undefined || entry.failure !== undefined ||
         entry.claimExpiresAt === undefined || entry.claimExpiresAt <= now ||
         entry.projectId !== publication.projectId || entry.notificationId !== publication.notificationId ||
-        !entry.userIds || entry.userIds.length !== publication.userIds.length ||
-        !entry.userIds.every((userId, index) => userId === publication.userIds[index])) return false
+        !entry.userIds) return false
+
+    // Older outbox rows can contain repeated recipients. Compare their unique
+    // destinations in first-seen order so the relay and worker agree on fanout.
+    const expectedRecipients = [...new Set(entry.userIds)]
+    const submittedRecipients = [...new Set(publication.userIds)]
+    if (expectedRecipients.length !== submittedRecipients.length ||
+        !expectedRecipients.every((userId, index) => userId === submittedRecipients[index])) return false
 
     const project = await ctx.db.get(entry.projectId)
     if (!project || project.deletingAt !== undefined) return false
@@ -171,7 +177,7 @@ export const claim = internalMutation({
         projectId: entry.projectId,
         notificationId: entry.notificationId,
         timestamp: notification._creationTime,
-        userIds: entry.userIds,
+        userIds: [...new Set(entry.userIds)],
         content: notification.content,
         buttonText: notification.buttonText,
         buttonUrl: notification.buttonUrl,

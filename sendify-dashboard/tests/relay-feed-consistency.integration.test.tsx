@@ -103,7 +103,8 @@ it("preserves one row and badge increment on both devices after a repeated offer
     const repeated = "One logical notification"
     const outboxId = await queue(repeated, [userId, userId])
     const initial = await claim(outboxId)
-    const firstResponse = await act(() => publish(initial))
+    expect(initial.userIds).toEqual([userId])
+    const firstResponse = await act(() => publish({ ...initial, userIds: [userId, userId] }))
     expect(firstResponse.status).toBe(200)
     expect(await firstResponse.json()).toMatchObject({
       notificationId: initial.notificationId,

@@ -59,6 +59,14 @@ requests carrying an Origin header, and all subscriptions require a valid
 recipient session. The internal publisher endpoint requires its service token
 and provides no browser CORS access.
 
+The relay validates authenticated publications before checking the durable outbox
+claim. A publication accepts 1–100 recipient entries and removes exact duplicates
+in first-seen order. Nonblank outbox, project, and notification IDs are limited
+to 128 characters each, and recipient IDs to 256. Content must be nonblank and
+at most 280 characters. An action needs both its label (up to 64
+characters) and URL (up to 512). A malformed publication returns
+`400 INVALID_PUBLICATION` without offering a notification.
+
 Recipient history requests return up to 25 notifications at a time. When a
 response includes `nextCursor`, pass it as the `cursor` query parameter on the
 next `POST /api/v1/get-notifications` request with the same scoped bearer token.

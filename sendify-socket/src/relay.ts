@@ -3,23 +3,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server } from "socket.io"
 import { readBrowserOrigins } from "./browser-origins"
+import { parsePublication, type Publication } from "./publication"
+
+export type { Publication } from "./publication"
 
 export type RecipientScope = {
   projectId: string
   developerUserId: string
   expiresAt: number
-}
-
-export type Publication = {
-  outboxId: string
-  attempt: number
-  projectId: string
-  notificationId: string
-  userIds: string[]
-  content: string
-  timestamp?: number
-  buttonText?: string
-  buttonUrl?: string
 }
 
 const sessionRecheckMs = 30_000
@@ -175,23 +166,14 @@ export function createRelay({
     },
     express.json({ limit: "200kb" }),
     async (req: Request, res: Response) => {
-      const { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp } = req.body ?? {}
-      if (typeof outboxId !== "string" || !outboxId ||
-          typeof attempt !== "number" || !Number.isSafeInteger(attempt) || attempt < 1 ||
-          typeof projectId !== "string" || !projectId ||
-          typeof notificationId !== "string" || !notificationId ||
-          typeof content !== "string" ||
-          (timestamp !== undefined && (typeof timestamp !== "number" || !Number.isFinite(timestamp))) ||
-          !Array.isArray(userIds) || !userIds.length || userIds.length > 100 ||
-          userIds.some((id) => typeof id !== "string" || !id || id.length > 256) ||
-          (buttonText !== undefined && typeof buttonText !== "string") ||
-          (buttonUrl !== undefined && typeof buttonUrl !== "string")) {
+      const publication = parsePublication(req.body)
+      if (!publication) {
         publicationError(res, 400, "INVALID_PUBLICATION", "Invalid publication")
         return
       }
 
+      const { projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp } = publication
       try {
-        const publication = { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp }
         if (!(await authorizePublication(publication))) {
           publicationError(res, 403, "PUBLICATION_FORBIDDEN", "Publication not authorized")
           return
@@ -215,9 +197,8 @@ export function createRelay({
         const oldest = recentlyPublished.keys().next().value
         if (oldest !== undefined) recentlyPublished.delete(oldest)
       }
-      const recipients = new Set<string>(userIds)
       let offeredRecipientCount = 0
-      for (const userId of recipients) {
+      for (const userId of userIds) {
         let offered = false
         const room = io.sockets.adapter.rooms.get(roomFor(projectId, userId))
         for (const socketId of room ?? []) {
@@ -230,7 +211,7 @@ export function createRelay({
         if (offered) offeredRecipientCount++
       }
 
-      const routing = { offeredRecipientCount, offlineRecipientCount: recipients.size - offeredRecipientCount }
+      const routing = { offeredRecipientCount, offlineRecipientCount: userIds.length - offeredRecipientCount }
       recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
       res.status(200).json({ message: "Live routing processed", notificationId, routing })
     },
