@@ -58,6 +58,7 @@ export function NotificationItem({
 
   return (
     <motion.li
+      data-sendify-row={notification.notificationId}
       layout={!prefersReducedMotion}
       layoutId={prefersReducedMotion ? undefined : notification.notificationId}
       initial={prefersReducedMotion ? false : { opacity: 0, y: 15, scale: 0.97 }}

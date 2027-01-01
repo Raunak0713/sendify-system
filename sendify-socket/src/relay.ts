@@ -16,6 +16,7 @@ export type Publication = {
   notificationId: string
   userIds: string[]
   content: string
+  timestamp?: number
   buttonText?: string
   buttonUrl?: string
 }
@@ -95,12 +96,13 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
     },
     express.json({ limit: "200kb" }),
     async (req, res) => {
-      const { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl } = req.body ?? {}
+      const { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp } = req.body ?? {}
       if (typeof outboxId !== "string" || !outboxId ||
           typeof attempt !== "number" || !Number.isSafeInteger(attempt) || attempt < 1 ||
           typeof projectId !== "string" || !projectId ||
           typeof notificationId !== "string" || !notificationId ||
           typeof content !== "string" ||
+          (timestamp !== undefined && (typeof timestamp !== "number" || !Number.isFinite(timestamp))) ||
           !Array.isArray(userIds) || !userIds.length || userIds.length > 100 ||
           userIds.some((id) => typeof id !== "string" || !id || id.length > 256) ||
           (buttonText !== undefined && typeof buttonText !== "string") ||
@@ -110,7 +112,7 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
       }
 
       try {
-        const publication = { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl }
+        const publication = { outboxId, attempt, projectId, notificationId, userIds, content, buttonText, buttonUrl, timestamp }
         if (!(await authorizePublication(publication))) {
           res.status(403).json({ error: "Publication not authorized" })
           return
@@ -140,7 +142,7 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
         for (const socketId of room ?? []) {
           const socket = io.sockets.sockets.get(socketId)
           if (socket && socket.data.scope.expiresAt > now) {
-            socket.emit("new-notification", { notificationId, content, buttonText, buttonUrl })
+            socket.emit("new-notification", { notificationId, content, buttonText, buttonUrl, timestamp })
           }
         }
       }

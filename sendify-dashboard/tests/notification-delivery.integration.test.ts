@@ -456,7 +456,11 @@ it("publishes the original accepted notification after the real relay restarts",
     expect(await repeated.json()).toMatchObject({ notificationId: accepted.notificationId, delivery: "queued" })
     await vi.advanceTimersByTimeAsync(pending.nextAttemptAt - Date.now() + 1)
     await backend.finishInProgressScheduledFunctions()
-    await expect(delivery).resolves.toEqual({ notificationId: accepted.notificationId, content: originalContent })
+    await expect(delivery).resolves.toEqual({
+      notificationId: accepted.notificationId,
+      content: originalContent,
+      timestamp: duringOutage.notifications[0]?._creationTime,
+    })
     expect(relay).toHaveBeenCalledTimes(2)
 
     const recovered = await outboxState()

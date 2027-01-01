@@ -10,6 +10,8 @@ export const notificationTimestampLimit = 64
 export const historyPageRecordLimit = 200
 export const historyCursorLimit = 512
 
+export type OrderedNotification = NotificationPayload & { creationTime?: number }
+
 const minimumTimestamp = Date.UTC(2000, 0, 1)
 const maximumTimestamp = Date.UTC(2100, 0, 1)
 
@@ -21,56 +23,59 @@ function isBoundedText(value: unknown, limit: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= limit
 }
 
-function formatTimestamp(value: unknown): string | undefined {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || value < minimumTimestamp || value > maximumTimestamp) return undefined
-    return new Date(value).toISOString()
+function withTimestamp(record: OrderedNotification, value: unknown) {
+  const timestamp = typeof value === "number" ? value
+    : isBoundedText(value, notificationTimestampLimit) && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)
+      ? Date.parse(value)
+      : NaN
+  if (Number.isFinite(timestamp) && timestamp >= minimumTimestamp && timestamp <= maximumTimestamp) {
+    record.creationTime = timestamp
+    record.timestamp = new Date(timestamp).toISOString()
   }
-  if (isBoundedText(value, notificationTimestampLimit)) {
-    const parsed = Date.parse(value)
-    if (!Number.isFinite(parsed) || parsed < minimumTimestamp || parsed > maximumTimestamp) return undefined
-    return new Date(parsed).toISOString()
-  }
-  return undefined
+  return record
 }
 
-function withAction(record: NotificationPayload, buttonText: unknown, buttonUrl: unknown) {
+export function compareNotifications(a: OrderedNotification, b: OrderedNotification) {
+  const timeA = a.creationTime ?? (a.timestamp ? Date.parse(a.timestamp) : -Infinity)
+  const timeB = b.creationTime ?? (b.timestamp ? Date.parse(b.timestamp) : -Infinity)
+  if (timeA !== timeB) return timeA > timeB ? -1 : 1
+  if (a.notificationId === b.notificationId) return 0
+  return a.notificationId > b.notificationId ? -1 : 1
+}
+
+function withAction(record: OrderedNotification, buttonText: unknown, buttonUrl: unknown) {
   if (isBoundedText(buttonText, notificationActionLabelLimit)) record.buttonText = buttonText
   if (isBoundedText(buttonUrl, notificationActionUrlLimit)) record.buttonUrl = buttonUrl
   return record
 }
 
 /** Decodes one REST history record. Returns null when the record cannot be trusted. */
-export function parseHistoryNotification(value: unknown): NotificationPayload | null {
+export function parseHistoryNotification(value: unknown): OrderedNotification | null {
   if (!isRecord(value)) return null
   const id = value._id
   const content = value.content
   if (!isBoundedText(id, notificationIdLimit) || !isBoundedText(content, notificationContentLimit)) return null
-  const record: NotificationPayload = { notificationId: id, content }
+  const record: OrderedNotification = { notificationId: id, content }
   withAction(record, value.buttonText, value.buttonUrl)
-  const timestamp = formatTimestamp(value._creationTime)
-  if (timestamp) record.timestamp = timestamp
-  return record
+  return withTimestamp(record, value._creationTime)
 }
 
 /** Decodes one relay event payload. Returns null when the payload cannot be trusted. */
-export function parseLiveNotification(value: unknown): NotificationPayload | null {
+export function parseLiveNotification(value: unknown): OrderedNotification | null {
   if (!isRecord(value)) return null
   const id = value.notificationId
   const content = value.content
   if (!isBoundedText(id, notificationIdLimit) || !isBoundedText(content, notificationContentLimit)) return null
-  const record: NotificationPayload = { notificationId: id, content }
+  const record: OrderedNotification = { notificationId: id, content }
   withAction(record, value.buttonText, value.buttonUrl)
-  const timestamp = formatTimestamp(value.timestamp)
-  if (timestamp) record.timestamp = timestamp
-  return record
+  return withTimestamp(record, value.timestamp)
 }
 
 /** Decodes a REST history page, rejecting a nonempty page with no usable records. */
 export function parseHistoryPage(data: unknown) {
   if (!isRecord(data) || data.success !== true || !Array.isArray(data.notifications)) return null
   const bounded = data.notifications.slice(0, historyPageRecordLimit)
-  const records: NotificationPayload[] = []
+  const records: OrderedNotification[] = []
   for (const row of bounded) {
     const record = parseHistoryNotification(row)
     if (record) records.push(record)

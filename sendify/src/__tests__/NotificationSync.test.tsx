@@ -1,16 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import { NotificationFeed } from "../NotificationFeed"
-import type { NotificationPayload } from "../types"
+import { parseLiveNotification, type OrderedNotification } from "../payloads"
 
 const relay = vi.hoisted(() => ({
-  deliver: (_payload: NotificationPayload) => {},
+  deliver: (_payload: OrderedNotification) => {},
   refresh: () => {},
 }))
 
 vi.mock("../hooks/useNotificationSocket", () => ({
   useNotificationSocket: ({ onNewNotification, onReconnect }: {
-    onNewNotification: (payload: NotificationPayload, expiresAt: number) => void
+    onNewNotification: (payload: OrderedNotification, expiresAt: number) => void
     onReconnect: () => void
   }) => {
     relay.deliver = (payload) => onNewNotification(payload, Date.now() + 60_000)
@@ -122,7 +122,7 @@ it.each(["relay first", "history first"])(
       const rowIds = () => within(list).getAllByRole("listitem").map((row) =>
         within(row).getByRole("button", { name: "Dismiss notification" }).getAttribute("data-sendify-dismiss"),
       )
-      const expected = ["live-only", "shared", "history-only"]
+      const expected = ["shared", "live-only", "history-only"]
       expect(rowIds()).toEqual(expected)
 
       await act(async () => relay.deliver(shared))
@@ -288,5 +288,46 @@ it.each([true, false])("reconciles a pending dismissal across stale history (con
     }
   } finally {
     vi.unstubAllGlobals()
+  }
+})
+
+it.each([-6, 11])("uses persisted time and ID across delayed arrivals and catch-up (%d hour skew)", async (skew) => {
+  const timestamp = 1_700_000_000_000
+  const snapshot = (...records: { id: string; timestamp: number }[]) => Response.json({
+    success: true,
+    notifications: records.map(({ id, timestamp }) => ({ _id: id, content: id, _creationTime: timestamp })),
+  })
+  const initial = { id: "new", timestamp: timestamp + 1 }
+  const tiedFirst = { id: "tie-z", timestamp }
+  const tiedSecond = { id: "tie-a", timestamp }
+  const older = { id: "older", timestamp: timestamp - 0.25 }
+  const fetchHistory = vi.fn()
+    .mockResolvedValueOnce(snapshot(initial))
+    .mockResolvedValueOnce(snapshot(tiedSecond, older, initial, tiedFirst))
+  vi.stubGlobal("fetch", fetchHistory)
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(Date.now() + skew * 60 * 60 * 1_000)
+
+  try {
+    render(<NotificationFeed userId="ordered-fixture" getRecipientSession={session} />)
+    fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+    const list = await screen.findByRole("list", { name: "Notifications" })
+    const ids = () => within(list).getAllByRole("listitem").map((row) => row.getAttribute("data-sendify-row"))
+
+    await act(async () => {
+      for (const { id, timestamp } of [tiedSecond, older, tiedFirst]) {
+        const item = parseLiveNotification({ notificationId: id, content: id, timestamp })
+        if (!item) throw new Error("Expected a valid live record")
+        relay.deliver(item)
+      }
+    })
+
+    expect(ids()).toEqual(["new", "tie-z", "tie-a", "older"])
+    await act(async () => { relay.refresh() })
+    await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
+    expect(ids()).toEqual(["new", "tie-z", "tie-a", "older"])
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   }
 })

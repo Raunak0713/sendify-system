@@ -291,9 +291,8 @@ describe("NotificationFeed", () => {
       expect(screen.getByText("Will be deleted")).toBeDefined()
     })
 
-    // Find and click the first delete button
-    const dismissButtons = screen.getAllByRole("button", { name: /dismiss notification/i })
-    fireEvent.click(dismissButtons[0])
+    const row = screen.getByText("Will be deleted").closest("li")!
+    fireEvent.click(within(row).getByRole("button", { name: /dismiss notification/i }))
 
     // Wait for confirmed dismissal.
     await waitFor(() => {
@@ -546,7 +545,7 @@ describe("NotificationFeed", () => {
     expect(screen.queryByText("Previous recipient live event")).toBeNull()
     expect(screen.getByRole("button", { name: "Notifications (1 notification)" })).toBeDefined()
 
-    act(() => triggerSocket("new-notification", { notificationId: "new-live", content: "Current recipient live event" }))
+    act(() => triggerSocket("new-notification", { notificationId: "new-live", content: "Current recipient live event", timestamp: 1_700_000_000_000 }))
     expect(screen.getByText("Current recipient live event")).toBeDefined()
     expect(screen.getByRole("button", { name: "Notifications (2 notifications)" })).toBeDefined()
 

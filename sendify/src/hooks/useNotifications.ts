@@ -1,14 +1,13 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo } from "react"
-import { parseHistoryPage } from "../payloads"
+import { compareNotifications, parseHistoryPage, type OrderedNotification } from "../payloads"
 import { sessionUnavailable, type RecipientSessionSource } from "../recipientSession"
 import { RequestInterrupted, withRequestDeadline } from "../requestDeadline"
-import type { NotificationPayload } from "../types"
 
 type FeedState = {
   source: RecipientSessionSource
-  notifications: Map<string, NotificationPayload>
+  notifications: Map<string, OrderedNotification>
   liveArrivalCount: number
   expiresAt: number | null
   isLoading: boolean
@@ -40,7 +39,7 @@ function initialState(source: RecipientSessionSource): FeedState {
 
 type HistoryRequest = {
   controller: AbortController
-  received: Map<string, NotificationPayload>
+  received: Map<string, OrderedNotification>
   catchUpAfter: boolean
 }
 
@@ -127,7 +126,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
 
     try {
       const head = network.historyHead
-      const records: NotificationPayload[] = []
+      const records: OrderedNotification[] = []
       const visited = new Set<string>()
       let nextCursor = cursor ?? null
       let expiresAt = 0
@@ -300,9 +299,9 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     }
   }, [apiBase, network, source, update])
 
-  const addNotification = useCallback((notification: NotificationPayload, expiresAt: number) => {
+  const addNotification = useCallback((notification: OrderedNotification, expiresAt: number) => {
     if (!network.lifetime || network.lifetime.signal.aborted) return
-    const item = { ...notification, timestamp: notification.timestamp || new Date().toISOString() }
+    const item = notification
     const history = network.history
     if (network.confirmedDismissals.has(item.notificationId)) return
     if (history && !history.received.has(item.notificationId)) history.received.set(item.notificationId, item)
@@ -320,7 +319,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     })
   }, [network, update])
 
-  const notifications = useMemo(() => Array.from(state.notifications.values()), [state.notifications])
+  const notifications = useMemo(() => Array.from(state.notifications.values()).sort(compareNotifications), [state.notifications])
   return {
     ...state,
     notifications: state.expiresAt !== null && state.expiresAt <= Date.now() ? [] : notifications,

@@ -14,6 +14,7 @@ import { createRelay } from "../../sendify-socket/src/relay"
 import { POST as readHistory } from "../app/api/v1/get-notifications/route"
 import { POST } from "../app/api/v1/send-notifications/route"
 import { api } from "../convex/_generated/api"
+import type { Id } from "../convex/_generated/dataModel"
 import schema from "../convex/schema"
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }))
@@ -130,12 +131,15 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
       sdk.sendNotifications([userId], "Changed payload", undefined, undefined, sendOptions),
     ).rejects.toThrow(/409/)
     expect(auth).not.toHaveBeenCalled()
-    await expect(sdkDelivery).resolves.toEqual({
-      notificationId: sent.notificationId, content: "External SDK fixture",
-    })
-    await expect(sdkSecondTabDelivery).resolves.toEqual({
-      notificationId: sent.notificationId, content: "External SDK fixture",
-    })
+    async function persistedDelivery(notificationId: string | undefined, content: string) {
+      if (!notificationId) throw new Error("Expected an accepted notification ID")
+      const persisted = await t.run(({ db }) => db.get(notificationId as Id<"notifications">))
+      if (!persisted) throw new Error("Expected a persisted notification")
+      return { notificationId, content, timestamp: persisted._creationTime }
+    }
+    const expectedSdkDelivery = await persistedDelivery(sent.notificationId, "External SDK fixture")
+    await expect(sdkDelivery).resolves.toEqual(expectedSdkDelivery)
+    await expect(sdkSecondTabDelivery).resolves.toEqual(expectedSdkDelivery)
 
     const wrongProjectSDK = new externalSDK(key, otherProject, { baseUrl: host, allowInsecureLoopback: true })
     await expect(wrongProjectSDK.sendNotifications([userId], "Wrong scope")).rejects.toThrow(/401/)
@@ -154,16 +158,14 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
     }))
     expect(dashboard.status).toBe(200)
     const dashboardResult = await dashboard.json()
-    const expectedDashboardDelivery = {
-      notificationId: dashboardResult.notificationId, content: "Verified dashboard fixture",
-    }
+    const expectedDashboardDelivery = await persistedDelivery(dashboardResult.notificationId, "Verified dashboard fixture")
     await expect(dashboardDelivery).resolves.toEqual(expectedDashboardDelivery)
     await expect(dashboardSecondTabDelivery).resolves.toEqual(expectedDashboardDelivery)
 
     const otherSDK = new externalSDK(otherKey, otherProject, { baseUrl: host, allowInsecureLoopback: true })
     const otherSdkDelivery = nextDelivery(otherRecipient.socket)
     const otherSent = await otherSDK.sendNotifications([userId], "Other project fixture")
-    const expectedOtherDelivery = { notificationId: otherSent.notificationId, content: "Other project fixture" }
+    const expectedOtherDelivery = await persistedDelivery(otherSent.notificationId, "Other project fixture")
     await expect(otherSdkDelivery).resolves.toEqual(expectedOtherDelivery)
 
     // Drain earlier packets on all three connections before asserting absence of crossover.
@@ -173,7 +175,7 @@ it("accepts scoped SDK and owner sends and isolates live delivery and history ac
     relay.io.emit("fixture-delivery-barrier")
     await Promise.all(drained)
     const expectedPrimaryDeliveries = [
-      [{ notificationId: sent.notificationId, content: "External SDK fixture" }],
+      [expectedSdkDelivery],
       [expectedDashboardDelivery],
     ]
     expect(recipientDelivery.mock.calls).toEqual(expectedPrimaryDeliveries)

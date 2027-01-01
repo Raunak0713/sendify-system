@@ -65,8 +65,14 @@ it("normalizes history dates and keeps valid rows with missing or unusable dates
         buttonText: "View",
         buttonUrl: "https://example.test/item",
         timestamp: "2023-11-14T22:13:20.000Z",
+        creationTime: 1_700_000_000_000,
       },
-      { notificationId: "legacy-date", content: "Legacy date", timestamp: "2023-12-31T22:30:00.000Z" },
+      {
+        notificationId: "legacy-date",
+        content: "Legacy date",
+        timestamp: "2023-12-31T22:30:00.000Z",
+        creationTime: Date.parse("2023-12-31T22:30:00.000Z"),
+      },
       { notificationId: "missing-date", content: "Missing date" },
       { notificationId: "bad-timestamp", content: "Out of range date" },
       { notificationId: "bad-timestamp-type", content: "Malformed date" },
@@ -78,11 +84,11 @@ it("normalizes history dates and keeps valid rows with missing or unusable dates
   fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
   const list = await screen.findByRole("list", { name: "Notifications" })
   expect(within(list).getAllByRole("listitem").map((row) => row.querySelector("p")?.textContent)).toEqual([
-    "Valid row",
     "Legacy date",
+    "Valid row",
     "Missing date",
-    "Out of range date",
     "Malformed date",
+    "Out of range date",
   ])
 })
 

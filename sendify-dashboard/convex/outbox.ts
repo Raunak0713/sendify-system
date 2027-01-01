@@ -41,6 +41,7 @@ const publicationArgs = v.object({
   notificationId: v.string(),
   userIds: v.array(v.string()),
   content: v.string(),
+  timestamp: v.optional(v.number()),
   buttonText: v.optional(v.string()),
   buttonUrl: v.optional(v.string()),
 })
@@ -73,6 +74,7 @@ export const isClaimedPublication = internalQuery({
 
     const notification = await ctx.db.get(entry.notificationId)
     return notification !== null && notification.projectId === publication.projectId &&
+      (publication.timestamp === undefined || publication.timestamp === notification._creationTime) &&
       notification.content === publication.content && notification.buttonText === publication.buttonText &&
       notification.buttonUrl === publication.buttonUrl
   },
@@ -113,6 +115,7 @@ export const claim = internalMutation({
       payload: {
         projectId: entry.projectId,
         notificationId: entry.notificationId,
+        timestamp: notification._creationTime,
         userIds: entry.userIds,
         content: notification.content,
         buttonText: notification.buttonText,

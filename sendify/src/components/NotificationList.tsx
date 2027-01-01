@@ -1,6 +1,6 @@
 "use client"
 
-import type { FocusEvent } from "react"
+import { Component, createRef, type FocusEvent, type HTMLAttributes } from "react"
 import { AnimatePresence } from "framer-motion"
 import { NotificationItem } from "./NotificationItem"
 import { createStyles, tokens, type Theme } from "../styles"
@@ -18,6 +18,43 @@ function keepFocusedControlVisible(event: FocusEvent<HTMLDivElement>) {
     scroller.scrollTop += control.top - viewport.top - focusInset
   } else if (control.bottom > viewport.bottom - focusInset) {
     scroller.scrollTop += control.bottom - viewport.bottom + focusInset
+  }
+}
+
+type ScrollAnchor = { id: string; offset: number }
+type RegionProps = HTMLAttributes<HTMLDivElement> & { notifications: NotificationPayload[] }
+
+class ScrollAnchoredRegion extends Component<RegionProps, object, ScrollAnchor | null> {
+  private region = createRef<HTMLDivElement>()
+
+  getSnapshotBeforeUpdate(previous: RegionProps): ScrollAnchor | null {
+    const scroller = this.region.current
+    if (!scroller || scroller.scrollTop <= 0 || previous.notifications === this.props.notifications) return null
+
+    const retainedIds = new Set(this.props.notifications.map(({ notificationId }) => notificationId))
+    for (const row of Array.from(scroller.querySelectorAll<HTMLElement>("[data-sendify-row]"))) {
+      const id = row.dataset.sendifyRow
+      if (id && retainedIds.has(id) && row.offsetTop + row.offsetHeight > scroller.scrollTop &&
+          row.offsetTop < scroller.scrollTop + scroller.clientHeight) {
+        return { id, offset: row.offsetTop - scroller.scrollTop }
+      }
+    }
+    return null
+  }
+
+  componentDidUpdate(_previous: RegionProps, _state: object, anchor: ScrollAnchor | null) {
+    const scroller = this.region.current
+    if (!scroller || !anchor) return
+
+    const rows = scroller.querySelectorAll<HTMLElement>("[data-sendify-row]")
+    const row = Array.from(rows).find((element) => element.dataset.sendifyRow === anchor.id)
+    // Layout offsets stay stable while Framer Motion animates transforms.
+    if (row) scroller.scrollTop = row.offsetTop - anchor.offset
+  }
+
+  render() {
+    const { notifications: _notifications, ...regionProps } = this.props
+    return <div ref={this.region} {...regionProps} />
   }
 }
 
@@ -44,7 +81,8 @@ export function NotificationList({
 }: NotificationListProps) {
   const { footer, retryButton } = createStyles(theme)
   return (
-    <div
+    <ScrollAnchoredRegion
+      notifications={notifications}
       role="region"
       aria-label="Notifications list"
       tabIndex={0}
@@ -55,6 +93,8 @@ export function NotificationList({
         gap: tokens.spacing.md,
         flex: 1,
         overflowY: "auto",
+        position: "relative",
+        overflowAnchor: "none",
         scrollbarWidth: "thin",
         scrollbarColor: `${footer.color} transparent`,
         overscrollBehaviorY: "contain",
@@ -104,6 +144,6 @@ export function NotificationList({
           {isLoadingMore ? "Loading older notifications…" : "Load older notifications"}
         </button>
       )}
-    </div>
+    </ScrollAnchoredRegion>
   )
 }

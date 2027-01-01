@@ -22,7 +22,9 @@ const session = async () => ({
 function history(...ids: string[]) {
   return Response.json({
     success: true,
-    notifications: ids.map((_id) => ({ _id, content: `Content for ${_id}` })),
+    notifications: ids.map((_id, index) => ({
+      _id, content: `Content for ${_id}`, _creationTime: 1_700_000_000_000 - index,
+    })),
   })
 }
 

@@ -322,6 +322,27 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
     await until("the expired subscription to close", () => !relay.io.sockets.sockets.has(joinedSocket(3)))
     expect(await visible("Live after reconnect")).toBe(false)
 
+    await command("Emulation.setEmulatedMedia", {
+      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+    })
+    const anchoredRows: Id<"notifications">[] = []
+    for (let index = 0; index < 12; index++) {
+      anchoredRows.push(await seed(projectId, `Anchor fixture ${index}`))
+    }
+    await evaluate('window.setFeedMode("initial")')
+    await until("the populated feed and active subscription", async () =>
+      joined.length === 5 && await visible("Anchor fixture 11"))
+    const anchor = `document.querySelector('[data-sendify-row="${anchoredRows[5]}"]')`
+    const scroller = `document.querySelector('[aria-label="Notifications list"]')`
+    const offset = () => evaluate(`${anchor}.offsetTop - ${scroller}.scrollTop`)
+    await evaluate(`${scroller}.scrollTop = ${anchor}.offsetTop - 20`)
+    const priorOffset = await offset()
+    expect(priorOffset).toBe(20)
+    const inserted = await seed(projectId, "Inserted above the viewport")
+    await publish(projectId, inserted, "Inserted above the viewport")
+    await until("the newly inserted live row", () => visible("Inserted above the viewport"))
+    expect(await offset()).toBe(priorOffset)
+
     for (const endpoint of ["get-notifications", "delete-notifications"]) {
       expect(preflights).toContainEqual({
         path: `/api/v1/${endpoint}`, status: 204, origin: hostUrl, credentials: null,
