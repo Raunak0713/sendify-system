@@ -267,10 +267,12 @@ function NotificationFeed({
 
   const hideExitedPanel = useCallback(() => {
     const panel = panelRef.current
-    if (!isCardOpen && typeof panel?.hidePopover === "function" && panel.matches(":popover-open")) {
+    // An earlier exit can finish after the bell has already reopened the panel.
+    if (panel?.getAttribute("aria-hidden") === "true" &&
+        typeof panel.hidePopover === "function" && panel.matches(":popover-open")) {
       panel.hidePopover()
     }
-  }, [isCardOpen])
+  }, [])
 
   let cardContent: React.ReactNode
   if (isLoading && !hasLoadedHistory) {
