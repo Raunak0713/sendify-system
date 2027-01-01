@@ -46,7 +46,7 @@ it("makes no history or relay request while suspended, then starts traffic once"
   view.rerender(<NotificationFeed userId="suspended-fixture" getRecipientSession={session} enabled />)
   await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(1))
   expect(relay.connects).toBe(1)
-  expect(relay.listeners[0]).toEqual(["new-notification", "connect", "connect_error", "disconnect"])
+  expect(relay.listeners[0]).toEqual(["new-notification", "connect", "connect_error", "recipient-session-expired", "disconnect"])
 
   view.rerender(<NotificationFeed userId="suspended-fixture" getRecipientSession={session} enabled />)
   await act(async () => { await Promise.resolve() })

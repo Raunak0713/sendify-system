@@ -33,6 +33,7 @@ export function useNotificationSocket({
     let session: RecipientSession | undefined
     let retriedAuthorization = false
     let sessionUnavailable = false
+    let sessionExpired = false
     let connection = 0
     onStatusChange("connecting")
     const socket = io(socketUrl, {
@@ -66,6 +67,7 @@ export function useNotificationSocket({
 
     socket.on("connect", () => {
       retriedAuthorization = false
+      sessionExpired = false
       const acknowledged = ++connection
       // The relay acknowledges the namespace only after authorizing and
       // joining the recipient room. A live connection also needs catch-up.
@@ -75,9 +77,9 @@ export function useNotificationSocket({
       })
     })
 
-    socket.on("connect_error", () => {
+    socket.on("connect_error", (error: Error & { data?: { code?: string } }) => {
       if (!active) return
-      if (socket.active) {
+      if (socket.active || error?.data?.code === "SUBSCRIPTION_UNAVAILABLE") {
         onStatusChange("offline")
         return
       }
@@ -91,10 +93,14 @@ export function useNotificationSocket({
       onStatusChange(sessionUnavailable || session ? "expired" : "offline")
     })
 
+    socket.on("recipient-session-expired", () => {
+      sessionExpired = true
+    })
+
     socket.on("disconnect", (reason) => {
       if (!active) return
       connection++
-      onStatusChange("offline")
+      onStatusChange(sessionExpired ? "connecting" : "offline")
       if (reason === "io server disconnect") socket.connect()
     })
 

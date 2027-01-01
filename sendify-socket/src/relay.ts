@@ -76,32 +76,39 @@ export function createRelay({ publisherToken, frontendOrigin, resolveRecipient, 
     cors: { origin: frontendOrigin, methods: ["GET", "POST"] },
   })
 
+  const subscriptionDenied = () => Object.assign(new Error("Unauthorized"), {
+    data: { code: "RECIPIENT_SESSION_REQUIRED" },
+  })
+
   io.use(async (socket, next) => {
     const { recipientSession } = socket.handshake.auth
     if (typeof recipientSession !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(recipientSession)) {
-      return next(new Error("Unauthorized"))
+      return next(subscriptionDenied())
     }
 
     try {
       const scope = await resolveRecipient(recipientSession)
-      if (!scope || scope.expiresAt <= Date.now()) return next(new Error("Unauthorized"))
+      if (!scope || scope.expiresAt <= Date.now()) return next(subscriptionDenied())
 
       // Namespace acknowledgement must follow verified room membership.
       await socket.join(roomFor(scope.projectId, scope.developerUserId))
-      if (scope.expiresAt <= Date.now()) return next(new Error("Unauthorized"))
+      if (scope.expiresAt <= Date.now()) return next(subscriptionDenied())
 
       socket.data.scope = scope
       return next()
     } catch {
-      return next(new Error("Unauthorized"))
+      return next(Object.assign(new Error("Subscription temporarily unavailable"), {
+        data: { code: "SUBSCRIPTION_UNAVAILABLE" },
+      }))
     }
   })
 
   io.on("connection", (socket) => {
     const scope: RecipientScope = socket.data.scope
-    const expiration = setTimeout(() => socket.disconnect(true), Math.min(
-      2_147_483_647, Math.max(0, scope.expiresAt - Date.now()),
-    ))
+    const expiration = setTimeout(() => {
+      socket.emit("recipient-session-expired")
+      socket.disconnect()
+    }, Math.min(2_147_483_647, Math.max(0, scope.expiresAt - Date.now())))
     socket.once("disconnect", () => clearTimeout(expiration))
   })
 
