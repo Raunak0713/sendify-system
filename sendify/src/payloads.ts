@@ -66,7 +66,7 @@ export function parseLiveNotification(value: unknown): NotificationPayload | nul
   return record
 }
 
-/** Decodes a REST history page, keeping every valid record and dropping the rest. */
+/** Decodes a REST history page, rejecting a nonempty page with no usable records. */
 export function parseHistoryPage(data: unknown) {
   if (!isRecord(data) || data.success !== true || !Array.isArray(data.notifications)) return null
   const bounded = data.notifications.slice(0, historyPageRecordLimit)
@@ -75,6 +75,7 @@ export function parseHistoryPage(data: unknown) {
     const record = parseHistoryNotification(row)
     if (record) records.push(record)
   }
+  if (bounded.length > 0 && records.length === 0) return null
   const cursor = isBoundedText(data.nextCursor, historyCursorLimit) ? data.nextCursor : null
   return { records, cursor, dropped: data.notifications.length - records.length }
 }

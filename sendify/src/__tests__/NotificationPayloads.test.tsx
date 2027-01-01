@@ -135,3 +135,29 @@ it("drops malformed relay payloads and keeps valid live arrivals", async () => {
   const list = screen.getByRole("list", { name: "Notifications" })
   expect(within(list).getAllByRole("listitem").map((row) => row.querySelector("p")?.textContent)).toEqual(["Live row"])
 })
+
+it.each([
+  { success: false, notifications: [] },
+  { success: true, notifications: [{ _id: "malformed", content: null }] },
+])("keeps confirmed history on an invalid page and accepts a legitimate empty retry", async (invalidPage) => {
+  const fetchHistory = vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      success: true, notifications: [{ _id: "old", content: "Confirmed row", _creationTime: "invalid date" }],
+    }))
+    .mockResolvedValueOnce(Response.json(invalidPage))
+    .mockResolvedValueOnce(Response.json({ success: true, notifications: [] }))
+  vi.stubGlobal("fetch", fetchHistory)
+
+  render(<NotificationFeed userId="invalid-history" getRecipientSession={session} />)
+  fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
+  const row = (await screen.findByText("Confirmed row")).closest("li")!
+  expect(row.querySelector("time")).toBeNull()
+
+  await act(async () => { socketHandlers.connect() })
+  expect(await screen.findByText("Unable to load notifications. Please try again.")).toBeDefined()
+  expect(screen.getByText("Confirmed row")).toBeDefined()
+  expect(screen.queryByText("No notifications yet")).toBeNull()
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading notifications" }))
+  expect(await screen.findByText("No notifications yet")).toBeDefined()
+})
