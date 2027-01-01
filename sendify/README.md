@@ -159,14 +159,33 @@ To run a profile locally, set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium
 
 ## SDK releases
 
-Commit the new package version and lockfile before staging from a clean checkout. Run these commands from the SDK directory with the locked dependencies installed and Chromium available for Playwright.
+Choose the increase from the last stable version before staging. Use `major` for incompatible changes to the public API, supported imports, or supported runtime ranges. Use `minor` for backwards-compatible features and `patch` for backwards-compatible fixes.
+
+```bash
+npm version major --no-git-tag-version # substitute minor or patch for compatible changes
+git add package.json package-lock.json
+git commit -m "Prepare SDK <version>"
+```
+
+Stage from that clean commit with the locked dependencies installed and Chromium available for Playwright.
 
 ```bash
 npm run release:stage -- /tmp/sendify-release
+```
+
+Staging runs type checks and tests, builds one fresh tarball, checks every package target, and runs the Next.js and React peer matrix against those exact bytes. Keep the tarball and `release.json` together for review. The record identifies the source revision, version, and SHA-256.
+
+Use the reviewed digest to publish the tarball under the npm `candidate` tag. Stable installs continue to use `latest`.
+
+```bash
 npm run release:publish -- /tmp/sendify-release <reviewed-sha256>
 ```
 
-Staging runs type checks and tests, builds one fresh tarball, checks every package target, and runs the Next.js and React peer matrix against those exact bytes. Keep the tarball and `release.json` together for review. The record identifies the source revision, version, and SHA-256. Publication checks the reviewed digest and submits that tarball directly.
+After confirming the candidate, promote the same version. Promotion verifies the registry's candidate version and integrity before moving `latest`. Save the promotion output with the release record for the version and revision audit trail.
+
+```bash
+npm run release:promote -- /tmp/sendify-release <reviewed-sha256>
+```
 
 ## License
 

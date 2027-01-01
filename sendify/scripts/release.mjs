@@ -77,8 +77,22 @@ function readCandidate(directory, checksum) {
 
 function publish(directory, checksum) {
   const { archive, record } = readCandidate(directory, checksum)
-  npm(["publish", archive, "--access", "public"])
-  console.log(`Published ${record.name}@${record.version} from ${record.revision} with SHA-256 ${checksum}.`)
+  npm(["publish", archive, "--access", "public", "--tag", "candidate"])
+  console.log(`Published candidate ${record.name}@${record.version} from ${record.revision} with SHA-256 ${checksum}.`)
+}
+
+function promote(directory, checksum) {
+  const { archive, record } = readCandidate(directory, checksum)
+  const integrity = `sha512-${createHash("sha512").update(readFileSync(archive)).digest("base64")}`
+  const metadata = JSON.parse(execFileSync("npm", [
+    "view", `${record.name}@candidate`, "version", "dist.integrity", "--json", "--prefer-online",
+  ], { cwd: sdk, encoding: "utf8" }))
+  if (metadata?.version !== record.version || metadata["dist.integrity"] !== integrity) {
+    throw new Error("The registry candidate does not match the reviewed version and archive.")
+  }
+
+  npm(["dist-tag", "add", `${record.name}@${record.version}`, "latest"])
+  console.log(`Promoted ${record.name}@${record.version} from ${record.revision} with SHA-256 ${checksum}.`)
 }
 
 const [command, path, checksum, ...extra] = process.argv.slice(2)
@@ -89,6 +103,8 @@ if (!extra.length && path && command === "stage" && !checksum) {
   stage(resolve(path))
 } else if (!extra.length && path && command === "publish" && checksum) {
   publish(resolve(path), checksum)
+} else if (!extra.length && path && command === "promote" && checksum) {
+  promote(resolve(path), checksum)
 } else {
-  throw new Error("Usage: release:stage -- <new-directory> or release:publish -- <stage-directory> <reviewed-sha256>")
+  throw new Error("Usage: release:stage -- <new-directory> or release:<publish|promote> -- <stage-directory> <reviewed-sha256>")
 }

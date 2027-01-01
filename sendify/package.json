@@ -66,6 +66,7 @@
     "prepublishOnly": "node scripts/release.mjs reject-directory-publish",
     "release:stage": "node scripts/release.mjs stage",
     "release:publish": "node scripts/release.mjs publish",
+    "release:promote": "node scripts/release.mjs promote",
     "verify:archive": "node scripts/verify-archive.mjs",
     "verify:consumer": "node scripts/verify-consumer.mjs",
     "test": "vitest run",
