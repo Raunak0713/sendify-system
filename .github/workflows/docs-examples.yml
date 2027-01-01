@@ -34,5 +34,5 @@ jobs:
           npm --prefix sendify run build
           archive="$(cd sendify && npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")"
           npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false "$RUNNER_TEMP/$archive"
-      - name: Check and compile the examples
-        run: node sendify-docs/scripts/check-docs.mjs
+      - name: Check links, compile examples, and verify the server boundary
+        run: node sendify-docs/scripts/check-docs.mjs --boundary

@@ -25,8 +25,8 @@ npm --prefix sendify run build
 npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false /tmp/sendify-1.20.58.tgz
 ```
 
-`check-docs.mjs` checks links, compiles the examples, and compares the feed options with the SDK. It reports the page and line of each problem.
+`check-docs.mjs` checks links, compiles the examples, and compares the feed options with the SDK. It reports the page and line of each problem. `--boundary` also confirms that a browser component can't import the sender.
 
 ```bash
-node sendify-docs/scripts/check-docs.mjs
+node sendify-docs/scripts/check-docs.mjs --boundary
 ```

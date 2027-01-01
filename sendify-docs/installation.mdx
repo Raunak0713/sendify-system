@@ -3,6 +3,7 @@ title: "Installation"
 description: "Install Sendify and configure a server-only sender."
 ---
 
+import EnvFiles from "/snippets/env-files.mdx";
 import InstallSdk from "/snippets/install-sdk.mdx";
 import Sender from "/snippets/sender.mdx";
 
@@ -15,6 +16,14 @@ To go from an empty app to a visible notification in one page, follow the [Quick
 ## Configure your project
 
 In the [dashboard](https://sendify.100xbuild.com/dashboard/projects), open **Project Credentials**, copy the project ID, and select **Create send key**.
+
+<EnvFiles />
+
+| Setting | Purpose | Where it may appear |
+| --- | --- | --- |
+| `SENDIFY_API_KEY` | Authorizes sends for one project. | Server only. |
+| `SENDIFY_PROJECT_ID` | Selects the project. It grants no access by itself. | Server, and the browser as the feed's `projectId`. |
+| `SENDIFY_BASE_URL` | Selects the Sendify API the sender calls. | Server, and the browser as the feed's `baseUrl`. |
 
 ## Create the sender
 

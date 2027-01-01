@@ -1,7 +1,7 @@
 // Checks guide links, compiles every TypeScript example against the installed SDK,
 // and compares the feed options with the SDK's declarations.
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { app, collectSources, docs, locateDiagnostics, readSource, writeExamples } from "./docs.mjs";
 
@@ -66,6 +66,36 @@ expectProblem(badLinks, "fixtures/malformed/links.mdx links to /missing-page,");
 expectProblem(badLinks, "fixtures/malformed/links.mdx links to a missing section: /testing#missing-section");
 
 problems.push(...typecheck([...sources.values()]));
+
+if (problems.length === 0 && process.argv.includes("--boundary")) {
+  // The sender module must fail a browser build and name a missing setting on the server.
+  const page = join(app, "app/testing/page.tsx");
+  const original = readFileSync(page, "utf8");
+  const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
+  writeFileSync(page, '"use client";\nimport { sendify } from "@/lib/sendify";\nexport default function Page() { return <p>{String(sendify)}</p>; }\n');
+  const build = spawnSync("npx", ["next", "build"], { cwd: app, env, encoding: "utf8" });
+  writeFileSync(page, original);
+  if (build.status === 0 || !/server-only/.test(build.stdout + build.stderr)) {
+    problems.push("A browser component could import lib/sendify.ts");
+  }
+  const bundled = execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import ts from "typescript";
+    import { readFileSync } from "node:fs";
+    const source = readFileSync("lib/sendify.ts", "utf8").replace('import "server-only";', "");
+    console.log(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText);
+  `], { cwd: app, encoding: "utf8" });
+  const settings = { SENDIFY_API_KEY: "fixture-key", SENDIFY_PROJECT_ID: "fixture-project" };
+  const start = (values) => spawnSync(process.execPath, ["--input-type=module", "-e", bundled], {
+    cwd: app, encoding: "utf8", env: { PATH: process.env.PATH, ...values },
+  });
+  for (const name of Object.keys(settings)) {
+    const result = start({ ...settings, [name]: "" });
+    if (result.status === 0 || !result.stderr.includes(`Set ${name} in the server environment.`)) {
+      problems.push(`The sender did not name its missing setting ${name}`);
+    }
+  }
+  if (start(settings).status !== 0) problems.push("The sender did not start with both settings");
+}
 
 if (problems.length > 0) {
   console.error(problems.map((problem) => `- ${problem}`).join("\n"));
