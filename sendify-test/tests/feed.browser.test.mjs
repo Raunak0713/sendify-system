@@ -6,8 +6,10 @@ const userIdOf = async (page) => (await page.context().cookies()).find(({ name }
 
 test("shows slow history as loading, and keeps a notification that arrives before it", async (context) => {
   const example = await openExample(context);
-  const { page, bell, panel } = await example.visit();
-  await page.getByRole("button", { name: "Notifications (0 notifications)" }).waitFor();
+  const { page, reload, bell, panel } = await example.visit();
+  // Let this page finish reading, so that the read held below belongs to the reloaded one.
+  await bell.click();
+  await panel.getByText("Live updates on").waitFor();
   const userId = await userIdOf(page);
   await example.deliver(userId, "Already in history");
 
@@ -21,7 +23,7 @@ test("shows slow history as loading, and keeps a notification that arrives befor
     await held;
     return route.fulfill({ response });
   });
-  await page.reload();
+  await reload();
   await bell.click();
   await panel.getByText(/Loading/).waitFor();
   await example.deliver(userId, "Arrived while loading");
@@ -36,7 +38,7 @@ test("shows slow history as loading, and keeps a notification that arrives befor
 
 test("offers a retry when history fails, and keeps a notification that can't be dismissed", async (context) => {
   const example = await openExample(context);
-  const { page, bell, panel } = await example.visit();
+  const { page, reload, bell, panel } = await example.visit();
   await example.deliver(await userIdOf(page), "Still here");
 
   let failing = true;
@@ -44,7 +46,7 @@ test("offers a retry when history fails, and keeps a notification that can't be 
     await page.route(`${example.sandboxOrigin}/api/v1/${path}`, (route) =>
       failing && route.request().method() === "POST" ? route.abort() : route.fallback());
   }
-  await page.reload();
+  await reload();
   await bell.click();
   const retry = panel.getByRole("button", { name: /try again|retry/i });
   await retry.waitFor();

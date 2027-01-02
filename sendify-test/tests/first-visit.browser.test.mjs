@@ -12,7 +12,7 @@ test("gives each new visitor one inbox of their own and keeps it when they retur
   await first.send.click();
   await first.result.getByText("Sent. Open the bell to read it.").waitFor();
 
-  await first.page.reload();
+  await first.reload();
   await first.page.getByRole("button", { name: "Notifications (1 notification)" }).waitFor();
   assert.equal(await visitorId(first.page), id);
 

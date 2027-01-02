@@ -91,9 +91,12 @@ export async function openExample(context, { sandboxRunning = true } = {}) {
       undeclared.add(url.origin);
       return route.abort();
     });
-    await page.goto(origin);
+    // The feed asks for a session once React has taken over. An earlier click would be lost.
+    const ready = (load) => Promise.all([page.waitForRequest(`${origin}/api/session`), load()]);
+    await ready(() => page.goto(origin));
     return {
       page,
+      reload: () => ready(() => page.reload()),
       errors,
       bell: page.getByRole("button", { name: /^Notifications/ }),
       panel: page.getByRole("dialog", { name: "Notifications" }),
