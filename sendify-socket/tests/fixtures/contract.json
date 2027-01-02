@@ -1,0 +1,49 @@
+{
+  "publications": {
+    "1": {
+      "schemaVersion": 1,
+      "outboxId": "contract-outbox",
+      "attempt": 1,
+      "projectId": "contractproject",
+      "notificationId": "contract-notification",
+      "userIds": ["contractreader", "contractoffline"],
+      "content": "Synthetic contract notification",
+      "timestamp": 1700000000000,
+      "buttonText": "Open",
+      "buttonUrl": "https://app.example.test/items/1"
+    },
+    "unversioned": {
+      "outboxId": "contract-outbox",
+      "attempt": 1,
+      "projectId": "contractproject",
+      "notificationId": "contract-notification",
+      "userIds": ["contractreader", "contractoffline"],
+      "content": "Synthetic contract notification",
+      "timestamp": 1700000000000,
+      "buttonText": "Open",
+      "buttonUrl": "https://app.example.test/items/1"
+    }
+  },
+  "event": {
+    "schemaVersion": 1,
+    "notificationId": "contract-notification",
+    "content": "Synthetic contract notification",
+    "buttonText": "Open",
+    "buttonUrl": "https://app.example.test/items/1",
+    "timestamp": 1700000000000
+  },
+  "accepted": {
+    "message": "Live routing processed",
+    "notificationId": "contract-notification",
+    "routing": { "offeredRecipientCount": 1, "offlineRecipientCount": 1 }
+  },
+  "errors": [
+    { "status": 400, "code": "INVALID_PUBLICATION", "retryable": false },
+    { "status": 413, "code": "INVALID_PUBLICATION", "retryable": false },
+    { "status": 401, "code": "PUBLISHER_UNAUTHORIZED", "retryable": false },
+    { "status": 403, "code": "PUBLICATION_FORBIDDEN", "retryable": false },
+    { "status": 429, "code": "RELAY_OVERLOADED", "retryable": true },
+    { "status": 503, "code": "RELAY_OVERLOADED", "retryable": true },
+    { "status": 503, "code": "RELAY_UNAVAILABLE", "retryable": true }
+  ]
+}

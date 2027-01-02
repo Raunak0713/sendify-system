@@ -23,11 +23,51 @@ The relay supports Node.js 22.12 or later on the 22 line, 24, and 26.
 ## Publication format
 
 Publications and live events carry `schemaVersion`. The current version is `1`.
-A publication without the field is read as version 1, so dispatchers released
-before versioning keep working. The relay rejects any other version with
-`400 INVALID_PUBLICATION`. Add optional fields without changing the version.
-Increase it when a field is removed, becomes required, or changes meaning, and
-release a relay that accepts both versions before the dispatcher sends the new one.
+[`tests/fixtures/contract.json`](tests/fixtures/contract.json) holds one example of
+each supported publication, the live event, the success response, and every error.
+The relay, dashboard, and SDK test suites all read that file, so a change that only
+one side makes fails a test.
+
+| Publication field | Required | Notes |
+| --- | --- | --- |
+| `schemaVersion` | No | `1`. A publication without it is read as version 1. |
+| `outboxId`, `attempt`, `projectId`, `notificationId` | Yes | Identify the outbox claim that Convex authorizes. |
+| `userIds`, `content` | Yes | Recipients and message text. |
+| `timestamp`, `buttonText`, `buttonUrl` | No | Both button fields or neither. |
+
+The `new-notification` event carries `schemaVersion`, `notificationId`, `content`, and
+the optional fields. It never carries recipient or outbox details. A success
+response has `message`, `notificationId`, and `routing`. See
+[Publication failures](#publication-failures) for errors.
+
+### Supported versions
+
+| Component | Works with this relay |
+| --- | --- |
+| Convex dispatcher that sends version 1 | Yes |
+| Convex dispatcher released before versioning | Yes, as version 1 |
+| A dispatcher that sends a newer version | No. The relay returns `400 INVALID_PUBLICATION`, and the outbox doesn't retry it. The notification stays in history. |
+| SDK with `sendify/client` | Yes. It ignores event fields it doesn't know, including `schemaVersion`. |
+| SDK from npm, 1.20.58 and earlier | No. It connects without a recipient session, which the relay refuses. |
+
+### Change the format
+
+- **Add an optional field** without changing the version. Older SDKs ignore it in an
+  event, and an older relay drops it from a publication. Convex rejects a
+  publication argument it doesn't know, so release Convex first, with the field
+  optional in `authorizePublication`, and then the relay.
+- **Remove a field, make one required, or change its meaning** only in a new
+  publication version:
+  1. Add the new format to `contract.json` and keep the old one.
+  2. Release a relay that accepts both versions.
+  3. Release the Convex dispatcher that sends the new one.
+  4. Remove the old version in a later release, after the outbox has no work from
+     the old dispatcher. Retries end within minutes.
+- **Never change `new-notification` incompatibly.** Customers upgrade the SDK on
+  their own schedule, and it doesn't check the event's version. Add a second event
+  name, send both, and keep the old one while any supported SDK listens for it.
+
+To roll back, reverse the order: first the Convex dispatcher, then the relay.
 
 ## Health and shutdown
 
