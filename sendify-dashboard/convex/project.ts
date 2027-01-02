@@ -171,10 +171,13 @@ export const storeSendKey = internalMutation({
 })
 
 export const changeProjectName = mutation({
-  args: { id: v.id("projects"), name: v.string() },
+  args: { id: v.id("projects"), name: v.string(), expectedName: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    if (!(await getOwnedProject(ctx, args.id))) throw new Error("Project not found")
+    const project = await getOwnedProject(ctx, args.id)
+    if (!project) throw new Error("Project not found")
+    // Refuse to replace a name that the caller hasn't seen.
+    if (args.expectedName !== undefined && project.name !== args.expectedName) throw new ConvexError("NAME_CHANGED")
     await ctx.db.patch(args.id, { name: args.name })
     return null
   },

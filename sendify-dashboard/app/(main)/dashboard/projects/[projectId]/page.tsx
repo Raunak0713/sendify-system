@@ -4,7 +4,6 @@ import { Suspense, useState, useEffect, useRef, useCallback } from "react"
 import { useQuery, useMutation, usePaginatedQuery } from "convex/react"
 import { api } from "../../../../../convex/_generated/api"
 import { Button } from "../../../../../components/ui/button"
-import { Input } from "../../../../../components/ui/input"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../../../../components/ui/tabs"
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "../../../../../components/ui/table"
 import { DestructiveActionDialog } from "../../../../../components/DestructiveActionDialog"
@@ -16,7 +15,6 @@ import {
   Users,
   Settings,
   AlertTriangle,
-  Loader2,
   ArrowLeft,
   Bell,
 } from "lucide-react"
@@ -25,9 +23,9 @@ import { toast } from "sonner"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { Id } from "../../../../../convex/_generated/dataModel"
 import { toastStyles } from "../../../../../lib/toast"
-import { updateProjectNameSchema } from "../../../../../lib/validations"
 import { CredentialField } from "../../../../../components/CredentialField"
 import { ProjectSendKey } from "../../../../../components/ProjectSendKey"
+import { ProjectNameForm, type ProjectNameDraft } from "../../../../../components/ProjectNameForm"
 import { ProjectSetup } from "../../../../../components/ProjectSetup"
 import { NotificationHistory } from "../../../../../components/NotificationHistory"
 import { ProjectNotificationComposer, type ComposerTarget } from "../../../../../components/ProjectNotificationComposer"
@@ -48,7 +46,6 @@ function ProjectDetails() {
   const tab = searchParams.get("tab")
   const activeTab = tab === "setup" || tab === "general" || tab === "history" ? tab : "members"
   const projectData = useQuery(api.project.getProjectById, { projectId })
-  const updateProjectName = useMutation(api.project.changeProjectName)
   const deleteProject = useMutation(api.project.deleteProject)
   const deleteMember = useMutation(api.member.deleteMember)
 
@@ -60,14 +57,13 @@ function ProjectDetails() {
     focusTestOnArrival.current = false
     heading.focus()
   }, [])
-  const projectName = projectData?.project?.name ?? ""
-  const [newName, setNewName] = useState(projectName)
+  // Kept here so that an unsaved name survives a visit to another tab.
+  const [nameDraft, setNameDraft] = useState<ProjectNameDraft | null>(null)
   const [openDeleteDialog, setOpenDeleteDialog] = useState(false)
   const [memberToDelete, setMemberToDelete] = useState<{ id: Id<"members">; userId: string } | null>(null)
   const deleteProjectTrigger = useRef<HTMLButtonElement>(null)
   const removeMemberTrigger = useRef<HTMLButtonElement>(null)
   const membersTab = useRef<HTMLButtonElement>(null)
-  const [isUpdating, setIsUpdating] = useState(false)
   const [composerTarget, setComposerTarget] = useState<ComposerTarget | null>(null)
   const composerOpener = useRef<HTMLButtonElement>(null)
   const [bulkAcceptance, setBulkAcceptance] = useState<{ projectId: string; count: number } | null>(null)
@@ -86,29 +82,7 @@ function ProjectDetails() {
     }
   }, [projectData])
 
-  // Sync local name state when project data loads
-  useEffect(() => {
-    if (projectName) setNewName(projectName)
-  }, [projectName])
-
   // ── Handlers ──────────────────────────────────────
-
-  const handleUpdateName = async () => {
-    const result = updateProjectNameSchema.safeParse({ name: newName })
-    if (!result.success) {
-      toast.error(result.error.issues[0]?.message ?? "Invalid input", toastStyles.error)
-      return
-    }
-    setIsUpdating(true)
-    try {
-      await updateProjectName({ id: projectId, name: result.data.name })
-      toast.success("Project name updated", toastStyles.success)
-    } catch {
-      toast.error("Failed to update project name", toastStyles.error)
-    } finally {
-      setIsUpdating(false)
-    }
-  }
 
   const selectTab = (nextTab: string) => {
     const nextParams = new URLSearchParams(searchParams.toString())
@@ -393,23 +367,13 @@ function ProjectDetails() {
             <div className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/5 space-y-8">
               <div>
                 <h3 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-4">Project Settings</h3>
-                <div className="space-y-3">
-                  <label className="text-sm text-[#9A9A9A] block">Project Name</label>
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <Input
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                      className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-10 flex-1"
-                    />
-                    <Button
-                      onClick={handleUpdateName}
-                      disabled={isUpdating || !newName.trim()}
-                      className="bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-5 h-10 disabled:opacity-50 transition-all"
-                    >
-                      {isUpdating ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save Changes"}
-                    </Button>
-                  </div>
-                </div>
+                <ProjectNameForm
+                  key={projectId}
+                  projectId={projectId}
+                  savedName={project.name}
+                  draft={nameDraft?.projectId === projectId ? nameDraft : null}
+                  onDraftChange={setNameDraft}
+                />
               </div>
 
               <div className="pt-4 border-t border-white/5">
