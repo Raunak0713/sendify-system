@@ -12,6 +12,25 @@ permissions:
   contents: read
 
 jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-socket/.node-version
+          cache: npm
+          cache-dependency-path: sendify-socket/package-lock.json
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify-socket
+      - name: Measure connections, fan-out, and churn separately
+        working-directory: sendify-socket
+        run: |
+          set -o pipefail
+          npm run --silent benchmark | tee -a "$GITHUB_STEP_SUMMARY"
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

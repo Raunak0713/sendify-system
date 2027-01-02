@@ -258,6 +258,38 @@ local Convex stand-in. Measure the deployed relay before raising a limit. The
 check also confirms that the next publication over a project's budget receives the
 documented `429`.
 
+### Benchmark
+
+`npm run benchmark` takes about 45 seconds. It changes the number of connections, the
+fan-out, and the churn one at a time, with 5 publications a second. Every client,
+recipient, and notification is synthetic, and it uses only the local machine. It fails
+when an event isn't delivered or a result is over its ceiling.
+
+| Measurement | Ceiling |
+| --- | ---: |
+| Event delivery and publication response, 95th percentile | 250 ms |
+| New connection, 95th percentile | 500 ms |
+| Relay event-loop delay, 99th percentile | 100 ms |
+| CPU, of one core | 80% |
+| Memory | 400 MB |
+
+Results on 2027-01-02, Apple M2 with Node.js 26:
+
+| Scenario | Connections | Fan-out | New connections/s | Delivery p95 | Event loop p99 | CPU | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 900 | 20 | 0 | 7 ms | 2 ms | 4% | 136 MB |
+| Fewer connections | 300 | 20 | 0 | 9 ms | 2 ms | 5% | 84 MB |
+| More connections | 1,800 | 20 | 0 | 7 ms | 1 ms | 6% | 182 MB |
+| Single recipient | 900 | 1 | 0 | 5 ms | 1 ms | 3% | 124 MB |
+| Largest fan-out | 900 | 100 | 0 | 10 ms | 4 ms | 7% | 143 MB |
+| Moderate churn | 900 | 20 | 20 | 9 ms | 2 ms | 9% | 133 MB |
+| Heavy churn | 900 | 20 | 60 | 7 ms | 2 ms | 17% | 145 MB |
+
+The **Relay release** workflow repeats it and writes the table to the run's summary. These
+numbers exclude the network, TLS, and Convex, so don't publish them as service targets.
+To size a host, run the benchmark on a staging copy of it, never on the one that serves
+customers.
+
 ## Slow connections
 
 Live events carry the full notification. At most 64 events can wait for one
