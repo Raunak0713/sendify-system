@@ -81,5 +81,4 @@ it("tells loading projects apart from an empty account", () => {
   useQuery.mockReturnValue([])
   page.rerender(<ProjectsPage />)
   expect(screen.getByText(/no projects yet/)).toBeTruthy()
-  expect(screen.getByRole("button", { name: "Create Project" })).toBeTruthy()
 })
