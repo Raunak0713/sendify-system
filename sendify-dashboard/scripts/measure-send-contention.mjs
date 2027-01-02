@@ -29,7 +29,7 @@ const adminKey = execFileSync(binary, ["keygen", "admin-key", ...instance], { en
 
 const backend = spawn(binary, [
   ...instance, "--interface", "127.0.0.1", "--port", "3310", "--site-proxy-port", "3311",
-  "--local-storage", join(storage, "files"), "--disable-beacon", "true", join(storage, "data.sqlite3"),
+  "--local-storage", join(storage, "files"), "--disable-beacon", join(storage, "data.sqlite3"),
 ], { cwd: storage, stdio: ["ignore", "ignore", "pipe"] })
 let backendLog = ""
 backend.stderr.setEncoding("utf8").on("data", (chunk) => { backendLog = (backendLog + chunk).slice(-4_000) })
