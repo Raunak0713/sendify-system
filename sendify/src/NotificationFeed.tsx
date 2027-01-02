@@ -19,16 +19,20 @@ import { createRecipientSessionSource, sessionUnavailable, type RecipientSession
 
 type Align = "start" | "center" | "end"
 
-interface NotificationFeedProps {
+export type NotificationFeedProps = {
   /** Stable UI scope for the signed-in user. The session authorizes all requests. */
   userId: string
   /** Changes when the host switches projects while retaining the same user ID. */
   projectId?: string
   /** Omit when signed out. Keep this callback stable while the user and project are unchanged. */
   getRecipientSession?: RecipientSessionProvider
+  /** Panel alignment to the bell, following the page's text direction. Defaults to `center`. */
   align?: Align
+  /** Defaults to `dark`. */
   theme?: "light" | "dark"
+  /** REST API address. Defaults to the hosted Sendify API. */
   baseUrl?: string
+  /** Relay address. Self-hosting needs this and `baseUrl`, unless `realtime` is `false`. */
   socketUrl?: string
   /** Set `false` for a history-only feed with no relay connection. */
   realtime?: boolean

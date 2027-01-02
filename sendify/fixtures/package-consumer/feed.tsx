@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { NotificationFeed, type NotificationFeedMessages, type RecipientSessionProvider } from "sendify/client"
+import { NotificationFeed, type NotificationFeedMessages, type NotificationFeedProps, type RecipientSessionProvider } from "sendify/client"
 
 const getRecipientSession: RecipientSessionProvider = async () => ({
   recipientSession: "a".repeat(43),
@@ -17,6 +17,11 @@ const arabicMessages: Partial<NotificationFeedMessages> = {
   bell: (count) => `الإشعارات (${count} ${arabicNouns[arabicPlurals.select(count)]})`,
   dismiss: ({ content }) => `إخفاء الإشعار: ${content}`,
   openAction: ({ label, content }) => `${label}: ${content} (يفتح في علامة تبويب جديدة)`,
+}
+
+// A host wrapper types its own props from the public type.
+function AppFeed(props: Omit<NotificationFeedProps, "getRecipientSession" | "baseUrl" | "realtime">) {
+  return <NotificationFeed {...props} getRecipientSession={getRecipientSession} baseUrl="" realtime={false} />
 }
 
 export function Feed() {
@@ -40,12 +45,9 @@ export function Feed() {
       <button type="button" onClick={() => setArabic(true)}>Switch to Arabic</button>
       <div style={{ overflow: "hidden", transform: "translateZ(0)", width: 64, padding: 4 }}>
         {mounted && (
-          <NotificationFeed
+          <AppFeed
             userId="fixture-recipient"
             projectId="fixture-project"
-            getRecipientSession={getRecipientSession}
-            baseUrl=""
-            realtime={false}
             theme={theme}
             messages={arabic ? arabicMessages : undefined}
           />

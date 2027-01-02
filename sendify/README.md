@@ -155,6 +155,20 @@ For cross-origin self-hosting, allow your application's origin and the `Authoriz
 | `messages` | `Partial<NotificationFeedMessages>` | English text | Replaces any of the feed's visible and screen reader text |
 | `onError` | `(error: NotificationFeedError) => void` | none | Receives a safe code when a feed request fails |
 
+### Types
+
+Import `NotificationFeedProps` to type a wrapper, so your component keeps up with the feed's options.
+
+```tsx
+import { NotificationFeed, type NotificationFeedProps } from "sendify/client"
+
+export function AppFeed(props: Omit<NotificationFeedProps, "getRecipientSession">) {
+  return <NotificationFeed {...props} getRecipientSession={getRecipientSession} />
+}
+```
+
+Every type exported from `sendify`, `sendify/client`, and `sendify/server` is public. A release that removes one, removes or renames a field, or makes an optional prop required is a major version. New optional props, new messages, and new error codes can arrive in a minor version, so handle an unknown code. Don't import from `sendify/dist`, because those files can change in any release.
+
 ### Errors and logs
 
 The feed shows one of a fixed set of messages when a request fails. It never shows or logs caught error text, server responses, session tokens, URLs, or notification text, and it writes nothing to the browser console.
