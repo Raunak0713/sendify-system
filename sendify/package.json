@@ -4,6 +4,15 @@
   "description": "A real-time notifications library for Next.js and React.",
   "author": "Raunak07",
   "license": "MIT",
+  "homepage": "https://github.com/Raunak0713/sendify-system/tree/main/sendify#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Raunak0713/sendify-system.git",
+    "directory": "sendify"
+  },
+  "bugs": {
+    "url": "https://github.com/Raunak0713/sendify-system/issues"
+  },
   "main": "dist/index.js",
   "module": "dist/index.mjs",
   "types": "dist/index.d.ts",

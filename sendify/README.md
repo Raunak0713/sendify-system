@@ -280,7 +280,25 @@ Staging runs type checks and tests, builds one fresh tarball, checks every packa
 
 Resolve audit findings before staging. A release maintainer can record a temporary exception in `dependency-exceptions.json` with its `scope` (`sdk`, `relay`, `next`, or a standalone profile name), exact advisory URL (`advisory`), `reason`, and `expiresOn` date (UTC, `YYYY-MM-DD`). Staging stops on unapproved findings or when any exception reaches its expiry date.
 
-Use the reviewed digest to publish the tarball under the npm `candidate` tag. Stable installs continue to use `latest`.
+Publish from GitHub Actions, so npm attaches a provenance statement that links the package to its commit and workflow run. The **SDK release** workflow does both steps, and neither runs by itself:
+
+1. Run it from `main` with no inputs. It stages the commit and keeps the tarball and `release.json` with the run. The run's summary shows the SHA-256.
+
+   ```bash
+   gh workflow run sdk-release.yml
+   ```
+
+2. Review the record, then run it again with that run's ID and SHA-256. It publishes those exact bytes under the npm `candidate` tag. Stable installs continue to use `latest`. Don't merge to `main` in between, because the workflow refuses an archive that was staged from another commit.
+
+   ```bash
+   gh workflow run sdk-release.yml -f staged_run=<run ID from its address> -f sha256=<reviewed-sha256>
+   ```
+
+The run keeps `publication.json`, which names the publisher, the run, the source commit, and the SHA-256. Keep it with `release.json`.
+
+npm has to trust the workflow once. Right before the first release, a maintainer of the npm package opens its settings on npmjs.com, adds a GitHub Actions [trusted publisher](https://docs.npmjs.com/trusted-publishers) for `Raunak0713/sendify-system` with the workflow file `sdk-release.yml`, and allows `npm publish`. A new trusted publisher expires unless it publishes within 2 days. After it works, turn on **Require two-factor authentication and disallow tokens** under **Publishing access**.
+
+If GitHub Actions is unavailable, a maintainer can publish a staged tarball from their own computer. That release has no provenance, and `publication.json` names their npm account.
 
 ```bash
 npm run release:publish -- /tmp/sendify-release <reviewed-sha256>
@@ -291,6 +309,10 @@ After confirming the candidate, promote the same version. Promotion verifies the
 ```bash
 npm run release:promote -- /tmp/sendify-release <reviewed-sha256>
 ```
+
+## Support
+
+Report a problem in [GitHub Issues](https://github.com/Raunak0713/sendify-system/issues). The source is in the [`sendify` folder](https://github.com/Raunak0713/sendify-system/tree/main/sendify) of the same repository.
 
 ## License
 

@@ -44,6 +44,10 @@ try {
 
   const entries = run("tar", ["-tzf", archivePath]).split("\n").filter(Boolean)
   const manifest = JSON.parse(run("tar", ["-xOzf", archivePath, "package/package.json"]))
+  // npm refuses a trusted publish when the repository differs from the workflow's own.
+  assert(manifest.repository?.url === "git+https://github.com/Raunak0713/sendify-system.git", "the manifest names another repository")
+  assert(manifest.repository.directory === "sendify", "the manifest names another source folder")
+  assert(manifest.bugs?.url && manifest.homepage, "the manifest has no support or home page link")
   const targets = [
     manifest.main,
     manifest.module,

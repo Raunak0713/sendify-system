@@ -1,0 +1,86 @@
+name: SDK release
+
+# Stages a commit, or publishes an archive that an earlier run staged and a person reviewed.
+on:
+  workflow_dispatch:
+    inputs:
+      staged_run:
+        description: Run ID of the staged release to publish. Leave empty to stage.
+        type: string
+      sha256:
+        description: Reviewed SHA-256 of the staged archive.
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-release
+
+jobs:
+  stage:
+    if: inputs.staged_run == '' && inputs.sha256 == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # The same Node.js version as the documentation checks, so both pack the same bytes.
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-docs/.node-version
+          package-manager-cache: false
+      - name: Install the locked dependencies
+        run: |
+          for package in sendify sendify-socket sendify-dashboard; do
+            npm --prefix "$package" ci --legacy-peer-deps --no-audit
+          done
+      - name: Test and stage the archive
+        working-directory: sendify
+        env:
+          SDK_AUDIT_REGISTRY: https://registry.npmjs.org
+        run: |
+          npm run release:stage -- "$RUNNER_TEMP/sendify-release"
+          node -p 'const r = require(process.argv[1]); `Staged ${r.name}@${r.version} from ${r.revision}\n\nSHA-256: ${r.sha256}`' "$RUNNER_TEMP/sendify-release/release.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sdk-release
+          path: ${{ runner.temp }}/sendify-release/
+          if-no-files-found: error
+          retention-days: 90
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.staged_run != '' && inputs.sha256 != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      # npm exchanges this for a short-lived publish credential and records provenance.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-docs/.node-version
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: sdk-release
+          path: ${{ runner.temp }}/sendify-release
+          run-id: ${{ inputs.staged_run }}
+          github-token: ${{ github.token }}
+      - name: Publish the reviewed archive as a candidate
+        working-directory: sendify
+        env:
+          REVIEWED_SHA256: ${{ inputs.sha256 }}
+        run: npm run release:publish -- "$RUNNER_TEMP/sendify-release" "$REVIEWED_SHA256"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sdk-publication
+          path: ${{ runner.temp }}/sendify-release/publication.json
+          if-no-files-found: error
+          retention-days: 90

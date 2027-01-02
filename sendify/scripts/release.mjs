@@ -96,7 +96,22 @@ function readCandidate(directory, checksum) {
 
 function publish(directory, checksum) {
   const { archive, record } = readCandidate(directory, checksum)
+  const { GITHUB_ACTIONS, GITHUB_ACTOR, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SERVER_URL, GITHUB_SHA } = process.env
+  let publisher
+  if (GITHUB_ACTIONS) {
+    // npm's provenance names the workflow's commit, so it has to be the one that was staged.
+    if (GITHUB_SHA !== record.revision) {
+      throw new Error(`This workflow runs at ${GITHUB_SHA}, but the archive was staged from ${record.revision}.`)
+    }
+    publisher = { github: GITHUB_ACTOR, run: `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}` }
+  } else {
+    publisher = { npm: execFileSync("npm", ["whoami"], { cwd: sdk, encoding: "utf8" }).trim() }
+  }
   npm(["publish", archive, "--access", "public", "--tag", "candidate"])
+  writeFileSync(join(directory, "publication.json"), JSON.stringify({
+    name: record.name, version: record.version, revision: record.revision, sha256: checksum,
+    publishedAt: new Date().toISOString(), publisher,
+  }, null, 2) + "\n")
   console.log(`Published candidate ${record.name}@${record.version} from ${record.revision} with SHA-256 ${checksum}.`)
 }
 

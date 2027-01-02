@@ -134,7 +134,7 @@ The guides, SDK, API, relay, and examples share this repository, so one commit o
 
 1. **Prepare.** Set the version in `sendify/package.json` and [add its release note](#record-a-release). Keep "built from this repository" in the guides. Merge, and wait for every workflow on that commit to pass. The quickstart check has then used the packed SDK with this commit's relay.
 2. **Deploy the services.** Deploy Convex, then the [relay](../sendify-socket/README.md#deploy-a-release), then the dashboard, all from that commit. Apps on npm 1.20.58 and earlier lose their feeds at this step, so tell their owners first.
-3. **Publish the SDK.** Download `docs-release-<commit>` from the **Documentation examples** run and publish the archive in it, so npm gets the exact files that were checked.
+3. **Publish the SDK.** Stage and publish it with the [**SDK release** workflow](../sendify/README.md#sdk-releases). Before you publish, compare the staged SHA-256 with the archive in `docs-release-<commit>` from the **Documentation examples** run, so npm gets the exact files that were checked.
 4. **Publish the guides.** In a second change, replace "built from this repository" with the npm version and the install command. The workflow refuses to publish the guides while npm doesn't have that exact archive.
 5. **Confirm.** Run `rehearse.mjs` for the new tag, and [compare the public site](#steps-for-each-change) with the commit.
 
