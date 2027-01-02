@@ -479,8 +479,9 @@ function NotificationFeed({
                   {cardContent}
                 </div>
 
+                {/* A healthy connection needs no visible notice, but stays readable to screen readers. */}
                 {liveStatus && (
-                  <div style={{ ...styles.notice, borderTop: styles.card.border }}>
+                  <div style={connectionLost ? { ...styles.notice, borderTop: styles.card.border } : visuallyHidden}>
                     <span>{messages[liveStatusMessages[liveStatus]]}</span>
                     {connectionLost && !error && (
                       <button

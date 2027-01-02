@@ -236,7 +236,7 @@ const polish: Partial<NotificationFeedMessages> = {
 | `newArrival` | Read by screen readers before a notification that arrived since the panel was last closed |
 | `loadOlder`, `loadingOlder`, `backToNewest` | History controls |
 | `arrivals(count)`, `arrivalsRegion`, `connectionRegion` | Screen reader announcements |
-| `liveConnecting`, `liveSynchronizing`, `liveOn`, `liveOffline`, `liveExpired`, `reconnect` | Live connection status |
+| `liveConnecting`, `liveSynchronizing`, `liveOn`, `liveOffline`, `liveExpired`, `reconnect` | Live connection status. Only `liveOffline`, `liveExpired`, and `reconnect` are visible. Screen readers can read the others |
 | `sessionUnavailable`, `historyFailed`, `historyTimedOut`, `olderHistoryFailed`, `olderHistoryTimedOut`, `dismissalFailed`, `dismissalTimedOut` | Errors |
 | `footer` | Footer text, with `{brand}` where the Sendify name goes |
 

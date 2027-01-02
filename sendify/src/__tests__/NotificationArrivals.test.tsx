@@ -51,3 +51,15 @@ it("marks live arrivals as new until the panel is closed, and never marks histor
   fireEvent.click(bell)
   expect(within(row("Live one")).queryByText("New")).toBeNull()
 })
+
+it("shows a connection notice only while live updates are interrupted", async () => {
+  const bell = await openFeed()
+  fireEvent.click(bell)
+  const notice = (text: string) => within(screen.getByRole("dialog")).getByText(text).parentElement!
+
+  act(() => socket.status("live"))
+  expect(notice("Live updates on").style.clipPath).toBe("inset(50%)")
+  act(() => socket.status("offline"))
+  expect(notice("Live updates temporarily offline").style.clipPath).toBe("")
+  expect(screen.getByRole("button", { name: "Reconnect live updates" })).toBeDefined()
+})
