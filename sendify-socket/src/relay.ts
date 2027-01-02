@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server, type Socket } from "socket.io"
 import { readBrowserOrigins } from "./browser-origins"
+import { createRelayMetrics } from "./metrics"
 import { parsePublication, toNotificationEvent, type Publication } from "./publication"
 import { createPublicationBudget, type PublicationBudgetOptions } from "./publication-budget"
 
@@ -110,6 +111,7 @@ export function createRelay({
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
   const browserOrigins = readBrowserOrigins(frontendOrigin, requireBrowserOrigin)
   const budget = createPublicationBudget(publicationBudget)
+  const metrics = createRelayMetrics()
 
   // The worker can retry after fanout if it misses the relay response.
   const recentlyPublished = new Map<string, { expiresAt: number; routing: RoutingSummary }>()
@@ -138,13 +140,12 @@ export function createRelay({
   const subscriptionDenied = () => Object.assign(new Error("Unauthorized"), {
     data: { code: "RECIPIENT_SESSION_REQUIRED" },
   })
+  const subscriptionUnavailable = () => Object.assign(new Error("Subscription temporarily unavailable"), {
+    data: { code: "SUBSCRIPTION_UNAVAILABLE" },
+  })
 
   io.use(async (socket, next) => {
-    if (draining) {
-      return next(Object.assign(new Error("Subscription temporarily unavailable"), {
-        data: { code: "SUBSCRIPTION_UNAVAILABLE" },
-      }))
-    }
+    if (draining) return next(subscriptionUnavailable())
     const { recipientSession } = socket.handshake.auth
     if (typeof recipientSession !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(recipientSession)) {
       return next(subscriptionDenied())
@@ -161,9 +162,8 @@ export function createRelay({
       socket.data.scope = scope
       return next()
     } catch {
-      return next(Object.assign(new Error("Subscription temporarily unavailable"), {
-        data: { code: "SUBSCRIPTION_UNAVAILABLE" },
-      }))
+      metrics.subscriptionUnavailable()
+      return next(subscriptionUnavailable())
     }
   })
 
@@ -176,7 +176,9 @@ export function createRelay({
     }
     const expiry = setTimeout(endSession, Math.min(2_147_483_647, Math.max(0, scope.expiresAt - Date.now())))
     let recheck: ReturnType<typeof setTimeout> | undefined
+    metrics.connectionOpened()
     socket.once("disconnect", () => {
+      metrics.connectionClosed()
       clearTimeout(expiry)
       clearTimeout(recheck)
     })
@@ -198,6 +200,7 @@ export function createRelay({
         }
         scheduleRecheck(checkedAt)
       } catch {
+        metrics.subscriptionUnavailable()
         // Stop live offers while authorization is unavailable. A reconnect must authorize again.
         socket.disconnect()
       }
@@ -235,13 +238,15 @@ export function createRelay({
       })
       res.once("finish", () => {
         const routing: RoutingSummary | undefined = res.locals.routing
+        const durationMs = performance.now() - startedAt
+        metrics.publicationFinished(res.locals.errorCode ?? "processed", durationMs)
         console.info({
           operation: "notification-relay-publication",
           serviceVersion,
           requestId,
           status: res.statusCode,
           outcome: res.locals.errorCode ?? "processed",
-          durationMs: Math.round(performance.now() - startedAt),
+          durationMs: Math.round(durationMs),
           ...(routing ? { routing } : {}),
           ...(res.locals.slowConnectionsClosed ? { slowConnectionsClosed: res.locals.slowConnectionsClosed } : {}),
         })
@@ -333,6 +338,7 @@ export function createRelay({
       recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
       res.locals.routing = routing
       res.locals.slowConnectionsClosed = slowConnectionsClosed
+      metrics.recipientsRouted(userIds.length, offeredRecipientCount, slowConnectionsClosed)
       res.status(200).json({ message: "Live routing processed", notificationId, routing })
     }),
   )
@@ -341,6 +347,7 @@ export function createRelay({
   let closing: Promise<void> | undefined
   function close() {
     closing ??= new Promise<void>((resolve, reject) => {
+      metrics.stop()
       // Socket.IO's callback waits for the attached HTTP listener to close.
       io.close((error) => {
         if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(error)
@@ -367,5 +374,5 @@ export function createRelay({
     await closed
   }
 
-  return { server, io, close, drain }
+  return { server, io, close, drain, reportMetrics: metrics.report }
 }

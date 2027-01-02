@@ -114,6 +114,39 @@ Restrict the log sink to authorized operators and use its approved retention
 period. Leave verbose Socket.IO and Engine.IO debug tracing disabled during
 routine operation. Share only the opaque reference when escalating a request.
 
+## Metrics and alerts
+
+Every 60 seconds the relay logs one JSON line with the operation
+`notification-relay-metrics`, and one more when it shuts down. The line covers
+the time since the previous one (`windowMs`) and contains totals only. It never
+includes project IDs, recipient IDs, or message text.
+
+| Field | Meaning |
+| --- | --- |
+| `connections` | `active` now, and `opened` and `closed` in the window. `slowClosed` counts connections closed at the pending limit. `unavailable` counts authorization lookups that failed for new or open connections. |
+| `publications.outcomes` | Authenticated publications by outcome: `processed` or the returned error code. |
+| `publications.durationMs` | `p50`, `p95`, and `max` response time. |
+| `recipients` | `intended` recipients of processed publications, and those `offered` the event on a connection to this process. Repeated publications aren't counted again. |
+| `eventLoopDelayMs` | `p99` and `max` delay before the process could run scheduled work. |
+| `memoryMb` | Resident memory, heap in use, and the heap limit. |
+| `alerts` | The alerts below that apply to the window. |
+
+A gap between `intended` and `offered` is normal when recipients are offline.
+A line with alerts is logged as a warning. In your log tool, notify the owner when
+a line has a nonempty `alerts` list, and when no line arrives for three minutes.
+
+| Alert | Raised when | Owner | Response |
+| --- | --- | --- | --- |
+| `publications_failing` | At least 5 publications, with 5% or more returning `RELAY_UNAVAILABLE` or `RELAY_OVERLOADED` | Repository owner | For `RELAY_UNAVAILABLE`, check the Convex deployment and `CONVEX_URL`. For `RELAY_OVERLOADED`, compare traffic with the [publication budget](#publication-budget). The outbox retries, and history keeps every accepted notification. |
+| `event_loop_slow` | The 99th percentile delay is over 250 ms | Repository owner | Compare `connections.active` and the publication count with earlier lines. If they are normal, restart the relay and check its CPU allowance. If they are high, reduce the load or move to a larger instance. |
+| `connection_churn` | At least 20 connections closed, and they are half or more of those open during the window | Repository owner | Check for a deployment, proxy idle timeout, or network fault at that time. Clients reconnect and reload history without help. |
+| `subscriptions_unavailable` | Any authorization lookup for a connection failed | Repository owner | Check the Convex deployment. Affected feeds show that live updates are offline until a lookup succeeds. |
+| `slow_connections` | Any connection was closed at the pending limit | Repository owner | A few are normal on poor networks. If they continue, check `eventLoopDelayMs` and the host's outbound bandwidth. |
+| `heap_pressure` | The heap in use is 85% or more of its limit | Repository owner | Plan a restart before the process runs out of memory. If it returns with a similar `connections.active`, look for a leak before adding memory. |
+
+`tests/metrics.test.cjs` compares normal traffic with an authorization outage and a
+blocked event loop, and checks that each alert has a row here.
+
 ## Notification actions
 
 The durable writer and the relay accept an optional action with a nonblank

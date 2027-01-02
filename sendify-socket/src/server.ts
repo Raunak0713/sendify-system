@@ -26,7 +26,7 @@ async function convexAction<T>(path: string, args: object, deadline: number): Pr
 
 const { version: serviceVersion } = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf8")) as { version: string }
 
-const { server, drain } = createRelay({
+const { server, drain, reportMetrics } = createRelay({
   serviceVersion,
   publisherToken,
   frontendOrigin: config.frontendOrigin,
@@ -47,11 +47,23 @@ server.listen(config.port, config.host, () => {
   }
 })
 
+// One line per minute, plus one for the final part of a minute at shutdown.
+const metricsIntervalMs = 60_000
+function logMetrics() {
+  const report = reportMetrics()
+  const entry = { operation: "notification-relay-metrics", serviceVersion, ...report }
+  // Console inspection hides nested values, and log tools read JSON.
+  if (report.alerts.length > 0) console.warn(JSON.stringify(entry))
+  else console.info(JSON.stringify(entry))
+}
+setInterval(logMetrics, metricsIntervalMs).unref()
+
 const exitDeadlineMs = 10_000
 function shutDown() {
   console.info("Socket relay draining")
   setTimeout(() => process.exit(1), exitDeadlineMs).unref()
   drain().then(() => {
+    logMetrics()
     console.info("Socket relay stopped")
     process.exit(0)
   }, () => process.exit(1))
