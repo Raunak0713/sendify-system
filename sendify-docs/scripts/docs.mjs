@@ -72,6 +72,27 @@ export function writeExamples(sources) {
   return { origins, problems };
 }
 
+/** Replaces the auction example's database and session check with an app that runs in memory. */
+export function writeAuctionFixture() {
+  writeFileSync(join(app, "lib/db.ts"), `import "server-only";
+const users = [{ id: "fixture-collector", interests: ["art", "home"] }, { id: "fixture-decorator", interests: ["home"] }];
+const auctions: { id: string; title: string; category: string }[] = [];
+export const db = {
+  auction: { create: async ({ data }: { data: { title: string; category: string } }) => {
+    const auction = { id: \`auction-\${auctions.length + 1}\`, ...data };
+    auctions.push(auction);
+    return auction;
+  } },
+  user: { findMany: async ({ where }: { where: { interests: { has: string } } }) =>
+    users.filter(({ interests }) => interests.includes(where.interests.has)).map(({ id }) => ({ id })) },
+};
+`);
+  writeFileSync(join(app, "lib/currentSeller.ts"), `import "server-only";
+import { headers } from "next/headers";
+export const getSellerId = async () => (await headers()).get("x-fixture-seller");
+`);
+}
+
 /** Rewrites compiler diagnostics to the guide and line that contain the example. */
 export function locateDiagnostics(output, origins) {
   return output.split("\n").filter((line) => /error TS\d+/.test(line)).map((line) => {

@@ -1,5 +1,6 @@
-// Runs the auction recipe and its retry helper with an in-memory database and a loopback
-// API. Each case reports the domain record and the notification separately.
+// Runs the auction and event examples with in-memory databases and a loopback API. The event example
+// runs in Express. smoke-quickstart.mjs runs the auction route in Next.js.
+// Each case reports the domain record and the notification separately.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -86,6 +87,59 @@ try {
   const lost = await run("lose-response", ["user_1"]);
   assert.deepEqual([lost.auctions, lost.requests, lost.notifications.length, lost.errors], [1, 2, 1, 0]);
 
+  // The event guide's Express route, with the guide's own MongoDB adapter over collections in memory.
+  const esbuild = createRequire(createRequire(join(app, "package.json")).resolve("vite"))("esbuild");
+  await esbuild.build({
+    stdin: { contents: 'export { createEventRoutes } from "./server/events"; export { createMongoEventStore } from "./server/eventStore";', resolveDir: app },
+    outfile: join(output, "events.mjs"), bundle: true, format: "esm", platform: "node", packages: "external", logLevel: "warning",
+  });
+  const { createEventRoutes, createMongoEventStore } = await import(pathToFileURL(join(output, "events.mjs")).href);
+  const { default: express } = await import(pathToFileURL(createRequire(join(app, "package.json")).resolve("express")).href);
+  const events = [];
+  const followers = [{ accountId: "acct_1", interests: ["music"] }, { accountId: "acct_2", interests: ["music", "food"] }];
+  const database = { collection: (name) => name === "events"
+    ? { insertOne: async (event) => { events.push(event); return { insertedId: { toHexString: () => `event${events.length}` } }; } }
+    : { find: ({ interests }) => ({ toArray: async () => followers.filter((user) => user.interests.includes(interests)) }) } };
+  const server = express().use(createEventRoutes({
+    store: createMongoEventStore(database), getOrganizerId: async (request) => request.get("x-fixture-organizer") ?? null,
+  })).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  async function postEvent(nextBehavior, event, headers = {}) {
+    behavior = nextBehavior;
+    requests = 0;
+    stored.clear();
+    events.length = reportedErrors.length = 0;
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/events`, {
+      method: "POST", body: JSON.stringify(event),
+      headers: { "Content-Type": "application/json", Origin: process.env.APP_ORIGIN, "X-Fixture-Organizer": "acct_organizer", ...headers },
+    });
+    return { status: response.status, body: await response.json().catch(() => null), events: events.length, requests, sent: [...stored.values()], errors: reportedErrors.length };
+  }
+  try {
+    const concert = { title: "Concert", category: "music" };
+    const created = { event: { id: "event1", ...concert } };
+    const several = await postEvent("accept", concert);
+    assert.deepEqual([several.status, several.body, several.events, several.requests], [201, created, 1, 1]);
+    assert.deepEqual([several.sent[0].userIds, several.sent[0].content, several.sent[0].buttonUrl], [["acct_1", "acct_2"], "New event: Concert", "https://auctions.example/events/event1"]);
+
+    const nobody = await postEvent("accept", { title: "Chess", category: "games" });
+    assert.deepEqual([nobody.status, nobody.body.event.id, nobody.events, nobody.requests, nobody.errors], [201, "event1", 1, 0, 0]);
+    const failed = await postEvent("reject", concert);
+    assert.deepEqual([failed.status, failed.body, failed.events, failed.sent.length, failed.errors], [201, created, 1, 0, 1]);
+    const repeated = await postEvent("lose-response", concert);
+    assert.deepEqual([repeated.status, repeated.events, repeated.requests, repeated.sent.length, repeated.errors], [201, 1, 2, 1, 0]);
+
+    for (const [event, headers, status] of [
+      [concert, { Origin: "https://other.example" }, 403], [concert, { "X-Fixture-Organizer": "" }, 401], [{ title: " ", category: "music" }, {}, 400],
+    ]) {
+      const refused = await postEvent("accept", event, headers);
+      assert.deepEqual([refused.status, refused.events, refused.requests], [status, 0, 0]);
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+
   const { checkSendKey } = await import(pathToFileURL(join(output, "checkSendKey.mjs")).href);
   const check = (key) => checkSendKey(key, "fixture-project", "fixture-recipient");
   behavior = "accept";
@@ -95,6 +149,7 @@ try {
   behavior = "fail";
   await assert.rejects(check("replacement-key"), { code: "SEND_ACCEPTANCE_UNAVAILABLE" });
   console.log("The key check told a working key from a replaced one and reported an unfinished check.");
+  console.log("The event route created one event each for no followers, several followers, a refused send, and an uncertain send.");
   console.log("The auction recipe handled a normal, empty, rejected, and uncertain send with one auction each.");
 } finally {
   console.error = originalError;
