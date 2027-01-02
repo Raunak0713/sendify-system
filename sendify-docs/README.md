@@ -92,6 +92,10 @@ node sendify-docs/scripts/capture-feed.mjs
 
 `smoke-preview.mjs` starts the pinned preview, opens every guide in Chrome, and compares each one with this checkout. It needs the preview tools from [Preview](#preview).
 
+`check-appearance.mjs` then checks what readers see and hear in the light and dark themes:
+
+- **Pictures.** Give a picture one description of what it shows, and repeat it word for word on the light and dark versions. Use empty alt text only for decoration.
+
 ```bash
 npm --prefix sendify-docs run check:preview
 ```
