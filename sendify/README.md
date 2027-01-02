@@ -237,6 +237,8 @@ npm run build   # production build
 npm test        # run tests
 ```
 
+Watch mode and release builds share `tsup.config.ts`, so `npm run dev` writes the same files that a release packs. It rebuilds when a file in `src` changes and never publishes. `npm run verify:watch` checks both from a clean copy.
+
 The SDK package gate installs a fresh tarball and opens the widget in Chromium. It covers Next.js App Router and these standalone React combinations. React DOM uses the same version as React, and the type packages match the React major.
 
 | Fixture | React | Framer Motion |

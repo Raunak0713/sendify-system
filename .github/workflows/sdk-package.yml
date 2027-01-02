@@ -29,6 +29,9 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/sendify-archive"
           npm run verify:archive -- "$RUNNER_TEMP/sendify-archive"
+      - name: Compare watch mode with the release build
+        working-directory: sendify
+        run: npm run verify:watch
       - uses: actions/upload-artifact@v6
         with:
           name: sendify-sdk-archive
