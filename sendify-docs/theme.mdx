@@ -36,6 +36,8 @@ export function ThemedFeed(props: Omit<ComponentProps<typeof NotificationFeed>, 
 }
 ```
 
+See both themes in every situation in [Feed states](/feed-states).
+
 The server renders the dark theme, and the browser applies the system setting after hydration, so both renders match. Changing the theme keeps the feed's notifications and connection.
 
 Use the component wherever you would render `NotificationFeed`. `userId` is your opaque account ID, as in every other guide. Don't use an email address.

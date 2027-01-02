@@ -76,6 +76,8 @@ jobs:
         run: |
           npm --prefix sendify-socket run build
           node sendify-docs/scripts/smoke-quickstart.mjs
+      - name: Compare the feed states page with the real feed
+        run: node sendify-docs/scripts/capture-feed.mjs
       - name: Record the commit and the SDK archive that passed
         run: node sendify-docs/scripts/record.mjs "$RUNNER_TEMP"/docs-release/sendify-*.tgz "$RUNNER_TEMP/docs-release/record.json"
       - uses: actions/upload-artifact@v6

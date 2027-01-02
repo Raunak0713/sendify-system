@@ -25,7 +25,7 @@ for (const page of pages) {
 }
 
 const declaration = readFileSync(join(app, "node_modules/sendify/dist/client.d.ts"), "utf8");
-const body = /interface NotificationFeedProps \{([\s\S]*?)\n\}/.exec(declaration)?.[1] ?? "";
+const body = /(?:interface|type) NotificationFeedProps(?: =)? \{([\s\S]*?)\n\}/.exec(declaration)?.[1] ?? "";
 const declared = [...body.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/^\s*(\w+)(\??): (.+);$/gm)]
   .map(([, name, optional, type]) => `${name}${optional} ${type === "Align" ? '"start" | "center" | "end"' : type}`);
 const documented = [...sources.get(join(docs, "component.mdx")).prose

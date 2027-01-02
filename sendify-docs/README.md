@@ -84,6 +84,12 @@ npm --prefix sendify-socket run build
 node sendify-docs/scripts/smoke-quickstart.mjs
 ```
 
+`capture-feed.mjs` opens the real feed in every state on the feed states page, in both themes. It fails if the feed shows different text from the page. After a visible change to the feed, add `--write` to replace the pictures, and read the page again.
+
+```bash
+node sendify-docs/scripts/capture-feed.mjs
+```
+
 `smoke-preview.mjs` starts the pinned preview, opens every guide in Chrome, and compares each one with this checkout. It needs the preview tools from [Preview](#preview).
 
 ```bash

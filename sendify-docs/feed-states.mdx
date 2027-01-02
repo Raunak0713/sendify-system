@@ -1,0 +1,60 @@
+---
+title: "Feed states"
+description: "What your users see while the feed loads, fills, loses its connection, or fails."
+---
+
+These pictures come from the feed itself, with made-up notifications. They follow this site's theme, and the feed shows the same content in both.
+
+## Loading
+
+While history loads, the panel shows **Loading notifications…** and placeholder lines.
+
+<img className="block dark:hidden" src="/images/feed/loading-light.png" alt="The open panel with a loading message." width="452" />
+<img className="hidden dark:block" src="/images/feed/loading-dark.png" alt="The open panel with a loading message." width="452" />
+
+## No notifications
+
+A new account sees **No notifications yet**. **Live updates on** means that the next notification appears without a reload.
+
+<img className="block dark:hidden" src="/images/feed/empty-light.png" alt="The open panel with a message that there are no notifications yet." width="452" />
+<img className="hidden dark:block" src="/images/feed/empty-dark.png" alt="The open panel with a message that there are no notifications yet." width="452" />
+
+## With notifications
+
+The newest notification comes first. Each one has a dismiss button, and a notification with a link also shows its button text. The bell shows the count.
+
+<img className="block dark:hidden" src="/images/feed/notifications-light.png" alt="The open panel lists three notifications. The newest says that order 1042 has shipped and has a Track order link." width="452" />
+<img className="hidden dark:block" src="/images/feed/notifications-dark.png" alt="The open panel lists three notifications. The newest says that order 1042 has shipped and has a Track order link." width="452" />
+
+## Live updates offline
+
+The feed keeps the notifications it has and shows **Live updates temporarily offline**. It reconnects by itself, and **Reconnect live updates** tries immediately.
+
+<img className="block dark:hidden" src="/images/feed/offline-light.png" alt="The open panel lists notifications below a notice that live updates are offline, with a reconnect button." width="452" />
+<img className="hidden dark:block" src="/images/feed/offline-dark.png" alt="The open panel lists notifications below a notice that live updates are offline, with a reconnect button." width="452" />
+
+## History failed to load
+
+The panel shows **Failed to load notifications** and **Unable to load notifications. Please try again.** **Retry** requests them again.
+
+<img className="block dark:hidden" src="/images/feed/failed-light.png" alt="The open panel with an error message and a Retry button." width="452" />
+<img className="hidden dark:block" src="/images/feed/failed-dark.png" alt="The open panel with an error message and a Retry button." width="452" />
+
+## Signed out or session expired
+
+When your callback returns `null` or the session is refused, the feed removes its notifications and shows **Notification session expired or unavailable. Sign in to reconnect.** **Retry** asks your callback again.
+
+<img className="block dark:hidden" src="/images/feed/expired-light.png" alt="The open panel with a notice that the session expired, no notifications, and a Retry button." width="452" />
+<img className="hidden dark:block" src="/images/feed/expired-dark.png" alt="The open panel with a notice that the session expired, no notifications, and a Retry button." width="452" />
+
+## What your app controls
+
+| Part | Who controls it |
+| --- | --- |
+| Where the bell sits on the page | Your app |
+| Light or dark, and how the panel lines up | Your app, with [`theme` and `align`](/component#options) |
+| Notification text, button text, and link | Your server, when it [sends](/send-notification) |
+| Every other word in the panel, in any language | The feed in English, unless you pass [`messages`](/component#translate-the-feed) |
+| Signing in again after a session expires | Your app. The feed only asks for it. |
+| Logging a failure | Your app, with [`onError`](/component#record-failures) |
+| Panel size, icons, animation, and the footer | The feed |
