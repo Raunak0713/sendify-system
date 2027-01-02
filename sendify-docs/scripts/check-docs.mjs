@@ -1,59 +1,16 @@
-// Checks guide links, compiles every TypeScript example against the installed SDK,
+// Checks the structure of the guides, compiles every TypeScript example against the installed SDK,
 // and compares the feed options with the SDK's declarations.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { dashboard, destinations } from "./destinations.mjs";
-import { app, collectSources, docs, locateDiagnostics, readSource, writeExamples } from "./docs.mjs";
+import { app, docs, locateDiagnostics, readSource, writeExamples } from "./docs.mjs";
+import { checkStructure } from "./structure.mjs";
 
 if (!existsSync(join(app, "node_modules/sendify/dist/client.d.ts"))) {
   throw new Error("Install the fixture and the SDK archive first. See README.md.");
 }
 
-const { pages, sources, problems } = collectSources();
-
-const slug = (heading) => heading.toLowerCase().replace(/[`'’.,?()]/g, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const anchors = new Map(pages.map((page) => {
-  const source = sources.get(join(docs, `${page}.mdx`));
-  return [page, new Set([...(source?.prose ?? "").matchAll(/^#{2,4} (.+)$/gm)].map(([, heading]) => slug(heading)))];
-}));
-const linked = new Set();
-function checkLinks({ path, prose }) {
-  const found = [];
-  for (const [, target] of prose.matchAll(/(?:\]\(|href=")(\/[^)\s"]*)[)"]/g)) {
-    const [page, anchor] = target.slice(1).split("#");
-    if (!anchors.has(page)) found.push(`${relative(docs, path)} links to ${target}, which is not in the navigation`);
-    else if (anchor && !anchors.get(page).has(anchor)) found.push(`${relative(docs, path)} links to a missing section: ${target}`);
-  }
-  // A full address takes readers out of the version or preview they opened.
-  for (const [, target] of prose.matchAll(/(?:\]\(|href=")(https?:\/\/[^)\s"]*)[)"]/g)) {
-    linked.add(target);
-    if (/^(?:docs\.sendify\.100xbuild\.com|(?:www\.)?sendify\.com)$/.test(new URL(target).hostname)) {
-      found.push(`${relative(docs, path)} links to ${target}. Use a path such as /installation for a guide`);
-    } else if (!destinations.has(target)) {
-      found.push(`${relative(docs, path)} links to ${target}, which is not in scripts/destinations.mjs`);
-    }
-  }
-  return found;
-}
-for (const source of sources.values()) {
-  problems.push(...checkLinks(source));
-  if (/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/i.test([source.prose, ...source.fences.map(({ code }) => code)].join("\n"))) {
-    problems.push(`${relative(docs, source.path)} contains an email address. Examples use opaque account IDs`);
-  }
-}
-const { href } = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8")).navbar.primary;
-linked.add(href);
-if (!destinations.has(href)) problems.push(`docs.json's header button opens ${href}, which is not in scripts/destinations.mjs`);
-for (const [target, files] of destinations) {
-  if (!linked.has(target)) problems.push(`scripts/destinations.mjs lists ${target}, which no guide uses`);
-  for (const file of files) {
-    if (!existsSync(join(docs, "..", file))) problems.push(`${target} has no dashboard page at ${file}`);
-  }
-}
-for (const file of readdirSync(join(docs, "snippets"))) {
-  if (!sources.has(join(docs, "snippets", file))) problems.push(`snippets/${file} is not used by any page`);
-}
+const { pages, sources, problems } = await checkStructure();
 
 // A page that shows the test send must say that it is for a sandbox.
 for (const page of pages) {
@@ -146,14 +103,6 @@ expectProblem(malformed("syntax"), "fixtures/malformed/syntax.mdx:10:");
 const unsupported = malformed("imports");
 expectProblem(unsupported, "fixtures/malformed/imports.mdx:9:");
 expectProblem(unsupported, "fixtures/malformed/imports.mdx:10:");
-
-const badLinks = checkLinks(readSource(join(docs, "fixtures/malformed/links.mdx")));
-expectProblem(badLinks, "fixtures/malformed/links.mdx links to /missing-page,");
-expectProblem(badLinks, "fixtures/malformed/links.mdx links to a missing section: /testing#missing-section");
-expectProblem(badLinks, "fixtures/malformed/links.mdx links to https://docs.sendify.100xbuild.com/theme.");
-for (const target of ["https://dashboard.mintlify.com/", `${dashboard}/projects`]) {
-  expectProblem(badLinks, `fixtures/malformed/links.mdx links to ${target}, which is not in`);
-}
 
 problems.push(...typecheck([...sources.values()]));
 

@@ -6,12 +6,13 @@ export const docs = fileURLToPath(new URL("../", import.meta.url));
 export const app = join(docs, "fixtures/app");
 const generated = ["app", "client", "components", "lib", "middleware.ts", "server"];
 
-export function navigationPages() {
-  const { navigation } = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8"));
+/** `root` is another copy of this folder, such as a deliberately broken one. */
+export function navigationPages(root = docs) {
+  const { navigation } = JSON.parse(readFileSync(join(root, "docs.json"), "utf8"));
   return navigation.tabs.flatMap(({ groups }) => groups.flatMap(({ pages }) => pages));
 }
 
-export function readSource(path) {
+export function readSource(path, root = docs) {
   const text = readFileSync(path, "utf8");
   const lines = text.split("\n");
   const fences = [];
@@ -28,11 +29,11 @@ export function readSource(path) {
     // `line` is the 1-based line of the opening fence, so code line n is at line + n.
     open = { source: path, line: index + 1, language, file };
   });
-  if (open) throw new Error(`${relative(docs, path)}:${open.line} opens a code block that never closes`);
+  if (open) throw new Error(`${relative(root, path)}:${open.line} opens a code block that never closes`);
 
   const prose = text.replace(/^\s*```.*\n[\s\S]*?^\s*```\s*$/gm, "");
   const snippets = [...prose.matchAll(/^import (\w+) from "(\/snippets\/[^"]+)";$/gm)]
-    .map(([, name, file]) => ({ name, path: join(docs, file), used: prose.includes(`<${name} />`) }));
+    .map(([, name, file]) => ({ name, path: join(root, file), used: prose.includes(`<${name} />`) }));
   return { path, prose, fences, snippets };
 }
 
@@ -80,21 +81,21 @@ export function locateDiagnostics(output, origins) {
   });
 }
 
-export function collectSources() {
-  const pages = navigationPages();
+export function collectSources(root = docs) {
+  const pages = navigationPages(root);
   const problems = [];
   const sources = new Map();
   for (const page of pages) {
-    const path = join(docs, `${page}.mdx`);
+    const path = join(root, `${page}.mdx`);
     if (!existsSync(path)) {
       problems.push(`docs.json lists ${page}, which does not exist`);
       continue;
     }
-    const source = readSource(path);
+    const source = readSource(path, root);
     sources.set(path, source);
     for (const snippet of source.snippets) {
-      if (!existsSync(snippet.path)) problems.push(`${page}.mdx imports a missing snippet: ${relative(docs, snippet.path)}`);
-      else if (!sources.has(snippet.path)) sources.set(snippet.path, readSource(snippet.path));
+      if (!existsSync(snippet.path)) problems.push(`${page}.mdx imports a missing snippet: ${relative(root, snippet.path)}`);
+      else if (!sources.has(snippet.path)) sources.set(snippet.path, readSource(snippet.path, root));
       if (!snippet.used) problems.push(`${page}.mdx imports ${snippet.name} without using it`);
     }
   }

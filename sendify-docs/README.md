@@ -38,7 +38,13 @@ Before an SDK version is published, add it to the top of the table in `release-n
 
 ## Check the guides
 
-From the repository root, install the fixture and the SDK once. Repeat the last three commands after an SDK change.
+`check-structure.mjs` is the fast one. It checks `docs.json`, the navigation, MDX syntax, images, and links, and names the file to fix. It also breaks a copy of the guides in several ways and confirms that each mistake is caught. It needs only the tools from [Preview](#preview).
+
+```bash
+node sendify-docs/scripts/check-structure.mjs
+```
+
+For the others, from the repository root, install the fixture and the SDK once. Repeat the last three commands after an SDK change.
 
 ```bash
 npm --prefix sendify-docs/fixtures/app ci
@@ -47,7 +53,7 @@ npm --prefix sendify run build
 npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false /tmp/sendify-1.20.58.tgz
 ```
 
-`check-docs.mjs` checks links, compiles the examples, and compares the feed options with the SDK. It reports the page and line of each problem. `--boundary` also confirms that a browser component can't import the sender.
+`check-docs.mjs` repeats the structure check, compiles the examples, and compares the feed options with the SDK. It reports the page and line of each problem. `--boundary` also confirms that a browser component can't import the sender.
 
 ```bash
 node sendify-docs/scripts/check-docs.mjs --boundary
@@ -92,30 +98,31 @@ npm --prefix sendify-docs run check:preview
 | --- | --- |
 | Owner | The repository owner. They administer the Mintlify project and its GitHub App, approve changes to `main`, and repair a failed publish. |
 | Source | `Raunak0713/sendify-system`, branch `main`, folder `/sendify-docs` |
-| Staging | The Mintlify preview linked from a pull request. Previews need a paid Mintlify plan and are public by default. |
-| Production | `https://docs.sendify.100xbuild.com`, built by Mintlify from the source above |
+| Published branch | `docs-live`, folder `/sendify-docs`. The **Documentation examples** workflow copies the guides there from `main` after every check passes. Don't push to it. |
+| Staging | A Mintlify preview of the pull request. Previews need a paid Mintlify plan and are public by default. |
+| Production | `https://docs.sendify.100xbuild.com`, built by Mintlify from the published branch |
 | Access to ask the owner for | Write access to this repository, and a Mintlify role that can open **Publishes** |
 
 Mintlify has to be connected to that source once. Until it is, the public site keeps building from the older `Raunak0713/docs` repository, and merging here doesn't publish anything. The owner makes the change in Mintlify:
 
 1. Give the Mintlify GitHub App access to `Raunak0713/sendify-system`, under the owner's GitHub App settings.
-2. In [Git settings](https://app.mintlify.com/settings/project/git-settings), select that repository and the `main` branch.
-3. Turn on **docs.json is in a subdirectory**, enter `/sendify-docs`, and save. Saving publishes `main` immediately.
+2. In [Git settings](https://app.mintlify.com/settings/project/git-settings), select that repository and the `docs-live` branch. Don't select `main`, because Mintlify would publish a change before its checks finish.
+3. Turn on **docs.json is in a subdirectory**, enter `/sendify-docs`, and save. Saving publishes `docs-live` immediately.
 4. Confirm the result with step 5 below.
 
 ### Steps for each change
 
 1. Create a branch, edit the guides, and run [the checks](#check-the-guides).
 2. Open a pull request to `main`. Wait for the **Documentation examples** workflow to pass.
-3. Open the preview link that Mintlify adds to the pull request, and read the changed pages. To compare the whole preview with your branch, run this with the preview's address.
+3. If a link, a page's position, or the layout changed, review a preview. In the pull request's **Checks** tab, select **Mintlify Deployment** and then **Build preview**. Read the changed pages. To compare the whole preview with your branch, run this with the preview's address.
 
    ```bash
    node sendify-docs/scripts/check-live.mjs https://<preview address>
    ```
 
    Without previews, run `npm run preview` on the branch and review the pages there.
-4. The owner reviews and merges the pull request. Merging to `main` is the promotion to production, and there is no separate approval after it.
-5. Open [Publishes](https://app.mintlify.com/publishes) in Mintlify and find the merge commit. When it has succeeded, check out that commit and compare the public site with it.
+4. The owner reviews and merges the pull request. The workflow runs again on `main`. If it passes, it publishes the guides to `docs-live`, with no separate approval. If it fails, the public site stays as it was.
+5. Open [Publishes](https://app.mintlify.com/publishes) in Mintlify and find the newest commit of `docs-live`. Its message names the commit on `main` that it came from. When it has succeeded, check out that commit on `main` and compare the public site with it.
 
    ```bash
    node sendify-docs/scripts/check-live.mjs
@@ -127,7 +134,8 @@ Mintlify has to be connected to that source once. Until it is, the public site k
 
 | What you see | What to do |
 | --- | --- |
-| The merge commit isn't under **Publishes** | Check the repository, branch, and folder in Git settings, and that the GitHub App can read this repository. Then select **Manual update**. |
+| The change isn't on `docs-live` | Open the workflow run for the merge commit and fix the check that failed. |
+| The `docs-live` commit isn't under **Publishes** | Check the repository, branch, and folder in Git settings, and that the GitHub App can read this repository. Then select **Manual update**. |
 | The publish failed or partially failed | Open its details, fix the page it names, and merge the fix. |
-| The publish succeeded, but the check lists differences | Confirm that you checked out the published commit. Wait a few minutes and run it again. |
+| The publish succeeded, but the check lists differences | Confirm that you checked out the commit that `docs-live` names. Wait a few minutes and run it again. |
 | A wrong page is public | In **Publishes**, open the last good publish and select **Roll back**. Then revert the change on `main`, and select **Undo rollback** once the revert has published. |

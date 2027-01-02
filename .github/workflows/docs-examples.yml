@@ -9,7 +9,26 @@ permissions:
   contents: read
 
 jobs:
+  structure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-docs/.node-version
+          cache: npm
+          cache-dependency-path: sendify-docs/package-lock.json
+      - run: npm ci
+        working-directory: sendify-docs
+      - name: Check docs.json, navigation, MDX, images, and links
+        run: node sendify-docs/scripts/check-structure.mjs
+      - name: Test the publishing steps
+        run: node --test sendify-docs/scripts/test-publish.mjs
   examples:
+    needs: structure
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -54,3 +73,21 @@ jobs:
         run: |
           npm --prefix sendify-socket run build
           node sendify-docs/scripts/smoke-quickstart.mjs
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: docs-live
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-docs/.node-version
+      - name: Move the checked guides to the published branch
+        run: node sendify-docs/scripts/publish.mjs "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
