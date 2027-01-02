@@ -110,6 +110,7 @@ node sendify-docs/scripts/capture-feed.mjs
 
 - **Headings.** Start each page at `##`, don't skip a level, and name the task. The check compares the rendered headings and table of contents with the guide.
 - **Colors.** Text needs a contrast of at least 4.5 with its background, and icons, underlines, and focus rings need 3. The check measures them, and presses Tab through a page to confirm that every control shows a ring. Site colors are in `docs.json`, and focus rings in `style.css`.
+- **Small screens.** Every guide must fit 320 pixels and 200% zoom. Long code and wide tables may scroll, but only inside themselves. The check also opens the menu, follows a link, and copies and scrolls code with the keyboard alone.
 - **Pictures.** Give a picture one description of what it shows, and repeat it word for word on the light and dark versions. Use empty alt text only for decoration.
 
 ```bash

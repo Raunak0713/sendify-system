@@ -130,6 +130,7 @@ async function checkColors(page, theme) {
 
 /** The headings and the table of contents follow the guide, and each entry leads to its section. */
 async function checkOutline(page, path) {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${origin}/${path}`);
   await page.getByRole("heading", { level: 1 }).waitFor();
   const entries = page.getByRole("navigation", { name: "On this page" }).getByRole("link");
@@ -144,23 +145,109 @@ async function checkOutline(page, path) {
   assert.deepEqual(targets, sections.map(({ id }) => id), `${path}: the table of contents differs from the headings`);
 }
 
+// A 1280-pixel window leaves 640 pixels at 200% zoom and 320 at 400%.
+const small = [{ width: 320, height: 640 }, { width: 640, height: 400 }, { width: 320, height: 256 }];
+
+/** Only code and tables may scroll sideways, and only inside themselves. */
+async function checkSmallScreens(page, path) {
+  await page.goto(`${origin}/${path}`);
+  await page.getByRole("heading", { level: 1 }).waitFor();
+  for (const viewport of small) {
+    await page.setViewportSize(viewport);
+    const where = `${path} at ${viewport.width}x${viewport.height}`;
+    const problems = await page.evaluate(() => {
+      const found = [];
+      if (document.documentElement.scrollWidth > innerWidth) found.push(`the page scrolls sideways to ${document.documentElement.scrollWidth}`);
+      const scrolls = (element) => {
+        for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+          if (/auto|scroll/.test(getComputedStyle(parent).overflowX)) return true;
+        }
+        return false;
+      };
+      // Mintlify puts each heading's own link in the page margin.
+      for (const element of document.querySelectorAll("main :is(h1, h2, h3, p, li, a, img, pre):not(.anchor-link)")) {
+        const { left, right, width } = element.getBoundingClientRect();
+        if (width > 0 && (left < -1 || right > innerWidth + 1) && !scrolls(element)) {
+          found.push(`${(element.innerText || element.outerHTML).slice(0, 160)} is cut off`);
+        }
+      }
+      return found;
+    });
+    assert.deepEqual(problems, [], where);
+  }
+}
+
+/** Cards, the menu, and long code work on a small screen, with a keyboard alone. */
+async function checkSmallControls(browser) {
+  const context = await browser.newContext({ viewport: small[0], permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  await page.goto(`${origin}/introduction`);
+  const titles = [...sources.get(join(docs, "introduction.mdx")).prose.matchAll(/<Card title="([^"]+)"/g)].map(([, title]) => title);
+  assert.ok(titles.length > 1);
+  for (const title of titles) {
+    const card = page.getByRole("main").getByRole("link", { name: title });
+    await card.waitFor();
+    const { x, width, height } = await card.boundingBox();
+    assert.ok(x >= 0 && x + width <= 320 && width >= 240 && height >= 44, `The card "${title}" is ${width} by ${height} at 320 pixels`);
+  }
+
+  const tabTo = async (locator, name) => {
+    for (let presses = 0; presses < 80; presses++) {
+      await page.keyboard.press("Tab");
+      if (await locator.evaluateAll((elements) => elements.includes(document.activeElement))) return;
+    }
+    throw new Error(`Tab didn't reach ${name}`);
+  };
+  await tabTo(page.getByRole("button", { name: /navigation|menu/i }), "the menu");
+  await page.keyboard.press("Enter");
+  const entry = page.getByRole("dialog").getByRole("link", { name: "Themes", exact: true });
+  await entry.waitFor();
+  await tabTo(entry, "Themes in the menu");
+  await page.keyboard.press("Enter");
+  await page.waitForURL(`${origin}/theme`);
+
+  await page.getByRole("heading", { level: 1, name: "Themes" }).waitFor();
+  const [{ code }] = sources.get(join(docs, "theme.mdx")).fences;
+  const copy = page.getByRole("button", { name: /^Copy the contents/ }).first();
+  await copy.waitFor();
+  await tabTo(copy, "the copy button");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(async () => (await navigator.clipboard.readText()).length > 0);
+  assert.equal((await page.evaluate(() => navigator.clipboard.readText())).trim(), code.trim(), "The copied code differs from the guide");
+  const area = page.getByRole("main").locator('[tabindex="0"]').filter({ hasText: "ThemedFeed" }).first();
+  await tabTo(area, "the code");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction((element) => element.scrollLeft > 0, await area.elementHandle());
+  await context.close();
+}
+
 let browser;
 try {
   const executablePath = process.env.SDK_CHROMIUM_EXECUTABLE_PATH;
   browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
-  await Promise.all(["light", "dark"].map(async (theme) => {
-    const context = await browser.newContext({ colorScheme: theme, viewport: { width: 1280, height: 900 } });
+  const inTab = async (colorScheme, check) => {
+    const context = await browser.newContext({ colorScheme, viewport: { width: 1280, height: 900 } });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
-    for (const width of [320, 1280]) await checkBrand(page, theme, width);
-    await checkColors(page, theme);
-    for (const path of pages) {
-      for (const width of [320, 1280]) await checkPictures(page, path, theme, width);
-      // The headings don't depend on the theme.
-      if (theme === "light") await checkOutline(page, path);
-    }
-  }));
+    await check(page);
+    await context.close();
+  };
+  await Promise.all([
+    checkSmallControls(browser),
+    ...["light", "dark"].map((theme) => inTab(theme, async (page) => {
+      for (const width of [320, 1280]) await checkBrand(page, theme, width);
+      await checkColors(page, theme);
+      for (const path of pages) {
+        for (const width of [320, 1280]) await checkPictures(page, path, theme, width);
+      }
+    })),
+    // Headings and layout don't depend on the theme.
+    inTab("light", async (page) => { for (const path of pages) await checkOutline(page, path); }),
+    inTab("light", async (page) => { for (const path of pages) await checkSmallScreens(page, path); }),
+  ]);
   console.log("Each theme showed its own pictures, described once, at both widths, and every table of contents leads to its sections.");
+  console.log("Every guide fits a 320-pixel screen and 200% zoom, and the menu, cards, and code work from the keyboard.");
 } catch (error) {
   console.error(output().slice(-4_000));
   throw error;
