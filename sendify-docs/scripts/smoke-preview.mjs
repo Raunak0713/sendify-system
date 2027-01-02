@@ -32,6 +32,18 @@ try {
     await page.waitForURL(`${origin}${path}`);
   }
 
+  // An old address opens its new guide in one step, for readers and for tools that read Markdown.
+  const { redirects = [] } = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8"));
+  for (const { source, destination } of redirects) {
+    for (const suffix of ["", ".md"]) {
+      const response = await fetch(`${origin}${source}${suffix}`, { redirect: "manual" });
+      const target = new URL(response.headers.get("location") ?? "", origin);
+      assert.ok(response.status >= 300 && response.status < 400, `${source}${suffix} answered ${response.status}`);
+      assert.equal(target.pathname, `${destination.split("#")[0]}${suffix}`);
+      assert.equal((await fetch(target, { redirect: "manual" })).status, 200, destination);
+    }
+  }
+
   // Readers must find the first action, and see what it leads to, at any width.
   for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: 900 });
