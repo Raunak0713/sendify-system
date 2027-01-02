@@ -42,6 +42,8 @@ it already admitted. It then closes the connections at the transport, so clients
 reconnect with backoff and recover missed notifications from history. The process
 exits within 10 seconds.
 
+See [Relay recovery](RUNBOOK.md) for outages, rollbacks, and the replacement drill.
+
 ## Publication budget
 
 The relay applies these process-local limits to `POST /send-notification`.
