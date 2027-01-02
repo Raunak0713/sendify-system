@@ -24,8 +24,8 @@ export default function RootLayout({
 }>) {
   return (
     <ConvexClerkProvider>
-      <html lang="en" className="dark">
-        <body className={`${GeistSans.className} ${GeistMono.variable} antialiased bg-[#0d0d0f] text-white`}>
+      <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
+        <body>
           {children}
           <Toaster position="top-right" />
         </body>

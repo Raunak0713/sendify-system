@@ -2,74 +2,71 @@
 
 @plugin "tailwindcss-animate";
 
-@custom-variant dark (&:is(.dark *));
-
+/* The look comes from design/sendify-ui: cream paper, ink outlines, flat pastel fills, hard shadows. */
 @theme inline {
-  /* Brand palette */
-  --color-brand-50: #fff7ed;
-  --color-brand-100: #ffedd5;
-  --color-brand-200: #fed7aa;
-  --color-brand-300: #fdba74;
-  --color-brand-400: #fb923c;
-  --color-brand-500: #f97316;
-  --color-brand-600: #ea580c;
-  --color-brand-700: #c2410c;
-  --color-brand-800: #9a3412;
-  --color-brand-900: #7c2d12;
+  /* Palette */
+  --color-cream: #f9f5ed;
+  --color-ink: #111514;
+  --color-soft: #4d5250;
+  --color-mint: #c6ecd8;
+  --color-sky: #c4e1f3;
+  --color-lavender: #dfd5f5;
+  --color-peach: #fbd4bb;
+  --color-orange: #fe6a33;
+  --color-danger: #b3200e;
+  --color-success: #0f7f3b;
+  --color-focus: #1f4fd8;
 
-  /* Surfaces */
-  --color-surface-900: #0d0d0f;
-  --color-surface-800: #0F0F11;
-  --color-surface-700: #1A1A1D;
-  --color-surface-600: #2A2A35;
+  /* Roles used by the shared components */
+  --color-background: var(--color-cream);
+  --color-foreground: var(--color-ink);
+  --color-border: var(--color-ink);
+  --color-input: var(--color-ink);
+  --color-ring: var(--color-focus);
+  --color-primary: var(--color-orange);
+  --color-primary-foreground: var(--color-ink);
+  --color-muted: #f0ebdf;
+  --color-muted-foreground: var(--color-soft);
+  --color-accent: #f0ebdf;
+  --color-accent-foreground: var(--color-ink);
+  --color-popover: #ffffff;
+  --color-popover-foreground: var(--color-ink);
+  --color-destructive: var(--color-danger);
+  --color-sidebar: var(--color-cream);
+  --color-sidebar-foreground: var(--color-ink);
+  --color-sidebar-border: var(--color-ink);
 
-  /* Text */
-  --color-text-primary: #FFFFFF;
-  --color-text-secondary: #D0D0D0;
-  --color-text-muted: #9A9A9A;
+  /* Hard, unblurred shadows for raised cards and main buttons */
+  --shadow-hard: 5px 5px 0 0 #111514;
+  --shadow-hard-sm: 3px 3px 0 0 #111514;
 
-  /* Accent gradients */
-  --color-accent-start: #FF4D00;
-  --color-accent-end: #FFC700;
-
-  /* Border */
-  --color-border-subtle: rgba(255, 255, 255, 0.05);
-  --color-border-default: rgba(255, 255, 255, 0.10);
-
-  /* Shadows */
-  --shadow-glow-orange: 0 4px 20px rgba(255, 77, 0, 0.15);
-  --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.3);
+  /* Shape */
+  --radius-box: 12px;
+  --radius-control: 9px;
 
   /* Font */
-  --font-sans: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, monospace;
-
-  /* Radius */
-  --radius-card: 16px;
-  --radius-panel: 12px;
-  --radius-button: 9999px;
-  --radius-input: 10px;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-/* Scrollbar hide */
-.scrollbar-hide::-webkit-scrollbar { display: none; }
-.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
-
 @layer base {
-  * { @apply border-white/10; }
-  /* Keep focused links and anchor targets clear of the landing page's fixed header. */
-  html { scroll-padding-top: 6rem; }
-  body { @apply bg-[#0d0d0f] text-white antialiased; }
+  * { border-color: var(--color-ink); }
+  body { @apply bg-cream text-ink font-sans antialiased; }
+  ::selection { background: var(--color-peach); }
+  button:not(:disabled), summary, select { cursor: pointer; }
 
-  /* Focus ring for keyboard navigation */
-  *:focus-visible {
-    @apply outline-none ring-2 ring-[#FFC700]/60 ring-offset-2 ring-offset-[#0d0d0f];
-  }
+  /* An outline leaves each element's own hard shadow in place. */
+  *:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 3px; }
+  *:focus:not(:focus-visible) { outline: none; }
+}
 
-  /* Remove focus ring for mouse users */
-  *:focus:not(:focus-visible) {
-    @apply outline-none ring-0;
-  }
+/* ─── Type ───────────────────────────────────────── */
+
+/* Very heavy, tightly set headings and figures */
+@utility display {
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  line-height: 1;
 }
 
 /* ─── Animations ─────────────────────────────────── */
@@ -78,86 +75,8 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes fade-in-up {
-  from { opacity: 0; transform: translateY(16px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes fade-in-down {
-  from { opacity: 0; transform: translateY(-16px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes slide-in-right {
-  from { opacity: 0; transform: translateX(-20px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-@keyframes shimmer {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
-}
-@keyframes pulse-glow {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
-}
-@keyframes spin-slow {
-  to { transform: rotate(360deg); }
-}
-@keyframes scale-in {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
-}
-
-/* ─── Glow border ──────────────────────────────────── */
-@property --glow-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
-@keyframes glow-walk {
-  to { --glow-angle: 360deg; }
-}
-
-@utility animate-glow-walk {
-  animation: glow-walk 3s linear infinite;
-}
-
 @utility animate-fade-in {
-  animation: fade-in 0.6s ease-out forwards;
-}
-@utility animate-fade-in-up {
-  animation: fade-in-up 0.6s ease-out forwards;
-}
-@utility animate-fade-in-down {
-  animation: fade-in-down 0.6s ease-out forwards;
-}
-@utility animate-slide-in-right {
-  animation: slide-in-right 0.5s ease-out forwards;
-}
-@utility animate-shimmer {
-  animation: shimmer 2s infinite;
-}
-@utility animate-pulse-glow {
-  animation: pulse-glow 3s ease-in-out infinite;
-}
-@utility animate-spin-slow {
-  animation: spin-slow 3s linear infinite;
-}
-@utility animate-scale-in {
-  animation: scale-in 0.3s ease-out forwards;
-}
-
-/* ─── Delay utilities ────────────────────────────── */
-.delay-100  { animation-delay: 100ms; }
-.delay-200  { animation-delay: 200ms; }
-.delay-300  { animation-delay: 300ms; }
-.delay-400  { animation-delay: 400ms; }
-.delay-500  { animation-delay: 500ms; }
-.delay-700  { animation-delay: 700ms; }
-.delay-1000 { animation-delay: 1000ms; }
-
-/* ─── Gradient text utility ──────────────────────── */
-.gradient-text {
-  @apply text-transparent bg-clip-text bg-gradient-to-r from-[#FF4D00] to-[#FFC700];
+  animation: fade-in 0.25s ease-out both;
 }
 
 /* ─── Reduced motion ─────────────────────────────── */
@@ -169,5 +88,51 @@
     animation-iteration-count: 1 !important;
     transition-delay: 0s !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* The installed Tailwind compiler predates its own wrap-anywhere. */
+@utility wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
+/* A range input, such as the custom amount on the billing page. */
+@utility slider {
+  display: block;
+  width: 100%;
+  height: 2rem;
+  cursor: pointer;
+  appearance: none;
+  background: transparent;
+
+  &::-webkit-slider-runnable-track {
+    height: 0.75rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 99px;
+    background: var(--color-cream);
+  }
+  &::-moz-range-track {
+    box-sizing: border-box;
+    height: 0.75rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 99px;
+    background: var(--color-cream);
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: calc((0.75rem - 4px - 1.5rem) / 2);
+    border: 2px solid var(--color-ink);
+    border-radius: 99px;
+    background: var(--color-orange);
+  }
+  &::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 2px solid var(--color-ink);
+    border-radius: 99px;
+    background: var(--color-orange);
   }
 }
