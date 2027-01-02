@@ -14,7 +14,7 @@ export default function ShippingPage() {
       <p>
         In case you face any issues with digital delivery, such as not receiving access, broken links, or technical
         errors, please contact our support team at{" "}
-        <a href="mailto:support@sendify.100xbuild.com" className="text-[#FFC700] underline">
+        <a href="mailto:support@sendify.100xbuild.com">
           support@sendify.100xbuild.com
         </a>
         . We aim to respond and resolve all issues within 24-48 hours.

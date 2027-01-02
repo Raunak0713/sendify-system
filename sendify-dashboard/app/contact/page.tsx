@@ -7,7 +7,7 @@ export default function ContactPage() {
       <ul className="list-disc list-inside">
         <li>
           Email:{" "}
-          <a href="mailto:support@sendify.100xbuild.com" className="text-[#FFC700] underline">
+          <a href="mailto:support@sendify.100xbuild.com">
             support@sendify.100xbuild.com
           </a>
         </li>

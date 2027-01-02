@@ -9,7 +9,7 @@ export default function PrivacyPage() {
       </p>
       <p>
         For questions, contact us at{" "}
-        <a href="mailto:support@sendify.100xbuild.com" className="text-[#FFC700] underline">
+        <a href="mailto:support@sendify.100xbuild.com">
           support@sendify.100xbuild.com
         </a>
         .
