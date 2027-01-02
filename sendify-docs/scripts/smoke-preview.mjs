@@ -26,10 +26,20 @@ try {
     const [, title] = /^title: "(.+)"$/m.exec(readFileSync(join(docs, `${path}.mdx`), "utf8"));
     await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
   }
-  for (const [card, path] of [["Build a test page", "/quickstart"], ["Choose a theme", "/theme"]]) {
+  for (const [card, path] of [["Start the Quickstart", "/quickstart"], ["Choose a theme", "/theme"]]) {
     await page.goto(`${origin}/introduction`);
     await page.getByRole("link", { name: card }).click();
     await page.waitForURL(`${origin}${path}`);
+  }
+
+  // Readers must find the first action, and see what it leads to, at any width.
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${origin}/introduction`);
+    const action = await page.getByRole("link", { name: "Start the Quickstart" }).boundingBox();
+    const feed = await page.getByRole("img", { name: /^The open feed lists three notifications/ }).filter({ visible: true }).boundingBox();
+    assert.ok(action.y + action.height <= 900, `The Quickstart card is below the first screen at ${width} pixels`);
+    assert.ok(feed.y > action.y && feed.width > 200 && feed.x + feed.width <= width, `The feed picture doesn't fit at ${width} pixels`);
   }
   console.log(`The pinned preview rendered ${navigationPages().length} guides, and its links stayed in the preview.`);
 } catch (error) {

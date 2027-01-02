@@ -1,80 +1,40 @@
 ---
 title: "Introduction"
-description: "Welcome to Sendify – the easiest way to integrate real-time in-app notifications into your NextJS and ReactJS applications (seriously, it’s stupidly easy)."
+description: "Add an in-app notification feed to a Next.js or React app, and send to it from your server."
 ---
 
-<img
-  className="block dark:hidden"
-  src="/images/sendify_light.png"
-  alt="Sendify Light Logo"
-/>
-<img
-  className="hidden dark:block"
-  src="/images/sendify_dark.png"
-  alt="Sendify Dark Logo"
-/>
+Sendify stores the notifications that your server sends and shows them to each user in a bell on your page. New ones appear without a reload.
 
-## What is Sendify?
+<Card title="Start the Quickstart" icon="rocket" href="/quickstart">
+  Go from an empty Next.js app to a visible notification on a test page.
+</Card>
 
-Sendify is a notification system for NextJS and ReactJS applications. It lets you send, store, and display in-app notifications using **Socket.IO** and **Convex**.
+<img className="block dark:hidden" src="/images/feed/notifications-light.png" alt="The open feed lists three notifications. The newest says that order 1042 has shipped and has a Track order link." width="452" />
+<img className="hidden dark:block" src="/images/feed/notifications-dark.png" alt="The open feed lists three notifications. The newest says that order 1042 has shipped and has a Track order link." width="452" />
 
-You can try it with a test account in a sandbox project. Before real users depend on it, you need to add your own sign-in checks, separate environments, and monitoring. [Before you go live](/production) lists each step.
+## What you get
 
-## Key Features
-- 📡 **Real-time notifications** because nobody likes waiting.
-- 📦 **Ridiculously easy integration** with ReactJS/NextJS.
-- 📊 **Stored history** powered by Convex, so recipients can catch up later. See [what is stored and for how long](/data).
-- 🎨 **Customizable UI** because default styling is for quitters.
-- 🚀 **Blazing fast performance** because slow apps are embarrassing.
+- **A sender for your server.** One call sends text and an optional link to up to 100 of your users. [Send Notifications](/send-notification)
+- **A feed for your page.** A React component shows the bell, the list, and the connection status. [Notification feed](/component)
+- **Live updates and history.** A user who was offline sees what they missed when they return. Notifications are [stored for 90 days](/data).
 
-## Getting Started
+Your app keeps its own sign-in. It decides who can send, and it gives each user a session for their own inbox only.
 
-Step one to making your app 100x cooler: 
-setting up Sendify. Here’s where to begin:
+## Choose your next step
 
 <CardGroup cols={2}>
-  <Card
-    title="Install Sendify"
-    icon="pen-to-square"
-    href="/installation"
-  >
-    Get Sendify installed and running in your project in no time. No PhD required.
+  <Card title="Add it to a Next.js app" icon="code" href="/installation">
+    Install the SDK, add your settings, and create the sender.
   </Card>
-  <Card
-    title="Build a test page"
-    icon="image"
-    href="/quickstart"
-  >
-    Follow the Quickstart to send yourself a live notification. It uses a sandbox dashboard that you sign in to.
+  <Card title="Add it to React with a separate server" icon="server" href="/react">
+    Use a Vite app and an Express API.
   </Card>
-  <Card
-    title="Go live"
-    icon="shield-check"
-    href="/production"
-  >
+  <Card title="Choose a theme" icon="palette" href="/theme">
+    Switch the feed between light and dark to match your app.
+  </Card>
+  <Card title="Go live" icon="shield-check" href="/production">
     Check access, keys, stored data, and monitoring before you send to real users.
   </Card>
 </CardGroup>
 
-## Customize Sendify
-
-Want Sendify to match your app’s aesthetic? Of course, you do.
-
-<CardGroup cols={2}>
-  <Card
-    title="Choose a theme"
-    icon="palette"
-    href="/theme"
-  >
-    Switch the feed between light and dark to match your app. No judgment (probably).
-  </Card>
-  <Card
-    title="Host it yourself"
-    icon="screwdriver-wrench"
-    href="/self-hosting"
-  >
-    Connect your own API and live update relay. The hosted service needs no relay setup.
-  </Card>
-</CardGroup>
-
-You’re now one step closer to having a fully functional notification system. Look at you, being all productive. 🚀
+You can try Sendify with a test account in a sandbox project. To run the whole service on your own infrastructure, see [Self-hosting](/self-hosting).
