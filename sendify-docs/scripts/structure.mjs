@@ -112,6 +112,14 @@ export async function checkStructure(root = docs) {
     if (asset?.startsWith("/") && !existsSync(join(root, asset))) problems.push(`docs.json uses ${asset}, which does not exist`);
   }
 
+  const assets = ["images", "logo"].flatMap((folder) => readdirSync(join(root, folder), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && !entry.name.startsWith("."))
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll("\\", "/")));
+  const uses = [JSON.stringify(config), ...[...sources.values()].map(({ prose }) => prose)].join("\n");
+  for (const asset of assets) {
+    if (!uses.includes(`"/${asset}"`)) problems.push(`${asset} is not used by docs.json or any page`);
+  }
+
   const anchors = new Map(pages.map((page) => {
     const source = sources.get(join(root, `${page}.mdx`));
     return [page, new Set(outline(source?.prose ?? "").map(({ id }) => id))];

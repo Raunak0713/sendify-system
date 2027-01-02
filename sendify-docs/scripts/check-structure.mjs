@@ -20,13 +20,14 @@ const mistakes = [
   [edit("docs.json", '"theme",', ""), "docs.json does not list theme.mdx"],
   [edit("docs.json", '"theme",', '"theme", "theme",'), "docs.json lists theme more than once"],
   [edit("docs.json", '"theme",', '"theme"'), "docs.json is not valid JSON"],
-  [edit("docs.json", "/favicon_light.svg", "/favicon_missing.svg"), "docs.json uses /favicon_missing.svg, which does not exist"],
+  [edit("docs.json", "/logo/light.svg", "/logo/missing.svg"), "docs.json uses /logo/missing.svg, which does not exist"],
   [edit("introduction.mdx", "/images/feed/notifications-light.png", "/images/missing.png"), "introduction.mdx uses /images/missing.png, which does not exist"],
-  [append("theme.mdx", '<img src="/favicon_light.svg" />'), "theme.mdx has a picture without alt text"],
+  [append("theme.mdx", '<img src="/favicon.svg" />'), "theme.mdx has a picture without alt text"],
   [edit("introduction.mdx", 'alt="The open feed', 'alt="Sendify light logo. The open feed'), "introduction.mdx describes /images/feed/notifications-light.png and"],
   [append("theme.mdx", "#### Detail"), 'theme.mdx skips a heading level at "Detail"'],
   [append("theme.mdx", "## That's it"), 'theme.mdx has the vague heading "That\'s it"'],
   [append("theme.mdx", "## Use it in your app"), 'theme.mdx repeats the heading "Use it in your app"'],
+  [(root) => writeFileSync(join(root, "images/old.png"), ""), "images/old.png is not used by docs.json or any page"],
   [append("theme.mdx", "<Card>"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "{1 +}"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "```ts"), /^theme\.mdx:\d+ opens a code block that never closes/],
@@ -42,7 +43,7 @@ const mistakes = [
 for (const [make, expected] of mistakes) {
   const directory = mkdtempSync(join(tmpdir(), "sendify-docs-"));
   try {
-    for (const entry of ["docs.json", "favicon_dark.svg", "favicon_light.svg", "images", "snippets", ...pages.map((page) => `${page}.mdx`)]) {
+    for (const entry of ["docs.json", "favicon.svg", "images", "logo", "snippets", ...pages.map((page) => `${page}.mdx`)]) {
       cpSync(join(docs, entry), join(directory, entry), { recursive: true });
     }
     make(directory);

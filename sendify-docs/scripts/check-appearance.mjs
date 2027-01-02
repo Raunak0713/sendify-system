@@ -1,5 +1,6 @@
 // Opens the guides in the pinned preview and checks what readers see and hear in each theme.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { app, collectSources, docs } from "./docs.mjs";
@@ -8,6 +9,7 @@ import { outline, themedImages } from "./structure.mjs";
 
 const { chromium } = createRequire(join(app, "package.json"))("playwright-core");
 const { pages, sources } = collectSources();
+const config = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8"));
 const { origin, output, stop } = await startPreview(docs);
 
 /** A screen reader hears the picture for the current theme once, with the description from the guide. */
@@ -19,6 +21,24 @@ async function checkPictures(page, path, where) {
   await exposed.first().waitFor();
   const names = (await page.getByRole("main").ariaSnapshot()).match(/(?<=- img ").*(?=")/g);
   assert.deepEqual(names, pictures.map(({ alt }) => alt), `${path}, ${where}: the exposed pictures differ from the guide`);
+}
+
+/** The header shows the logo for the current theme at the page's width, and the tab icon opens. */
+async function checkBrand(page, theme, width) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto(`${origin}/introduction`);
+  const logo = page.getByRole("banner").getByRole("img").first();
+  await logo.waitFor();
+  const { src, loaded } = await logo.evaluate(async (image) => {
+    await image.decode();
+    return { src: new URL(image.currentSrc).pathname, loaded: image.naturalWidth > 0 };
+  });
+  assert.ok(loaded && src.endsWith(config.logo[theme]), `${theme}, ${width} pixels: the header shows ${src}`);
+  const box = await logo.boundingBox();
+  assert.ok(box.x >= 0 && box.height >= 16 && box.x + box.width <= width, `${theme}, ${width} pixels: the logo doesn't fit`);
+  const icons = await page.locator('link[rel~="icon"]').evaluateAll((links) => links.map(({ href }) => href));
+  assert.ok(icons.length > 0, "The page has no tab icon");
+  for (const icon of icons) assert.equal((await page.request.get(icon)).status(), 200, icon);
 }
 
 /** The headings and the table of contents follow the guide, and each entry leads to its section. */
@@ -45,6 +65,7 @@ try {
     const context = await browser.newContext({ colorScheme: theme, viewport: { width: 1280, height: 900 } });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
+    for (const width of [320, 1280]) await checkBrand(page, theme, width);
     for (const path of pages) {
       await checkPictures(page, path, theme);
       // The headings don't depend on the theme.
