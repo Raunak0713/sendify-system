@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation"
 import { useCallback, useEffect, useRef, type ReactNode } from "react"
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "../../../components/ui/sidebar"
 import { AppSidebar } from "../../../components/app-sidebar"
+import { Logo } from "../../../components/Logo"
 import { ErrorBoundary } from "../../../components/ErrorBoundary"
 
 function focusPageHeading(content: HTMLElement) {
@@ -75,20 +76,16 @@ function DashboardChrome({ children }: { children: ReactNode }) {
     <>
       <a
         href="#dashboard-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-[#1A1A1D] focus:px-4 focus:py-2 focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:border-2 focus:bg-white focus:px-4 focus:py-2 focus:font-semibold"
       >
         Skip to main content
       </a>
       <AppSidebar onMobileNavigate={navigateFromSidebar} onMobileCloseAutoFocus={handleSidebarClose} />
       <SidebarInset className="min-w-0">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-white/5 bg-[#0d0d0f] px-4">
-          <SidebarTrigger
-            ref={triggerRef}
-            className="text-[#9A9A9A] hover:text-white transition-colors"
-            aria-label="Toggle sidebar"
-          />
-          <div className="h-4 w-px bg-white/10" />
-          <span className="text-sm font-medium text-white/70">Sendify Dashboard</span>
+        {/* On wider screens the sidebar holds the logo and its own toggle. */}
+        <header className="flex h-16 shrink-0 items-center gap-3 border-b-2 px-4 md:hidden">
+          <SidebarTrigger ref={triggerRef} className="size-11" aria-label="Toggle sidebar" />
+          <Logo />
         </header>
         <main ref={contentRef} id="dashboard-content" tabIndex={-1} className="min-h-0 flex-1 overflow-auto">
           <ErrorBoundary>{children}</ErrorBoundary>
@@ -100,7 +97,7 @@ function DashboardChrome({ children }: { children: ReactNode }) {
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
-    <SidebarProvider className="dark h-dvh">
+    <SidebarProvider className="h-dvh">
       <DashboardChrome>{children}</DashboardChrome>
     </SidebarProvider>
   )

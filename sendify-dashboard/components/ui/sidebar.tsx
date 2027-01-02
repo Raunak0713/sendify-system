@@ -18,7 +18,7 @@ const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"
-const SIDEBAR_WIDTH_ICON = "3rem"
+const SIDEBAR_WIDTH_ICON = "4.5rem"
 const SIDEBAR_KEYBOARD_SHORTCUT = "b"
 
 type SidebarContext = {
@@ -158,7 +158,7 @@ function Sidebar({
     return (
       <div
         data-slot="sidebar"
-        className={cn(" bg-black text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col", className)}
+        className={cn("bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col", className)}
         {...props}
       >
         {children}
@@ -175,7 +175,7 @@ function Sidebar({
           data-slot="sidebar"
           data-mobile="true"
           aria-describedby={undefined}
-          className="w-(--sidebar-width) max-w-full gap-0 border-gray-100/10 bg-black p-0 text-white/50"
+          className="w-(--sidebar-width) max-w-full gap-0 border-r-2 bg-cream p-0 text-ink"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
@@ -192,7 +192,7 @@ function Sidebar({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-11 rounded-md text-white"
+                className="size-11"
                 aria-label="Close navigation"
               >
                 <XIcon aria-hidden="true" />
@@ -234,7 +234,7 @@ function Sidebar({
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r-2 group-data-[side=right]:border-l-2",
           className,
         )}
         {...props}
@@ -262,7 +262,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
       aria-haspopup={isMobile ? "dialog" : undefined}
       variant="ghost"
       size="icon"
-      className={cn("h-7 text-white w-7", className)}
+      className={className}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
@@ -364,7 +364,7 @@ function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="sidebar-content"
       data-sidebar="content"
       className={cn(
-        "flex min-h-0 flex-1 flex-col text-white/50 gap-2 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+        "flex min-h-0 flex-1 flex-col gap-2 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
         className,
       )}
       {...props}
