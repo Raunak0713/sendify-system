@@ -19,6 +19,8 @@ export type NotificationFeedMessages = {
   dismiss: (notification: { content: string }) => string
   /** Accessible name of an action link. Start it with `label`, which is the visible text. */
   openAction: (notification: { label: string; content: string }) => string
+  /** How long ago a notification was sent. `now` advances while the panel is open. */
+  sentAt: (times: { date: Date; now: Date }) => string
   loadOlder: string
   loadingOlder: string
   backToNewest: string
@@ -63,6 +65,18 @@ export type NotificationFeedError = {
 }
 
 const numbers = new Intl.NumberFormat("en")
+const calendarDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })
+
+function sentAt({ date, now }: { date: Date; now: Date }) {
+  const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000)
+  if (minutes < 1) return "Just now"
+  if (minutes < 60) return `${minutes} min ago`
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0)
+  if (date.getTime() >= startOfToday) return `${Math.floor(minutes / 60)} hr ago`
+  const startOfYesterday = new Date(startOfToday)
+  startOfYesterday.setDate(startOfYesterday.getDate() - 1)
+  return date >= startOfYesterday ? "Yesterday" : calendarDay.format(date)
+}
 
 export const defaultMessages: NotificationFeedMessages = {
   title: "Notifications",
@@ -78,6 +92,7 @@ export const defaultMessages: NotificationFeedMessages = {
   retryLabel: "Retry loading notifications",
   dismiss: ({ content }) => `Dismiss notification: ${content}`,
   openAction: ({ label, content }) => `${label}: ${content} (opens in a new tab)`,
+  sentAt,
   loadOlder: "Load older notifications",
   loadingOlder: "Loading older notifications…",
   backToNewest: "Back to newest notifications",

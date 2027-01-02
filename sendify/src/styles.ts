@@ -190,7 +190,7 @@ function themeStyles(theme: Theme) {
     },
     row: {
       display: "grid",
-      gridTemplateColumns: "24px minmax(0, 1fr) 32px",
+      gridTemplateColumns: "24px minmax(0, 1fr) auto 32px",
       alignItems: "start",
       columnGap: t.spacing.md,
       rowGap: t.spacing.xs,
@@ -214,6 +214,15 @@ function themeStyles(theme: Theme) {
       lineHeight: 1.4,
       overflowWrap: "anywhere",
       wordBreak: "break-word",
+    },
+    rowTime: {
+      maxWidth: "96px",
+      paddingTop: "7px",
+      color: c.soft,
+      fontSize: t.fontSize.small,
+      fontWeight: 400,
+      lineHeight: 1.4,
+      textAlign: "end",
     },
     rowAction: {
       gridColumn: "2 / -1",

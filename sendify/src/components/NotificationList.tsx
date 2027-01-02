@@ -1,6 +1,6 @@
 "use client"
 
-import { Component, createRef, type FocusEvent, type HTMLAttributes } from "react"
+import { Component, createRef, useEffect, useState, type FocusEvent, type HTMLAttributes } from "react"
 import { AnimatePresence } from "framer-motion"
 import { NotificationItem } from "./NotificationItem"
 import { useMessages, type NotificationFeedErrorCode } from "../messages"
@@ -73,6 +73,17 @@ type NotificationListProps = {
   historyPageError: NotificationFeedErrorCode | null
 }
 
+// The list is mounted only while the panel is open, so ages don't tick in the background.
+function useCurrentMinute(notifications: NotificationPayload[]) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(timer)
+  }, [notifications])
+  return now
+}
+
 export function NotificationList({
   notifications,
   theme,
@@ -86,6 +97,7 @@ export function NotificationList({
   historyPageError,
 }: NotificationListProps) {
   const messages = useMessages()
+  const now = useCurrentMinute(notifications)
   const styles = createStyles(theme)
   const animateRows = !reducedMotion && notifications.length <= animatedRowLimit
   const pageButton = { ...styles.secondaryButton, flexShrink: 0, margin: `${tokens.spacing.md} ${tokens.spacing.lg}` }
@@ -130,6 +142,7 @@ export function NotificationList({
               notification={notification}
               theme={theme}
               animateMotion={animateRows}
+              now={now}
               onDelete={onDelete}
               dismissing={dismissing.includes(notification.notificationId)}
               allowedActionOrigins={allowedActionOrigins}

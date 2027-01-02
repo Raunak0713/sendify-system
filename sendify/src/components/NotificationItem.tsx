@@ -14,6 +14,8 @@ type NotificationItemProps = {
   onDelete: (id: string) => void
   dismissing?: boolean
   animateMotion?: boolean
+  /** Current time in Unix milliseconds, for the age of the notification. */
+  now?: number
   /** Allowed action origins. When omitted, any HTTPS destination is accepted. */
   allowedActionOrigins?: ReadonlySet<string> | null
 }
@@ -66,12 +68,14 @@ export const NotificationItem = memo(function NotificationItem({
   onDelete,
   dismissing = false,
   animateMotion = true,
+  now,
   allowedActionOrigins,
 }: NotificationItemProps) {
   const styles = createStyles(theme)
   const messages = useMessages()
   const action = getNotificationAction(notification, allowedActionOrigins)
   const context = rowContext(notification.content)
+  const sent = notification.timestamp ? new Date(notification.timestamp) : null
 
   return (
     <motion.li
@@ -97,7 +101,16 @@ export const NotificationItem = memo(function NotificationItem({
       <span style={styles.rowIcon}>
         <BellIcon size={24} aria-hidden="true" />
       </span>
-      <p style={styles.rowText}>{notification.content}</p>
+      <p style={{ ...styles.rowText, gridColumn: sent ? undefined : "2 / 4" }}>{notification.content}</p>
+      {sent && (
+        <time
+          dir="auto"
+          dateTime={notification.timestamp}
+          style={styles.rowTime}
+        >
+          {messages.sentAt({ date: sent, now: new Date(now ?? Date.now()) })}
+        </time>
+      )}
       <button
         type="button"
         aria-label={messages.dismiss({ content: context })}
