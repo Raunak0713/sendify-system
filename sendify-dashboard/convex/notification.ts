@@ -4,6 +4,7 @@ import { action, internalMutation, internalQuery, mutation, query, type QueryCtx
 import { type Doc, type Id } from "./_generated/dataModel"
 import { internal } from "./_generated/api"
 import { hashProjectSendKey, matchesProjectSendKey } from "./projectSendKey"
+import { retryConflicts } from "./retryConflicts"
 import { getRecipientSession } from "./recipientSession"
 import { getOwnedProject } from "./ownerIdentity"
 import { getScopedRecipientNotificationPage, hasScopedNotificationLink, isRecipientLinkInProject, recipientMembers } from "./recipientScope"
@@ -239,10 +240,12 @@ export const sendNotifications = action({
     if (subject === undefined && apiKey === undefined) return { error: "UNAUTHORIZED" }
 
     const { userIds, projectId, content, buttonText, buttonUrl } = parsed.data
-    const accepted = await ctx.runMutation(internal.notification.createNotifications, {
+    const send = {
       projectId, members: userIds, content, buttonText, buttonUrl, apiKey, subject, idempotencyKey,
       requestId: isNotificationRequestId(requestId) ? requestId : crypto.randomUUID(),
-    })
+    }
+    // Every send of one owner charges the same record, so sends that start together can conflict.
+    const accepted = await retryConflicts(() => ctx.runMutation(internal.notification.createNotifications, send))
     return "error" in accepted ? accepted : { ...accepted, delivery: "queued" }
   },
 })

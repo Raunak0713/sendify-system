@@ -25,6 +25,7 @@ import type * as projectDeletion from "../projectDeletion.js";
 import type * as recipientSession from "../recipientSession.js";
 import type * as requestLimits from "../requestLimits.js";
 import type * as retention from "../retention.js";
+import type * as retryConflicts from "../retryConflicts.js";
 
 /**
  * A utility for referencing Convex functions in your app's API.
@@ -47,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   recipientSession: typeof recipientSession;
   requestLimits: typeof requestLimits;
   retention: typeof retention;
+  retryConflicts: typeof retryConflicts;
 }>;
 export declare const api: FilterApi<
   typeof fullApi,
