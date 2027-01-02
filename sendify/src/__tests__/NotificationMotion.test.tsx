@@ -38,11 +38,11 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it("renders the empty state without a repeating glow or floating icon", async () => {
-  stubReducedMotion(true)
+it("renders the empty state without animation", () => {
   const { container } = render(<EmptyState theme="dark" />)
-  const glow = container.querySelector<HTMLElement>('[style*="radial-gradient"]')
-  await waitFor(() => expect(glow?.style.opacity).toBe("0.85"))
+  const icon = container.querySelector("svg")?.parentElement
+  expect(icon?.style.transform).toBe("")
+  expect(icon?.style.opacity).toBe("")
   expect(screen.getByText("No notifications yet")).toBeDefined()
 })
 
@@ -53,7 +53,8 @@ it("renders the loading state without a spinning or pulsing indicator", async ()
   await waitFor(() => expect(spinner?.style.opacity).toBe(""))
   expect(spinner?.style.transform ?? "").not.toContain("rotate")
   const skeleton = container.querySelector<HTMLElement>('[style*="height: 12px"]')
-  expect(skeleton?.style.opacity).toBe("0.4")
+  expect(skeleton).not.toBeNull()
+  expect(skeleton?.style.opacity).toBe("")
   expect(screen.getByText("Loading notifications…")).toBeDefined()
 })
 

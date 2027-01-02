@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react"
+import type { CSSProperties, FocusEvent } from "react"
 
 export const visuallyHidden: CSSProperties = {
   position: "absolute",
@@ -14,323 +14,308 @@ export const visuallyHidden: CSSProperties = {
 
 export type Theme = "light" | "dark"
 
-// Gradient text is transparent in forced-colors mode, so host agents that report
-// the preference render it as system text instead.
-export const forcedColorTextFallback = {
-  background: "none",
-  color: "CanvasText",
-  WebkitTextFillColor: "CanvasText",
-} as const
-
 // ─── Design Tokens ──────────────────────────────────────────────────────────
 
 export const tokens = {
   radius: {
-    pill: "50%",
     card: "16px",
-    item: "12px",
-    button: "8px",
+    bell: "12px",
+    control: "8px",
   },
   fontSize: {
-    title: "24px",
-    body: "14px",
-    small: "12px",
-    buttonLabel: "13px",
-    badge: "11px",
+    title: "27px",
+    body: "15px",
+    small: "13px",
+    buttonLabel: "14px",
+    badge: "12px",
   },
   fontWeight: {
-    title: 700,
-    body: 400,
-    buttonLabel: 600,
-    badge: 700,
+    title: 900,
+    body: 600,
+    buttonLabel: 700,
+    badge: 800,
   },
   spacing: {
     xs: "4px",
     sm: "8px",
     md: "12px",
-    lg: "16px",
-    xl: "20px",
-    "2xl": "24px",
+    lg: "18px",
+    xl: "24px",
   },
 } as const
 
 // ─── Per-Theme Values ───────────────────────────────────────────────────────
 
-function themeValues(theme: Theme) {
-  const isDark = theme === "dark"
+const ink = "#111514"
+const orange = "#FE6A33"
 
-  return {
-    colors: {
-      accent: {
-        primary: "#FF4D00",
-        secondary: "#FFC700",
-        muted: isDark
-          ? "rgba(255, 77, 0, 0.2)"
-          : "rgba(255, 77, 0, 0.15)",
-        mutedBorder: isDark
-          ? "rgba(255, 77, 0, 0.3)"
-          : "rgba(255, 77, 0, 0.2)",
-      },
-      surface: {
-        base: isDark ? "#1A1A1D" : "#FDFCF8",
-        elevated: isDark ? "#1A1A1D" : "#FFFFFF",
-      },
-      text: {
-        primary: isDark ? "rgba(255, 255, 255, 0.92)" : "#1E293B",
-        secondary: isDark
-          ? "rgba(255, 255, 255, 0.7)"
-          : "rgba(30, 41, 59, 0.7)",
-        muted: isDark ? "#A1A1AA" : "#475569",
-        // Light stops clear 7:1 on the light surfaces; the brand gradient stays
-        // 5:1 against the dark surfaces.
-        gradient: isDark
-          ? "linear-gradient(90deg, #FF4D00, #FFC700)"
-          : "linear-gradient(90deg, #B23A00, #7C5000)",
-      },
-      delete: isDark ? "#F87171" : "#B91C1C",
-      error: isDark ? "#FCA5A5" : "#B91C1C",
-    },
-    shadows: {
-      sm: isDark
-        ? "0 2px 8px rgba(0, 0, 0, 0.2)"
-        : "0 4px 12px rgba(255, 77, 0, 0.08)",
-      md: isDark
-        ? "0 4px 16px rgba(0, 0, 0, 0.3)"
-        : "0 8px 25px rgba(255, 77, 0, 0.06)",
-      lg: isDark
-        ? "0 8px 30px rgba(0, 0, 0, 0.35)"
-        : "0 15px 40px rgba(255, 77, 0, 0.08)",
-      glow: isDark
-        ? "0 4px 15px rgba(255, 77, 0, 0.2)"
-        : "0 4px 15px rgba(255, 77, 0, 0.15)",
-      glowHover: isDark
-        ? "0 6px 20px rgba(255, 77, 0, 0.3)"
-        : "0 6px 20px rgba(255, 77, 0, 0.25)",
-      itemInset: "inset 3px 0 0 0 #FF4D00",
-    },
-    gradients: {
-      brand: "linear-gradient(135deg, #FF4D00, #FFC700)",
-      brandLight: isDark
-        ? "linear-gradient(135deg, #FF4D00, #FFC700)"
-        : "linear-gradient(135deg, #FFD699, #FFB84D)",
-      surface: isDark
-        ? "linear-gradient(135deg, #1A1A1D, #232328)"
-        : "linear-gradient(135deg, #FDFCF8, #FFF8F0)",
-      item: isDark
-        ? "linear-gradient(135deg, rgba(26, 26, 29, 0.6), rgba(40, 40, 45, 0.4))"
-        : "linear-gradient(145deg, #FFFFFF, #FFF8F0)",
-    },
-    borders: {
-      card: isDark
-        ? "1px solid rgba(255, 255, 255, 0.06)"
-        : "1px solid rgba(255, 77, 0, 0.1)",
-      item: isDark
-        ? "1px solid rgba(255, 255, 255, 0.04)"
-        : "1px solid rgba(255, 77, 0, 0.1)",
-      glow: isDark
-        ? "1px solid rgba(255, 77, 0, 0.2)"
-        : "1px solid rgba(255, 77, 0, 0.15)",
-    },
-  }
-}
+const palettes = {
+  light: {
+    surface: "#F9F5ED",
+    text: ink,
+    soft: "#4D5250",
+    line: ink,
+    shadow: ink,
+    notice: "#FBD4BB",
+    skeleton: "#E4DDCE",
+    focus: "#1F4FD8",
+  },
+  dark: {
+    surface: "#171B1A",
+    text: "#F9F5ED",
+    soft: "#B9BDB8",
+    line: "#F9F5ED",
+    shadow: "#69706C",
+    notice: "#553323",
+    skeleton: "#343B38",
+    focus: "#8FB4FF",
+  },
+} as const
 
 // ─── Component Styles ───────────────────────────────────────────────────────
 
-export function createStyles(theme: Theme) {
+function themeStyles(theme: Theme) {
   const t = tokens
-  const tv = themeValues(theme)
+  const c = palettes[theme]
+  const outline = `2px solid ${c.line}`
+
+  // Buttons don't inherit the host's font by default.
+  const button = {
+    boxSizing: "border-box",
+    borderRadius: t.radius.control,
+    fontFamily: "inherit",
+    fontSize: t.fontSize.buttonLabel,
+    fontWeight: t.fontWeight.buttonLabel,
+    lineHeight: 1.4,
+    cursor: "pointer",
+  } as const
+  const primaryButton = {
+    ...button,
+    padding: `6px ${t.spacing.md}`,
+    background: orange,
+    color: ink,
+    border: `2px solid ${ink}`,
+    boxShadow: `3px 3px 0 ${c.shadow}`,
+  } as const
+  const iconButton = {
+    ...button,
+    display: "grid",
+    placeItems: "center",
+    flexShrink: 0,
+    width: "32px",
+    height: "32px",
+    padding: 0,
+    background: c.surface,
+    color: c.text,
+    border: outline,
+  } as const
 
   return {
-    // Bell icon — matches Dashboard icon containers:
-    //   w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF4D00]/15 to-[#FFC700]/15
-    bellIcon: {
-      color: isDark(theme) ? "#FFA500" : "#8A3800",
-      background: isDark(theme)
-        ? "linear-gradient(135deg, #402820, #3D3420)"
-        : "linear-gradient(135deg, #FFEEE6, #FFF6DB)",
-      boxShadow: "none",
-      border: isDark(theme)
-        ? "1px solid rgba(255, 255, 255, 0.06)"
-        : "1px solid rgba(255, 77, 0, 0.1)",
-    } as const,
-    bellIconHover: {
-      scale: 1.05,
-      boxShadow: isDark(theme)
-        ? "0 4px 12px rgba(255, 77, 0, 0.15)"
-        : "0 4px 12px rgba(255, 77, 0, 0.1)",
-    } as const,
-    bellIconTap: {
-      scale: 0.95,
-    } as const,
+    colors: c,
+    primaryButton,
+    iconButton,
+    secondaryButton: {
+      ...button,
+      padding: `6px ${t.spacing.md}`,
+      background: c.surface,
+      color: c.text,
+      border: outline,
+    },
+    bell: {
+      ...iconButton,
+      position: "relative",
+      width: "50px",
+      height: "50px",
+      borderRadius: t.radius.bell,
+    },
     badge: {
-      background: tv.gradients.brand,
-      color: "#000",
-      border: isDark(theme) ? "2px solid #0d0d0f" : "2px solid #FFF",
-      boxShadow: "0 2px 5px rgba(0, 0, 0, 0.3)",
-    } as const,
-
-    // Card — matches Dashboard:
-    //   rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/80 backdrop-blur-sm p-6
+      position: "absolute",
+      top: "-8px",
+      insetInlineEnd: "-8px",
+      boxSizing: "border-box",
+      display: "grid",
+      placeItems: "center",
+      minWidth: "23px",
+      height: "23px",
+      padding: "0 4px",
+      borderRadius: t.radius.bell,
+      background: orange,
+      color: ink,
+      border: `2px solid ${ink}`,
+      fontSize: t.fontSize.badge,
+      fontWeight: t.fontWeight.badge,
+      lineHeight: 1,
+    },
     card: {
-      background: tv.gradients.surface,
+      boxSizing: "border-box",
+      position: "relative",
+      display: "flex",
+      flexDirection: "column",
+      width: "100%",
+      height: "100%",
+      background: c.surface,
+      color: c.text,
+      border: outline,
       borderRadius: t.radius.card,
-      boxShadow: tv.shadows.lg,
-      border: tv.borders.card,
-    } as const,
-
-    // Title — gradient text, same as Dashboard
-    title: {
-      fontSize: t.fontSize.title,
-      fontWeight: t.fontWeight.title,
-      marginBottom: t.spacing.xl,
-      textAlign: "center" as const,
-      background: tv.colors.text.gradient,
-      WebkitBackgroundClip: "text" as const,
-      WebkitTextFillColor: "transparent" as const,
-    } as const,
-
-    // Notification item — matches Dashboard pack card pattern:
-    //   bg-[#1A1A1D]/40 rounded-2xl border border-white/[0.06] p-5
-    //   hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70
-    notificationItem: {
-      background: tv.gradients.item,
-      borderRadius: t.radius.item,
-      padding: t.spacing.lg,
-      boxShadow: tv.shadows.sm,
-      border: tv.borders.item,
-    } as const,
-    notificationItemHover: {
-      scale: 1.02,
-      boxShadow: tv.shadows.md,
-    } as const,
-    notificationItemExit: {
-      x: -50,
-      opacity: 0,
-      scale: 0.95,
-      transition: { duration: 0.25, ease: "easeInOut" },
-    } as const,
-    notificationText: {
-      color: tv.colors.text.primary,
-      fontSize: t.fontSize.body,
-      lineHeight: "1.4",
-    } as const,
-    deleteButton: {
-      color: tv.colors.delete,
-    } as const,
-    actionButton: {
-      background: tv.gradients.brandLight,
-      color: "#000",
-      borderRadius: t.radius.button,
-      fontSize: t.fontSize.buttonLabel,
-      fontWeight: t.fontWeight.buttonLabel,
-    } as const,
-
-    // Empty state icon — matches Dashboard icon container pattern
-    emptyIconContainer: {
-      width: "70px",
-      height: "70px",
-      borderRadius: "12px",
-      background: isDark(theme)
-        ? "linear-gradient(135deg, rgba(255, 77, 0, 0.15), rgba(255, 199, 0, 0.15))"
-        : "linear-gradient(135deg, rgba(255, 77, 0, 0.1), rgba(255, 199, 0, 0.1))",
-      boxShadow: "none",
-      border: isDark(theme)
-        ? "1px solid rgba(255, 255, 255, 0.06)"
-        : "1px solid rgba(255, 77, 0, 0.1)",
-    } as const,
-    emptyTitle: {
-      fontSize: t.fontSize.body,
-      fontWeight: 500,
-      color: tv.colors.text.primary,
-      WebkitTextFillColor: "initial" as const,
-    } as const,
-    emptySubtitle: {
-      color: tv.colors.text.muted,
-      fontSize: t.fontSize.small,
-    } as const,
-
-    // Loading state
-    loadingContainer: {
-      color: tv.colors.text.muted,
-      fontSize: t.fontSize.body,
-    } as const,
-    spinner: {
-      border: isDark(theme)
-        ? "3px solid rgba(255, 255, 255, 0.06)"
-        : "3px solid rgba(255, 77, 0, 0.15)",
-      borderTopColor: tv.colors.accent.primary,
-    } as const,
-
-    // Error state
-    errorIcon: {
-      color: tv.colors.error,
-    } as const,
-    errorTitle: {
-      color: tv.colors.text.primary,
-      fontSize: t.fontSize.body,
-      fontWeight: 500,
-    } as const,
-    errorMessage: {
-      color: tv.colors.text.muted,
-      fontSize: t.fontSize.small,
-    } as const,
-    retryButton: {
-      background: tv.gradients.brandLight,
-      color: "#000",
-      borderRadius: t.radius.button,
-      fontSize: t.fontSize.buttonLabel,
-      fontWeight: t.fontWeight.buttonLabel,
-      border: "1px solid rgba(255, 77, 0, 0.4)",
-    } as const,
-
-    // Footer — matches Dashboard secondary text color (#9A9A9A)
-    footer: {
-      color: isDark(theme) ? "#9A9A9A" : tv.colors.text.secondary,
-      fontSize: t.fontSize.body,
-    } as const,
-    footerHighlight: {
-      background: tv.colors.text.gradient,
-      WebkitBackgroundClip: "text" as const,
-      WebkitTextFillColor: "transparent" as const,
-    } as const,
-
-    // Degraded sync notice above a retained list
-    syncNotice: {
+      boxShadow: `6px 6px 0 ${c.shadow}`,
+    },
+    pointer: {
+      position: "absolute",
+      display: "none",
+      boxSizing: "border-box",
+      width: "16px",
+      height: "16px",
+      background: c.surface,
+      borderStyle: "solid",
+      borderColor: c.line,
+      borderWidth: "2px 0 0 2px",
+    },
+    header: {
       display: "flex",
       alignItems: "center",
       justifyContent: "space-between",
       gap: t.spacing.sm,
       flexShrink: 0,
-      marginBottom: t.spacing.sm,
-      padding: `${t.spacing.sm} ${t.spacing.md}`,
-      borderRadius: t.radius.button,
-      border: tv.borders.card,
-      background: tv.gradients.item,
-      color: tv.colors.text.secondary,
-      fontSize: t.fontSize.small,
-    } as const,
-    syncRetryButton: {
-      flexShrink: 0,
-      minWidth: "24px",
-      minHeight: "24px",
-      padding: `${t.spacing.xs} ${t.spacing.md}`,
-      background: tv.gradients.brandLight,
-      color: "#000",
-      borderRadius: t.radius.button,
-      border: tv.borders.card,
-      fontSize: t.fontSize.small,
+      padding: `14px ${t.spacing.lg}`,
+      borderBottom: outline,
+    },
+    title: {
+      margin: 0,
+      color: c.text,
+      fontSize: t.fontSize.title,
+      fontWeight: t.fontWeight.title,
+      lineHeight: 1.2,
+      textAlign: "start",
+      overflowWrap: "anywhere",
+    },
+    row: {
+      display: "grid",
+      gridTemplateColumns: "24px minmax(0, 1fr) 32px",
+      alignItems: "start",
+      columnGap: t.spacing.md,
+      rowGap: t.spacing.xs,
+      padding: `14px ${t.spacing.lg}`,
+      borderBottom: `1.5px solid ${c.line}`,
+      color: c.text,
+    },
+    rowIcon: {
+      position: "relative",
+      display: "block",
+      height: "24px",
+      marginTop: "4px",
+    },
+    rowText: {
+      margin: 0,
+      paddingTop: "5px",
+      minWidth: 0,
+      color: c.text,
+      fontSize: t.fontSize.body,
+      fontWeight: t.fontWeight.body,
+      lineHeight: 1.4,
+      overflowWrap: "anywhere",
+      wordBreak: "break-word",
+    },
+    rowAction: {
+      gridColumn: "2 / -1",
+      justifySelf: "start",
+      maxWidth: "100%",
+      overflowWrap: "anywhere",
+      whiteSpace: "normal",
+    },
+    stateIcon: {
+      display: "grid",
+      placeItems: "center",
+      width: "56px",
+      height: "56px",
+      marginBottom: t.spacing.xs,
+      background: c.notice,
+      color: c.text,
+      border: outline,
+      borderRadius: t.radius.bell,
+    },
+    state: {
+      display: "flex",
+      flexDirection: "column",
+      justifyContent: "safe center",
+      alignItems: "center",
+      flex: 1,
+      gap: t.spacing.sm,
+      padding: t.spacing.lg,
+      overflowY: "auto",
+      textAlign: "center",
+    },
+    stateTitle: {
+      margin: 0,
+      color: c.text,
+      fontSize: t.fontSize.body,
       fontWeight: t.fontWeight.buttonLabel,
-      cursor: "pointer",
-    } as const,
-
-    // Shared focus ring
+    },
+    stateText: {
+      margin: 0,
+      color: c.soft,
+      fontSize: t.fontSize.small,
+      fontWeight: 400,
+    },
+    spinner: {
+      width: "36px",
+      height: "36px",
+      marginBottom: t.spacing.xs,
+      boxSizing: "border-box",
+      border: `3px solid ${c.skeleton}`,
+      borderTopColor: orange,
+      borderRadius: "50%",
+    },
+    notice: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: t.spacing.md,
+      flexShrink: 0,
+      margin: 0,
+      padding: `10px ${t.spacing.lg}`,
+      background: c.notice,
+      color: c.text,
+      fontSize: t.fontSize.small,
+      fontWeight: t.fontWeight.body,
+      lineHeight: 1.4,
+      overflowWrap: "anywhere",
+    },
+    footer: {
+      flexShrink: 0,
+      padding: "9px",
+      borderTop: outline,
+      color: c.soft,
+      fontSize: t.fontSize.small,
+      fontWeight: 400,
+      textAlign: "center",
+    },
+    footerBrand: {
+      color: c.text,
+      fontWeight: t.fontWeight.buttonLabel,
+    },
     focusRing: {
-      outline: `2px solid ${isDark(theme) ? "#FF8A50" : "#8A3800"}`,
+      outline: `3px solid ${c.focus}`,
       outlineOffset: "2px",
-    } as const,
-  }
+    },
+  } as const satisfies Record<string, CSSProperties | typeof c>
 }
 
-function isDark(theme: Theme) {
-  return theme === "dark"
+const styles = { light: themeStyles("light"), dark: themeStyles("dark") }
+
+export function createStyles(theme: Theme) {
+  return styles[theme]
+}
+
+/** Draws the feed's own focus outline, because inline styles can't use `:focus-visible`. */
+export function focusOutline(theme: Theme, outline: string = styles[theme].focusRing.outline) {
+  return {
+    onFocus: ({ currentTarget }: FocusEvent<HTMLElement>) => {
+      currentTarget.style.outline = outline
+      currentTarget.style.outlineOffset = styles[theme].focusRing.outlineOffset
+    },
+    onBlur: ({ currentTarget }: FocusEvent<HTMLElement>) => {
+      currentTarget.style.outline = ""
+      currentTarget.style.outlineOffset = ""
+    },
+  }
 }

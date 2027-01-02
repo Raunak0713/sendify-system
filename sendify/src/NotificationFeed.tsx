@@ -14,7 +14,7 @@ import { ErrorState } from "./components/ErrorState"
 import { LoadingState } from "./components/LoadingState"
 import { FeedFooter } from "./components/FeedFooter"
 import { MessagesContext, resolveMessages, type NotificationFeedError, type NotificationFeedMessages } from "./messages"
-import { createStyles, forcedColorTextFallback, tokens, visuallyHidden, type Theme } from "./styles"
+import { createStyles, focusOutline, visuallyHidden, type Theme } from "./styles"
 import { createRecipientSessionSource, sessionUnavailable, type RecipientSessionProvider } from "./recipientSession"
 
 type Align = "start" | "center" | "end"
@@ -57,7 +57,7 @@ const liveStatusMessages = {
 const panelWidth = 420
 const panelHeight = 400
 const viewportInset = 8
-const anchorGap = 8
+const anchorGap = 12
 const minimumSideHeight = 220
 
 function positionPanel(panel: HTMLDivElement, anchor: HTMLDivElement, align: Align) {
@@ -74,6 +74,7 @@ function positionPanel(panel: HTMLDivElement, anchor: HTMLDivElement, align: Ali
   const maxRight = viewportLeft + viewportWidth - viewportInset
   const maxBottom = viewportTop + viewportHeight - viewportInset
 
+  const pointer = panel.querySelector<HTMLElement>("[data-sendify-pointer]")
   const anchorRect = anchor.getBoundingClientRect()
   const width = Math.max(0, Math.min(panelWidth, maxRight - minLeft))
   const rtl = viewportWindow.getComputedStyle(anchor).direction === "rtl"
@@ -92,10 +93,20 @@ function positionPanel(panel: HTMLDivElement, anchor: HTMLDivElement, align: Ali
   const height = Math.max(0, Math.min(panelHeight, availableHeight))
   const desiredTop = opensBelow ? anchorRect.bottom + anchorGap : anchorRect.top - anchorGap - height
 
-  panel.style.left = `${Math.max(minLeft, Math.min(desiredLeft, maxRight - width))}px`
+  const left = Math.max(minLeft, Math.min(desiredLeft, maxRight - width))
+  panel.style.left = `${left}px`
   panel.style.top = `${Math.max(minTop, Math.min(desiredTop, maxBottom - height))}px`
   panel.style.width = `${width}px`
   panel.style.height = `${height}px`
+
+  if (!pointer) return
+  // The pointer sits on the edge that faces the bell, clear of the rounded corners.
+  const center = anchorRect.left + anchorRect.width / 2 - left
+  pointer.style.display = overlaysAnchor ? "none" : "block"
+  pointer.style.left = `${Math.max(18, Math.min(center - 10, width - 38))}px`
+  pointer.style.top = opensBelow ? "-9px" : ""
+  pointer.style.bottom = opensBelow ? "" : "-9px"
+  pointer.style.transform = opensBelow ? "rotate(45deg)" : "rotate(225deg)"
 }
 
 function NotificationFeed({
@@ -170,9 +181,8 @@ function NotificationFeed({
   const liveStatus = wsUrl !== null && !source.suspended
     ? error === sessionUnavailable ? "expired" : socketStatus
     : null
-  const liveAnnouncement = isCardOpen && (liveStatus === "offline" || liveStatus === "expired")
-    ? messages[liveStatusMessages[liveStatus]]
-    : null
+  const connectionLost = liveStatus === "offline" || liveStatus === "expired"
+  const liveAnnouncement = isCardOpen && connectionLost ? messages[liveStatusMessages[liveStatus]] : null
 
   const reconnect = useNotificationSocket({
     source,
@@ -349,10 +359,6 @@ function NotificationFeed({
 
   // A failed refresh keeps the confirmed list and reports the degraded sync.
   const syncFailed = Boolean(error) && error !== sessionUnavailable && notifications.length > 0
-  const titleStyle = forcedColors
-    ? { ...styles.title, ...forcedColorTextFallback, margin: 0, textAlign: "start" as const, overflowWrap: "anywhere" as const }
-    : { ...styles.title, margin: 0, textAlign: "start" as const, overflowWrap: "anywhere" as const }
-
   const initialLoadStatus = isLoading ? messages.loading : error && messages[error]
   const loadingStatus = isCardOpen && !hasLoadedHistory ? initialLoadStatus : null
 
@@ -407,7 +413,9 @@ function NotificationFeed({
               <motion.div
                 initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={prefersReducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.95 }}
+                exit={prefersReducedMotion
+                  ? { opacity: 0, transition: { duration: 0 } }
+                  : { opacity: 0, scale: 0.95 }}
                 transition={prefersReducedMotion
                   ? { duration: 0 }
                   : {
@@ -416,63 +424,22 @@ function NotificationFeed({
                     stiffness: 300,
                     damping: 25,
                   }}
-                style={{
-                  boxSizing: "border-box",
-                  width: "100%",
-                  height: "100%",
-                  background: styles.card.background,
-                  borderRadius: styles.card.borderRadius,
-                  boxShadow: styles.card.boxShadow,
-                  padding: tokens.spacing.xl,
-                  display: "flex",
-                  flexDirection: "column",
-                  justifyContent: "space-between",
-                  border: styles.card.border,
-                  backdropFilter: "blur(12px)",
-                  WebkitBackdropFilter: "blur(12px)",
-                }}
+                style={styles.card}
               >
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.sm, marginBottom: tokens.spacing.md }}>
-                  <h2 ref={headingRef} tabIndex={-1} style={titleStyle}>{messages.title}</h2>
+                <span data-sendify-pointer aria-hidden="true" style={styles.pointer} />
+                <div style={styles.header}>
+                  <h2 ref={headingRef} tabIndex={-1} style={styles.title}>{messages.title}</h2>
                   <button
                     type="button"
                     aria-label={messages.close}
                     onClick={closeAndFocusBell}
-                    onFocus={(event) => {
-                      event.currentTarget.style.outline = forcedColors ? "2px solid Highlight" : styles.focusRing.outline
-                      event.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
-                    }}
-                    onBlur={(event) => {
-                      event.currentTarget.style.outline = ""
-                      event.currentTarget.style.outlineOffset = ""
-                    }}
-                    style={{
-                      display: "grid",
-                      placeItems: "center",
-                      flexShrink: 0,
-                      width: "32px",
-                      height: "32px",
-                      border: styles.card.border,
-                      borderRadius: tokens.radius.button,
-                      background: styles.bellIcon.background,
-                      color: styles.notificationText.color,
-                      cursor: "pointer",
-                    }}
+                    style={{ ...styles.iconButton, borderColor: "transparent" }}
+                    {...focusOutline(currentTheme, forcedColors ? "2px solid Highlight" : undefined)}
                   >
-                    <X size={16} aria-hidden="true" />
+                    <X size={22} aria-hidden="true" />
                   </button>
                 </div>
-                {liveStatus && (
-                  <div style={styles.syncNotice}>
-                    <span style={{ overflowWrap: "anywhere" }}>{messages[liveStatusMessages[liveStatus]]}</span>
-                    {(liveStatus === "offline" || liveStatus === "expired") && !error && (
-                      <button type="button" onClick={reconnect} style={styles.syncRetryButton}>
-                        {messages.reconnect}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {dismissalError && <p role="alert" style={{ color: styles.errorMessage.color }}>{messages[dismissalError]}</p>}
+                {dismissalError && <p role="alert" style={styles.notice}>{messages[dismissalError]}</p>}
 
                 <div
                   aria-busy={isLoading}
@@ -486,15 +453,37 @@ function NotificationFeed({
                   }}
                 >
                   {syncFailed && error && (
-                    <div role="status" style={styles.syncNotice}>
-                      <span style={{ overflowWrap: "anywhere" }}>{messages[error]}</span>
-                      <button type="button" aria-label={messages.retryLabel} onClick={retry} style={styles.syncRetryButton}>
+                    <div role="status" style={{ ...styles.notice, borderBottom: styles.card.border }}>
+                      <span>{messages[error]}</span>
+                      <button
+                        type="button"
+                        aria-label={messages.retryLabel}
+                        onClick={retry}
+                        style={{ ...styles.secondaryButton, flexShrink: 0 }}
+                        {...focusOutline(currentTheme)}
+                      >
                         {messages.retry}
                       </button>
                     </div>
                   )}
                   {cardContent}
                 </div>
+
+                {liveStatus && (
+                  <div style={{ ...styles.notice, borderTop: styles.card.border }}>
+                    <span>{messages[liveStatusMessages[liveStatus]]}</span>
+                    {connectionLost && !error && (
+                      <button
+                        type="button"
+                        onClick={reconnect}
+                        style={{ ...styles.secondaryButton, flexShrink: 0 }}
+                        {...focusOutline(currentTheme)}
+                      >
+                        {messages.reconnect}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <FeedFooter theme={currentTheme} />
               </motion.div>

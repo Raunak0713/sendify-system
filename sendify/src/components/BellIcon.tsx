@@ -5,7 +5,7 @@ import { BellIcon as Bell } from "lucide-react"
 import { motion } from "framer-motion"
 import { useMessages } from "../messages"
 import type { Theme } from "../styles"
-import { createStyles, tokens } from "../styles"
+import { createStyles, focusOutline } from "../styles"
 
 type BellIconProps = {
   count: number
@@ -37,39 +37,14 @@ export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.repeat) event.preventDefault()
       }}
-      style={{
-        position: "relative",
-        fontSize: "2rem",
-        fontFamily: "inherit",
-        cursor: "pointer",
-        color: styles.bellIcon.color,
-        display: "flex",
-        justifyContent: "center",
-        alignItems: "center",
-        width: "50px",
-        height: "50px",
-        borderRadius: "12px",
-        background: styles.bellIcon.background,
-        boxShadow: styles.bellIcon.boxShadow,
-        border: styles.bellIcon.border,
-      }}
-      whileHover={{
-        scale: styles.bellIconHover.scale,
-        boxShadow: styles.bellIconHover.boxShadow,
-      }}
-      whileTap={styles.bellIconTap}
-      onFocus={(e) => {
-        e.currentTarget.style.outline = styles.focusRing.outline
-        e.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
-      }}
-      onBlur={(e) => {
-        e.currentTarget.style.outline = ""
-        e.currentTarget.style.outlineOffset = ""
-      }}
+      style={styles.bell}
+      whileHover={{ scale: 1.05 }}
+      whileTap={{ scale: 0.95 }}
       transition={{ type: "spring", stiffness: 400, damping: 17 }}
       onClick={onClick}
+      {...focusOutline(theme)}
     >
-      <Bell aria-hidden="true" />
+      <Bell aria-hidden="true" size={25} />
 
       {count > 0 && (
         <motion.span
@@ -85,25 +60,7 @@ export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }
             damping: 15,
             delay: justIncreased ? 0 : 0.1,
           }}
-          style={{
-            position: "absolute",
-            top: "-5px",
-            insetInlineEnd: "-5px",
-            boxSizing: "border-box",
-            minWidth: "20px",
-            padding: "0 2px",
-            height: "20px",
-            background: styles.badge.background,
-            borderRadius: tokens.radius.pill,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            fontSize: tokens.fontSize.badge,
-            fontWeight: tokens.fontWeight.badge,
-            color: styles.badge.color,
-            border: styles.badge.border,
-            boxShadow: styles.badge.boxShadow,
-          }}
+          style={styles.badge}
         >
           {messages.badge(count)}
         </motion.span>

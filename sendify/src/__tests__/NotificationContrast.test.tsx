@@ -1,10 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { NotificationFeed } from "../NotificationFeed"
 import { createStyles } from "../styles"
-
-// Representative host surfaces the light card and rows paint over.
-const lightSurfaces = ["#FFFFFF", "#FFF8F0", "#FDFCF8"]
 
 function luminance(hex: string) {
   const value = hex.replace("#", "")
@@ -18,10 +15,6 @@ function luminance(hex: string) {
 function contrast(foreground: string, background: string) {
   const [high, low] = [luminance(foreground), luminance(background)].sort((a, b) => b - a)
   return (high + 0.05) / (low + 0.05)
-}
-
-function gradientStops(gradient: string) {
-  return gradient.match(/#[0-9A-Fa-f]{6}/g) ?? []
 }
 
 function stubMatchMedia(matches: (query: string) => boolean) {
@@ -41,54 +34,33 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe("light theme contrast", () => {
-  const styles = createStyles("light")
+describe.each(["light", "dark"] as const)("%s theme contrast", (theme) => {
+  const styles = createStyles(theme)
+  const { surface, notice, text, soft, line, focus } = styles.colors
 
-  it("uses an opaque supporting-text color that clears 4.5:1 on light surfaces", () => {
-    for (const color of [styles.emptySubtitle.color, styles.errorMessage.color, styles.loadingContainer.color]) {
-      expect(color).toMatch(/^#[0-9A-Fa-f]{6}$/)
-      for (const surface of lightSurfaces) expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5)
+  it("keeps text readable on every surface it appears on", () => {
+    for (const background of [surface, notice]) {
+      expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5)
     }
+    expect(contrast(soft, surface)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(styles.primaryButton.color, styles.primaryButton.background)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(styles.badge.color, styles.badge.background)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it("gives gradient titles and footer text stops that clear 4.5:1", () => {
-    for (const gradient of [styles.title.background, styles.footerHighlight.background]) {
-      const stops = gradientStops(String(gradient))
-      expect(stops.length).toBe(2)
-      for (const stop of stops) {
-        for (const surface of lightSurfaces) expect(contrast(stop, surface)).toBeGreaterThanOrEqual(4.5)
-      }
+  it("keeps outlines and the focus ring visible", () => {
+    for (const background of [surface, notice]) {
+      expect(contrast(line, background)).toBeGreaterThanOrEqual(3)
+      expect(contrast(focus, background)).toBeGreaterThanOrEqual(3)
     }
   })
-})
-
-it("keeps dark theme supporting text and the focus outline readable on opaque card surfaces", () => {
-  const styles = createStyles("dark")
-  const surfaces = gradientStops(styles.card.background)
-  const [outlineColor = ""] = gradientStops(styles.focusRing.outline)
-
-  expect(surfaces).toHaveLength(2)
-  expect(styles.emptySubtitle.color).toMatch(/^#[0-9A-Fa-f]{6}$/)
-  for (const surface of surfaces) {
-    expect(contrast(styles.emptySubtitle.color, surface)).toBeGreaterThanOrEqual(4.5)
-    expect(contrast(outlineColor, surface)).toBeGreaterThanOrEqual(3)
-  }
 })
 
 describe("forced colors", () => {
-  it("renders the heading and footer as system text instead of transparent gradient text", async () => {
+  it("focuses the close button with the system highlight", () => {
     stubMatchMedia((query) => query === "(forced-colors: active)")
 
     render(<NotificationFeed userId="forced-colors-fixture" />)
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
-    const heading = within(screen.getByRole("dialog")).getByRole("heading", { name: "Notifications" })
-    await waitFor(() => expect(heading.style.color).toBe("canvastext"))
-
-    const footerHighlight = screen.getByText("Sendify")
-    expect(footerHighlight.style.color).toBe("canvastext")
-    expect(footerHighlight.style.getPropertyValue("-webkit-text-fill-color")).toBe("canvastext")
-    expect(String(footerHighlight.style.background)).toBe("none")
-
     const close = screen.getByRole("button", { name: "Close notifications" })
     fireEvent.focus(close)
     expect(close.style.outline).toMatch(/^2px solid highlight$/i)

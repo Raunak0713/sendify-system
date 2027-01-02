@@ -1,11 +1,11 @@
 "use client"
 
-import { ExternalLink, XIcon } from "lucide-react"
+import { BellIcon, ExternalLink, XIcon } from "lucide-react"
 import { memo } from "react"
 import { motion } from "framer-motion"
 import { useMessages } from "../messages"
 import type { Theme } from "../styles"
-import { createStyles, tokens } from "../styles"
+import { createStyles, focusOutline } from "../styles"
 import type { NotificationPayload } from "../types"
 
 type NotificationItemProps = {
@@ -78,9 +78,11 @@ export const NotificationItem = memo(function NotificationItem({
       data-sendify-row={notification.notificationId}
       layout={animateMotion}
       layoutId={!animateMotion ? undefined : notification.notificationId}
-      initial={!animateMotion ? false : { opacity: 0, y: 15, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={!animateMotion ? { opacity: 0, transition: { duration: 0 } } : styles.notificationItemExit}
+      initial={!animateMotion ? false : { opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={!animateMotion
+        ? { opacity: 0, transition: { duration: 0 } }
+        : { x: -50, opacity: 0, transition: { duration: 0.25, ease: "easeInOut" } }}
       transition={!animateMotion
         ? { duration: 0 }
         : {
@@ -90,139 +92,42 @@ export const NotificationItem = memo(function NotificationItem({
           stiffness: 300,
           damping: 25,
         }}
-      whileHover={!animateMotion
-        ? undefined
-        : {
-          scale: styles.notificationItemHover.scale,
-          boxShadow: styles.notificationItemHover.boxShadow,
-          borderColor: "rgba(255, 77, 0, 0.3)",
-        }}
-      style={{
-        background: styles.notificationItem.background,
-        borderRadius: styles.notificationItem.borderRadius,
-        padding: tokens.spacing.lg,
-        boxShadow: styles.notificationItem.boxShadow,
-        display: "flex",
-        flexDirection: "column",
-        gap: tokens.spacing.sm,
-        border: styles.notificationItem.border,
-        borderInlineStart: "3px solid #FF4D00",
-      }}
+      style={styles.row}
     >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: tokens.spacing.sm,
-        }}
+      <span style={styles.rowIcon}>
+        <BellIcon size={24} aria-hidden="true" />
+      </span>
+      <p style={styles.rowText}>{notification.content}</p>
+      <button
+        type="button"
+        aria-label={messages.dismiss({ content: context })}
+        aria-busy={dismissing}
+        data-sendify-dismiss={notification.notificationId}
+        style={{ ...styles.iconButton, opacity: dismissing ? 0.6 : 1 }}
+        onClick={() => onDelete(notification.notificationId)}
+        {...focusOutline(theme)}
       >
-        <p
-          style={{
-            color: styles.notificationText.color,
-            fontSize: tokens.fontSize.body,
-            flex: "1 1 auto",
-            minWidth: 0,
-            overflowWrap: "anywhere",
-            wordBreak: "break-word",
-            lineHeight: "1.4",
-            margin: 0,
-          }}
-        >
-          {notification.content}
-        </p>
-        <motion.button
-          type="button"
-          aria-label={messages.dismiss({ content: context })}
-          aria-busy={dismissing}
-          data-sendify-dismiss={notification.notificationId}
-          style={{
-            background: "transparent",
-            border: "none",
-            cursor: "pointer",
-            fontSize: "16px",
-            color: styles.deleteButton.color,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-            minWidth: "30px",
-            minHeight: "30px",
-            borderRadius: tokens.radius.pill,
-            opacity: dismissing ? 0.6 : 1,
-          }}
-          whileHover={!animateMotion
-            ? undefined
-            : {
-              background: "rgba(248, 113, 113, 0.15)",
-              scale: 1.1,
-            }}
-          whileTap={!animateMotion ? undefined : { scale: 0.9 }}
-          onFocus={(e) => {
-            e.currentTarget.style.outline = styles.focusRing.outline
-            e.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
-          }}
-          onBlur={(e) => {
-            e.currentTarget.style.outline = ""
-            e.currentTarget.style.outlineOffset = ""
-          }}
-          transition={!animateMotion ? { duration: 0 } : { duration: 0.2 }}
-          onClick={() => onDelete(notification.notificationId)}
-        >
-          <XIcon size={18} aria-hidden="true" />
-        </motion.button>
-      </div>
+        <XIcon size={17} aria-hidden="true" />
+      </button>
       {action && action.href !== null && (
-        <motion.a
+        <a
           href={action.href}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={messages.openAction({ label: action.label, content: context })}
-          style={{
-            display: "inline-block",
-            padding: `${tokens.spacing.sm} ${tokens.spacing.lg}`,
-            background: styles.actionButton.background,
-            color: styles.actionButton.color,
-            borderRadius: tokens.radius.button,
-            textDecoration: "none",
-            fontSize: tokens.fontSize.buttonLabel,
-            fontWeight: tokens.fontWeight.buttonLabel,
-            textAlign: "center",
-            width: "fit-content",
-            maxWidth: "100%",
-            boxSizing: "border-box",
-            overflowWrap: "anywhere",
-            whiteSpace: "normal",
-            border: "1px solid rgba(255, 77, 0, 0.4)",
-          }}
-          whileHover={!animateMotion
-            ? undefined
-            : {
-              scale: 1.03,
-              boxShadow: "0 6px 15px rgba(255, 77, 0, 0.4)",
-            }}
-          whileTap={!animateMotion ? undefined : { scale: 0.97 }}
-          transition={!animateMotion ? { duration: 0 } : { duration: 0.2 }}
+          style={{ ...styles.primaryButton, ...styles.rowAction, textDecoration: "none" }}
+          {...focusOutline(theme)}
         >
           {action.label}
           <ExternalLink
             size={14}
             aria-hidden="true"
-            style={{ display: "inline-block", marginInlineStart: tokens.spacing.xs, verticalAlign: "-2px" }}
+            style={{ display: "inline-block", marginInlineStart: "5px", verticalAlign: "-2px" }}
           />
-        </motion.a>
+        </a>
       )}
       {action && action.href === null && (
-        <span
-          style={{
-            color: styles.notificationText.color,
-            fontSize: tokens.fontSize.buttonLabel,
-            fontWeight: tokens.fontWeight.buttonLabel,
-            overflowWrap: "anywhere",
-          }}
-        >
-          {action.label}
-        </span>
+        <span style={{ ...styles.rowText, ...styles.rowAction, paddingTop: 0 }}>{action.label}</span>
       )}
     </motion.li>
   )

@@ -4,7 +4,7 @@ import { Component, createRef, type FocusEvent, type HTMLAttributes } from "reac
 import { AnimatePresence } from "framer-motion"
 import { NotificationItem } from "./NotificationItem"
 import { useMessages, type NotificationFeedErrorCode } from "../messages"
-import { createStyles, tokens, type Theme } from "../styles"
+import { createStyles, focusOutline, tokens, type Theme } from "../styles"
 import type { NotificationPayload } from "../types"
 
 const focusInset = 5
@@ -86,15 +86,9 @@ export function NotificationList({
   historyPageError,
 }: NotificationListProps) {
   const messages = useMessages()
-  const { footer, retryButton } = createStyles(theme)
+  const styles = createStyles(theme)
   const animateRows = !reducedMotion && notifications.length <= animatedRowLimit
-  const pageButton = {
-    padding: tokens.spacing.sm,
-    background: retryButton.background,
-    color: retryButton.color,
-    borderRadius: tokens.radius.button,
-    border: "1px solid rgba(255, 77, 0, 0.4)",
-  }
+  const pageButton = { ...styles.secondaryButton, flexShrink: 0, margin: `${tokens.spacing.md} ${tokens.spacing.lg}` }
   return (
     <ScrollAnchoredRegion
       notifications={notifications}
@@ -106,34 +100,28 @@ export function NotificationList({
       style={{
         display: "flex",
         flexDirection: "column",
-        gap: tokens.spacing.md,
         flex: 1,
+        overflowX: "hidden",
         overflowY: "auto",
         position: "relative",
         overflowAnchor: "none",
+        // The region fills a clipped box, so its outline is drawn inside.
+        outlineOffset: "-3px",
         scrollbarWidth: "thin",
-        scrollbarColor: `${footer.color} transparent`,
+        scrollbarColor: `${styles.colors.soft} transparent`,
         overscrollBehaviorY: "contain",
         scrollPaddingBlock: focusInset,
-        padding: focusInset,
       }}
     >
       {returnToNewest && (
-        <button type="button" onClick={returnToNewest} style={pageButton}>
+        <button type="button" onClick={returnToNewest} style={pageButton} {...focusOutline(theme)}>
           {messages.backToNewest}
         </button>
       )}
       <ul
         role="list"
         aria-label={messages.title}
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: tokens.spacing.md,
-          listStyle: "none",
-          margin: 0,
-          padding: 0,
-        }}
+        style={{ listStyle: "none", margin: 0, padding: 0 }}
       >
         <AnimatePresence mode="sync">
           {notifications.map((notification) => (
@@ -149,13 +137,14 @@ export function NotificationList({
           ))}
         </AnimatePresence>
       </ul>
-      {historyPageError && <p role="alert">{messages[historyPageError]}</p>}
+      {historyPageError && <p role="alert" style={styles.notice}>{messages[historyPageError]}</p>}
       {loadOlder && (
         <button
           type="button"
           disabled={isLoadingMore}
           onClick={loadOlder}
-          style={pageButton}
+          style={{ ...pageButton, opacity: isLoadingMore ? 0.6 : 1 }}
+          {...focusOutline(theme)}
         >
           {isLoadingMore ? messages.loadingOlder : messages.loadOlder}
         </button>

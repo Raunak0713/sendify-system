@@ -18,42 +18,17 @@ export function LoadingState({ theme }: LoadingStateProps) {
   const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
-    <div
-      aria-hidden="true"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        alignItems: "center",
-        flex: 1,
-        textAlign: "center",
-        gap: tokens.spacing.lg,
-        padding: tokens.spacing.xl,
-      }}
-    >
-      {/* Spinner */}
+    <div aria-hidden="true" style={styles.state}>
       <motion.div
         animate={prefersReducedMotion ? undefined : { rotate: 360 }}
         transition={prefersReducedMotion
           ? undefined
-          : {
-            repeat: Number.POSITIVE_INFINITY,
-            duration: 1.2,
-            ease: "linear",
-          }}
-        style={{
-          width: "36px",
-          height: "36px",
-          borderRadius: tokens.radius.pill,
-          border: styles.spinner.border,
-          borderTopColor: styles.spinner.borderTopColor,
-          marginBottom: tokens.spacing.sm,
-        }}
+          : { repeat: Number.POSITIVE_INFINITY, duration: 1.2, ease: "linear" }}
+        style={styles.spinner}
       />
 
-      <p style={{ ...styles.emptyTitle, margin: 0 }}>{messages.loading}</p>
+      <p style={styles.stateTitle}>{messages.loading}</p>
 
-      {/* Skeleton bars */}
       <div
         style={{
           display: "flex",
@@ -61,29 +36,21 @@ export function LoadingState({ theme }: LoadingStateProps) {
           gap: tokens.spacing.sm,
           width: "100%",
           maxWidth: "280px",
+          marginTop: tokens.spacing.sm,
         }}
       >
         {skeletonWidths.map((width, i) => (
           <motion.div
-            key={i}
-            animate={prefersReducedMotion ? undefined : { opacity: [0.25, 0.55, 0.25] }}
+            key={width}
+            animate={prefersReducedMotion ? undefined : { opacity: [0.5, 1, 0.5] }}
             transition={prefersReducedMotion
               ? undefined
-              : {
-                repeat: Number.POSITIVE_INFINITY,
-                duration: 1.5,
-                delay: i * 0.2,
-                ease: "easeInOut",
-              }}
+              : { repeat: Number.POSITIVE_INFINITY, duration: 1.5, delay: i * 0.2, ease: "easeInOut" }}
             style={{
               height: "12px",
               width,
-              borderRadius: tokens.radius.button,
-              opacity: prefersReducedMotion ? 0.4 : undefined,
-              background:
-                theme === "dark"
-                  ? "rgba(255, 255, 255, 0.05)"
-                  : "rgba(255, 77, 0, 0.12)",
+              borderRadius: tokens.radius.control,
+              background: styles.colors.skeleton,
             }}
           />
         ))}

@@ -89,8 +89,8 @@ test("unmounting the open packed feed aborts pending history and remounts cleanl
 // IntersectionObserver can report a fully visible element just below 1 after rounding.
 const fullViewportRatio = 0.9999
 const narrowScenarios = [
-  { theme: "dark", reducedMotion: "no-preference", titleColor: "rgb(255, 77, 0)" },
-  { theme: "light", reducedMotion: "reduce", titleColor: "rgb(178, 58, 0)" },
+  { theme: "dark", reducedMotion: "no-preference", titleColor: "rgb(249, 245, 237)" },
+  { theme: "light", reducedMotion: "reduce", titleColor: "rgb(17, 21, 20)" },
 ]
 
 for (const { theme, reducedMotion, titleColor } of narrowScenarios) {
@@ -143,7 +143,7 @@ for (const { theme, reducedMotion, titleColor } of narrowScenarios) {
     await page.keyboard.press("Enter")
     await expect(bell).toHaveAttribute("aria-expanded", "true")
     await expect(dialog).toBeInViewport({ ratio: fullViewportRatio })
-    await expect(heading).toHaveCSS("background-image", new RegExp(titleColor.replace(/[()]/g, "\\$&")))
+    await expect(heading).toHaveCSS("color", titleColor)
     if (reducedMotion === "reduce") {
       const content = dialog.locator(":scope > div")
       await expect(content).toHaveCSS("transform", "none")
@@ -214,7 +214,6 @@ test("the packed feed shows host translations in a right-to-left page", async ({
   const row = dialog.getByRole("listitem").filter({ hasText: "تم شحن الطلب 1" })
   const dismiss = row.getByRole("button", { name: "إخفاء الإشعار: تم شحن الطلب 1" })
   const text = row.getByText("تم شحن الطلب 1", { exact: true })
-  await expect(row).toHaveCSS("border-right-width", "3px")
   expect((await dismiss.boundingBox()).x).toBeLessThan((await text.boundingBox()).x)
   const badge = await bell.getByText("3").boundingBox()
   const bellBox = await bell.boundingBox()

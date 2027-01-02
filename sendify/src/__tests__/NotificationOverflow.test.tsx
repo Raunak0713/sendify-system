@@ -25,8 +25,8 @@ it("wraps long unbroken content without letting the row control shrink", () => {
 
   const dismiss = screen.getByRole("button", { name: /^Dismiss notification: / })
   expect(dismiss.style.flexShrink).toBe("0")
-  expect(dismiss.style.minWidth).toBe("30px")
-  expect(dismiss.style.minHeight).toBe("30px")
+  expect(dismiss.style.width).toBe("32px")
+  expect(dismiss.style.height).toBe("32px")
 })
 
 it("keeps a localized action label inside the row width", () => {
