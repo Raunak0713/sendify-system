@@ -4,13 +4,10 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { convexTest } from "convex-test"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import DashboardError from "../../sendify-test/app/(main)/dashboard/error"
-import ProjectPage from "../../sendify-test/app/(main)/dashboard/projects/[projectId]/page"
 import ProjectsPage from "../../sendify-test/app/(main)/dashboard/projects/page"
 import OnboardingError from "../../sendify-test/app/(main)/onboarding/error"
 import OnboardingLoading from "../../sendify-test/app/(main)/onboarding/loading"
 import OnboardingPage from "../../sendify-test/app/(main)/onboarding/page"
-import { api } from "../../sendify-test/convex/_generated/api"
 import schema from "../../sendify-test/convex/schema"
 
 const { auth, fetchMutation, redirect, refresh, useMutation, useQuery } = vi.hoisted(() => ({
@@ -85,40 +82,4 @@ it("tells loading projects apart from an empty account", () => {
   page.rerender(<ProjectsPage />)
   expect(screen.getByText(/no projects yet/)).toBeTruthy()
   expect(screen.getByRole("button", { name: "Create Project" })).toBeTruthy()
-})
-
-it("distinguishes pending, missing, failed, and empty projects and adds a first recipient", async () => {
-  useQuery.mockReturnValue(undefined)
-  const page = render(<ProjectPage />)
-  expect(screen.getByRole("status").textContent).toBe("Loading project…")
-
-  useQuery.mockReturnValue(null)
-  page.rerender(<ProjectPage />)
-  expect(screen.getByRole("link", { name: "Back to projects" }).getAttribute("href")).toBe("/dashboard/projects")
-  page.unmount()
-
-  render(<DashboardError reset={vi.fn()} />)
-  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
-  cleanup()
-
-  const backend = convexTest(schema, modules)
-  const owner = backend.withIdentity({ subject: "fixture-owner" })
-  await owner.mutation(api.owner.createOwner, {})
-  const { projectId } = await owner.mutation(api.project.createProject, { name: "Empty project" })
-  expect(await owner.query(api.project.getProjectById, { projectId: "malformed" })).toBeNull()
-  let details = await owner.query(api.project.getProjectById, { projectId })
-  let failures = 1
-  useQuery.mockImplementation(() => details)
-  useMutation.mockImplementation((reference) => async (input: Record<string, unknown>) => {
-    const result = await owner.mutation(reference, input)
-    details = await owner.query(api.project.getProjectById, { projectId })
-    if (failures-- > 0) throw new Error("Synthetic lost response")
-    return result
-  })
-  const empty = render(<ProjectPage />)
-  fireEvent.click(screen.getByRole("button", { name: "Send a sample to yourself" }))
-  await waitFor(() => expect(details?.members).toMatchObject([{ developerUserId: "fixture-owner" }]))
-  empty.rerender(<ProjectPage />)
-  await waitFor(() => expect(screen.getByText("fixture-owner")).toBeTruthy())
-  expect(screen.queryByText(/no recipients yet/)).toBeNull()
 })

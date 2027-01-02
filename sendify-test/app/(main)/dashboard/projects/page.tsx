@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -15,12 +14,9 @@ interface Project {
   name: string;
 }
 
-const ProjectCard = ({ project, router } : { project: Project; router: ReturnType<typeof useRouter> }) => {
+const ProjectCard = ({ project } : { project: Project }) => {
   return (
-    <Card
-      onClick={() => router.push(`/dashboard/projects/${project._id}`)}
-      className="w-full max-w-sm bg-transparent border-gray-100/20 text-white cursor-pointer transition"
-    >
+    <Card className="w-full max-w-sm bg-transparent border-gray-100/20 text-white">
       <CardHeader>
         <CardTitle className="text-lg">{project.name}</CardTitle>
       </CardHeader>
@@ -30,7 +26,6 @@ const ProjectCard = ({ project, router } : { project: Project; router: ReturnTyp
 
 const ProjectsPage = () => {
   const { isAuthenticated, isLoading } = useConvexAuth();
-  const router = useRouter(); 
   const projects = useQuery(api.project.getAllProjects, isAuthenticated ? {} : "skip");
   const createProject = useMutation(api.project.createProject);
   const [name, setName] = useState("");
@@ -73,7 +68,7 @@ const ProjectsPage = () => {
         {projects === undefined ? (
           <p role="status" className="text-zinc-400">Loading projects…</p>
         ) : projects.length > 0 ? (
-          projects.map((project) => <ProjectCard key={project._id} project={project} router={router} />)
+          projects.map((project) => <ProjectCard key={project._id} project={project} />)
         ) : (
           <p className="text-zinc-400">You have no projects yet. Select Create Project to add your first one.</p>
         )}
