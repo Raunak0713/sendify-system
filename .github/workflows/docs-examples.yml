@@ -24,7 +24,7 @@ jobs:
       - run: npm ci
         working-directory: sendify-docs
       - name: Check docs.json, navigation, MDX, images, and links
-        run: node sendify-docs/scripts/check-structure.mjs
+        run: npm --prefix sendify-docs run check
       - name: Test the publishing steps
         run: node --test sendify-docs/scripts/test-publish.mjs
   examples:

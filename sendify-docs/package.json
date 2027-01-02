@@ -4,6 +4,7 @@
   "description": "Preview and check tools for the Sendify guides.",
   "scripts": {
     "preview": "mint dev --no-open --client-version 0.0.4622",
+    "check": "node scripts/check-structure.mjs",
     "check:preview": "node scripts/smoke-preview.mjs && node scripts/check-appearance.mjs"
   },
   "devDependencies": {
