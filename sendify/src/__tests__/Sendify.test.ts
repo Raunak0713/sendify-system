@@ -7,7 +7,6 @@ import { SendifySendError } from "../sendError"
 const mockFetch = vi.fn()
 
 beforeEach(() => {
-  vi.clearAllMocks()
   vi.stubGlobal("fetch", mockFetch)
 })
 

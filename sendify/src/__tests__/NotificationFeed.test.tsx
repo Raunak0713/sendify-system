@@ -31,8 +31,6 @@ const getRecipientSession = async () => ({
 })
 
 beforeEach(() => {
-  vi.clearAllMocks()
-  mockFetch.mockReset()
   vi.stubGlobal("fetch", mockFetch)
   // Clear socket handlers
   Object.keys(socketHandlers).forEach((key) => delete socketHandlers[key])

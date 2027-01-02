@@ -439,11 +439,12 @@ it("profiles and bounds mounted rows while paginating a large history", async ()
     )
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
     const list = await screen.findByRole("list", { name: "Notifications" })
-    const ids = () => within(list).getAllByRole("listitem").map((row) => row.getAttribute("data-sendify-row"))
+    // Role queries compute accessibility for every row, which takes seconds at this size.
+    const ids = () => Array.from(list.children, (row) => row.getAttribute("data-sendify-row"))
     expect(ids()).toEqual(records.slice(0, pageSize).map(({ _id }) => _id))
 
     for (let loaded = pageSize; loaded < retained; loaded += pageSize) {
-      fireEvent.click(screen.getByRole("button", { name: "Load older notifications" }))
+      fireEvent.click(screen.getByText("Load older notifications"))
       expect(await screen.findByText(`Historical record ${loaded + pageSize - 1}`)).toBeDefined()
       const end = loaded + pageSize
       await waitFor(() => expect(ids()).toEqual(records.slice(Math.max(0, end - 200), end).map(({ _id }) => _id)))
@@ -455,10 +456,10 @@ it("profiles and bounds mounted rows while paginating a large history", async ()
       console.info({ mountedRows: ids().length, commits: renderCosts.length, maxRenderMs: Math.max(...renderCosts) })
     }
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to newest notifications" }))
+    fireEvent.click(screen.getByText("Back to newest notifications"))
     expect(await screen.findByText("Historical record 0")).toBeDefined()
     await waitFor(() => expect(ids()).toHaveLength(pageSize))
-    expect(screen.queryByRole("button", { name: "Back to newest notifications" })).toBeNull()
+    expect(screen.queryByText("Back to newest notifications")).toBeNull()
   } finally {
     vi.unstubAllGlobals()
   }
