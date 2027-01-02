@@ -35,14 +35,14 @@ it("names the playground fields and keeps the draft through validation and a rej
   render(<PlaygroundPage />)
 
   const project = screen.getByRole("combobox", { name: "Project" })
-  const content = screen.getByRole("textbox", { name: "Content" })
-  const buttonText = screen.getByRole("textbox", { name: "Button text (optional)" })
-  const buttonUrl = screen.getByRole("textbox", { name: "Button URL (optional)" })
-  const recipient = screen.getByRole("textbox", { name: "Test user ID" })
-  const submit = screen.getByRole("button", { name: "Send Test Notification" })
+  const content = screen.getByRole("textbox", { name: "Message" })
+  const buttonText = screen.getByRole("textbox", { name: "Action label (optional)" })
+  const buttonUrl = screen.getByRole("textbox", { name: "Action URL (optional)" })
+  const recipient = screen.getByRole("textbox", { name: "Recipient" })
+  const submit = screen.getByRole("button", { name: "Send test notification" })
 
   expect(content).toHaveAccessibleDescription("0 of 280 characters")
-  expect(recipient).toHaveAccessibleDescription("The live preview uses this recipient ID.")
+  expect(recipient).toHaveAccessibleDescription("Any user ID from your app. The live preview listens for it.")
   await user.tab()
   expect(project).toHaveFocus()
   await user.click(submit)
@@ -51,6 +51,8 @@ it("names the playground fields and keeps the draft through validation and a rej
   expect(content).toHaveAccessibleDescription(/Notification content is required/)
 
   await user.selectOptions(project, projectId)
+  await user.tab()
+  expect(recipient).toHaveFocus()
   await user.tab()
   expect(content).toHaveFocus()
   await user.keyboard("Keep this draft")
@@ -111,11 +113,10 @@ it("waits for account quota and prevents sending at zero balance", async () => {
 
   const user = userEvent.setup()
   const page = render(<PlaygroundPage />)
-  // The only project is selected, and the page names it.
+  // The only project is selected.
   expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue(projectId)
-  expect(screen.getByText("Fixture project", { selector: "strong" })).toBeVisible()
-  await user.type(screen.getByRole("textbox", { name: "Content" }), "Draft")
-  const submit = screen.getByRole("button", { name: "Send Test Notification" })
+  await user.type(screen.getByRole("textbox", { name: "Message" }), "Draft")
+  const submit = screen.getByRole("button", { name: "Send test notification" })
   expect(screen.getByText("preview-test.convex.cloud")).toBeVisible()
   expect(submit).toHaveAccessibleDescription(/uses one notification.*Checking account quota/)
   expect(submit).toBeDisabled()
@@ -123,7 +124,7 @@ it("waits for account quota and prevents sending at zero balance", async () => {
   owner = { totalCredits: 5, notificationSent: 500 }
   page.rerender(<PlaygroundPage />)
   expect(submit).toHaveAccessibleDescription(/Remaining account quota: 0/)
-  expect(screen.getByRole("link", { name: "View Billing" })).toHaveAttribute("href", "/dashboard/billing")
+  expect(screen.getByRole("link", { name: "View billing" })).toHaveAttribute("href", "/dashboard/billing")
   expect(submit).toBeDisabled()
   await user.click(submit)
   expect(send).not.toHaveBeenCalled()
@@ -152,7 +153,7 @@ it.each(["before", "after"])("creates a first project and continues in the compo
   await waitFor(() => expect(opener).toHaveFocus())
 
   await user.click(opener)
-  await user.type(screen.getByRole("textbox", { name: "Project Name" }), "First project{Enter}")
+  await user.type(screen.getByRole("textbox", { name: "Project name" }), "First project{Enter}")
   expect(create).toHaveBeenCalledWith({ name: "First project" })
 
   const updateList = () => {
@@ -168,9 +169,9 @@ it.each(["before", "after"])("creates a first project and continues in the compo
     updateList()
   }
 
-  await waitFor(() => expect(screen.getByRole("textbox", { name: "Content" })).toHaveFocus())
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus())
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue(created._id)
   await user.keyboard("Hello")
-  expect(screen.getByRole("button", { name: "Send Test Notification" })).toBeEnabled()
+  expect(screen.getByRole("button", { name: "Send test notification" })).toBeEnabled()
 })
