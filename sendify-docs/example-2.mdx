@@ -5,7 +5,27 @@ description: "Notify interested users when a MongoDB-backed event goes live."
 
 This example adds a route to an Express server. A signed-in organizer posts an event, MongoDB saves it, and every user who follows its category is notified.
 
-It builds on [React with a separate server](/react): keep that guide's settings and `server/sendify.ts`. Save `sendWithRetry.ts` from [Send Notifications](/send-notification#recover-from-an-uncertain-result) in a `lib` folder next to `server`.
+<Info>
+  **Runnable example.** This repository's tests run this route in Express with made-up accounts and collections in memory. Nothing connects to a real database or to Sendify.
+</Info>
+
+## What you need
+
+| You supply | For this example |
+| --- | --- |
+| An Express 5 server with the sender | Follow [React with a separate server](/react), and keep its settings and `server/sendify.ts`. |
+| A MongoDB database | Its address in `MONGO_URI`. The code uses the `eventDB` database. |
+| Packages | `npm install mongodb@6` in `server` |
+| Sign-in | Your own session check, in `server/eventsMain.ts` below |
+| A feed for the recipients | Follow [Notification feed](/component). |
+
+The `users` collection needs one document for each account. `accountId` is the opaque account ID that your feed uses.
+
+```json
+{ "accountId": "acct_7k2m9x", "interests": ["home", "music"] }
+```
+
+Save `sendWithRetry.ts` from [Send Notifications](/send-notification#recover-from-an-uncertain-result) in a `lib` folder next to `server`.
 
 ## Store events in MongoDB
 
@@ -35,8 +55,6 @@ export function createMongoEventStore(db: Db): EventStore {
   };
 }
 ```
-
-The `users` collection holds the account ID that your [feed](/component) uses as `accountId`, and the categories that the user follows as an `interests` string array.
 
 ## Create the event and notify users
 
@@ -123,7 +141,6 @@ app.listen(3000, () => console.log("API listening on http://localhost:3000"));
 
 ```bash
 cd server
-npm install mongodb@6
 npx tsx --env-file=.env eventsMain.ts
 ```
 

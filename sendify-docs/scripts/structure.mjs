@@ -38,6 +38,15 @@ function checkOutline({ path, prose }, root) {
   return found;
 }
 
+/** An example says whether it runs, and lists what the reader must supply. */
+function checkExample({ path, prose }, root) {
+  const name = relative(root, path);
+  const found = [];
+  if (!/\*\*(?:Runnable|Illustrative) example\.\*\*/.test(prose)) found.push(`${name} doesn't say whether the example is runnable or illustrative`);
+  if (!/^## What you need$/m.test(prose)) found.push(`${name} doesn't list what the reader must supply`);
+  return found;
+}
+
 function checkImages({ path, prose }, root) {
   const name = relative(root, path);
   const found = [];
@@ -134,6 +143,7 @@ export async function checkStructure(root = docs) {
   for (const page of pages) {
     const source = sources.get(join(root, `${page}.mdx`));
     if (source) problems.push(...checkOutline(source, root));
+    if (source && /^example-/.test(page)) problems.push(...checkExample(source, root));
     if (source && !/^---\n(?=[\s\S]*?^title: ".+"$)(?=[\s\S]*?^description: ".+"$)[\s\S]*?^---$/m.test(source.prose)) {
       problems.push(`${page}.mdx needs a title and a description`);
     }

@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, collectSources, writeExamples } from "./docs.mjs";
+import { app, collectSources, exampleAccounts, writeExamples } from "./docs.mjs";
 
 writeExamples([...collectSources().sources.values()]);
 const ts = createRequire(join(app, "package.json"))("typescript");
@@ -96,10 +96,10 @@ try {
   const { createEventRoutes, createMongoEventStore } = await import(pathToFileURL(join(output, "events.mjs")).href);
   const { default: express } = await import(pathToFileURL(createRequire(join(app, "package.json")).resolve("express")).href);
   const events = [];
-  const followers = [{ accountId: "acct_1", interests: ["music"] }, { accountId: "acct_2", interests: ["music", "food"] }];
+  const users = exampleAccounts.map(({ id, interests }) => ({ accountId: id, interests }));
   const database = { collection: (name) => name === "events"
     ? { insertOne: async (event) => { events.push(event); return { insertedId: { toHexString: () => `event${events.length}` } }; } }
-    : { find: ({ interests }) => ({ toArray: async () => followers.filter((user) => user.interests.includes(interests)) }) } };
+    : { find: ({ interests }) => ({ toArray: async () => users.filter((user) => user.interests.includes(interests)) }) } };
   const server = express().use(createEventRoutes({
     store: createMongoEventStore(database), getOrganizerId: async (request) => request.get("x-fixture-organizer") ?? null,
   })).listen(0, "127.0.0.1");
@@ -120,7 +120,7 @@ try {
     const created = { event: { id: "event1", ...concert } };
     const several = await postEvent("accept", concert);
     assert.deepEqual([several.status, several.body, several.events, several.requests], [201, created, 1, 1]);
-    assert.deepEqual([several.sent[0].userIds, several.sent[0].content, several.sent[0].buttonUrl], [["acct_1", "acct_2"], "New event: Concert", "https://auctions.example/events/event1"]);
+    assert.deepEqual([several.sent[0].userIds, several.sent[0].content, several.sent[0].buttonUrl], [["acct_7k2m9x", "acct_4t8q1c"], "New event: Concert", "https://auctions.example/events/event1"]);
 
     const nobody = await postEvent("accept", { title: "Chess", category: "games" });
     assert.deepEqual([nobody.status, nobody.body.event.id, nobody.events, nobody.requests, nobody.errors], [201, "event1", 1, 0, 0]);
