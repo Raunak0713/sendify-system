@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { inspect } from "node:util"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { Sendify } from "../Sendify"
 import { SendifySendError } from "../sendError"
@@ -235,6 +236,19 @@ describe("Sendify", () => {
       await expect(s.sendNotifications(["user-1"], "hello")).rejects.toMatchObject({
         code: "INVALID_SEND_RESPONSE",
       })
+    })
+
+    it.each([
+      { name: "a network error", fail: () => Promise.reject(new TypeError("SENTINEL https://key@internal.example.test")) },
+      { name: "an API error", fail: async () => Response.json({ error: "SENTINEL" }, { status: 500, statusText: "SENTINEL" }) },
+      { name: "a rejection", fail: async () => Response.json({ success: false, error: "SENTINEL" }) },
+      { name: "an unreadable acknowledgment", fail: async () => new Response("SENTINEL") },
+    ])("keeps upstream text, credentials, and the message out of $name", async ({ fail }) => {
+      mockFetch.mockImplementationOnce(fail)
+      const error = await new Sendify("SENTINEL-key", "project-1")
+        .sendNotifications(["SENTINEL-user"], "SENTINEL message").catch((reason) => reason)
+      expect(error).toBeInstanceOf(SendifySendError)
+      expect(inspect(error, { depth: null, showHidden: true })).not.toContain("SENTINEL")
     })
 
     it("reports a negative acknowledgment as a rejection", async () => {

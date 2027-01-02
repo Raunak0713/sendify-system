@@ -3,7 +3,7 @@
 import { Component, createRef, type FocusEvent, type HTMLAttributes } from "react"
 import { AnimatePresence } from "framer-motion"
 import { NotificationItem } from "./NotificationItem"
-import { useMessages, type FeedError } from "../messages"
+import { useMessages, type NotificationFeedErrorCode } from "../messages"
 import { createStyles, tokens, type Theme } from "../styles"
 import type { NotificationPayload } from "../types"
 
@@ -70,7 +70,7 @@ type NotificationListProps = {
   returnToNewest?: () => void
   reducedMotion: boolean
   isLoadingMore: boolean
-  historyPageError: FeedError | null
+  historyPageError: NotificationFeedErrorCode | null
 }
 
 export function NotificationList({

@@ -37,5 +37,7 @@ export function apiFailure(
   requestId: string = randomUUID(),
 ) {
   logger.error({ operation, code, requestId, status })
-  return NextResponse.json({ success: false, error, code, requestId }, { status, headers })
+  const response = NextResponse.json({ success: false, error, code, requestId }, { status, headers })
+  response.headers.set("X-Request-Id", requestId)
+  return response
 }

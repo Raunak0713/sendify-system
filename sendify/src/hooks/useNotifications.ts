@@ -1,10 +1,11 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { compareNotifications, parseHistoryPage, type OrderedNotification } from "../payloads"
-import type { FeedError } from "../messages"
+import type { NotificationFeedError, NotificationFeedErrorCode } from "../messages"
 import { sessionUnavailable, type RecipientSessionSource } from "../recipientSession"
 import { RequestInterrupted, withRequestDeadline } from "../requestDeadline"
+import { readRequestId } from "../sendError"
 
 export const notificationCacheLimit = 200
 const catchUpPageLimit = 4
@@ -20,9 +21,9 @@ type FeedState = {
   historyOrder: string[]
   browsingOlder: boolean
   isLoadingMore: boolean
-  historyPageError: FeedError | null
-  error: FeedError | null
-  dismissalError: FeedError | null
+  historyPageError: NotificationFeedErrorCode | null
+  error: NotificationFeedErrorCode | null
+  dismissalError: NotificationFeedErrorCode | null
   dismissing: string[]
 }
 
@@ -86,25 +87,35 @@ function limitNotifications(
   return retained
 }
 
+type RequestReference = Pick<NotificationFeedError, "status" | "requestId">
+
 async function recipientRequest(
   url: string,
   source: RecipientSessionSource,
   signal: AbortSignal,
+  reference: RequestReference,
   notificationId?: string,
 ) {
   return withRequestDeadline(async (signal) => {
-    const call = (token: string) => fetch(url, {
-      method: "POST",
-      credentials: "omit",
-      cache: "no-store",
-      redirect: "error",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(notificationId === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: notificationId === undefined ? undefined : JSON.stringify({ notificationId }),
-      signal,
-    })
+    const call = async (token: string) => {
+      reference.status = reference.requestId = undefined
+      const response = await fetch(url, {
+        method: "POST",
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(notificationId === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: notificationId === undefined ? undefined : JSON.stringify({ notificationId }),
+        signal,
+      })
+      // Only these two fields leave the response when a request fails.
+      reference.status = response.status
+      reference.requestId = readRequestId(response.headers?.get("X-Request-Id"))
+      return response
+    }
 
     let session = await source.get()
     if (!session || signal.aborted) return null
@@ -121,7 +132,11 @@ async function recipientRequest(
   }, signal)
 }
 
-export function useNotifications(source: RecipientSessionSource, apiBase: string) {
+export function useNotifications(source: RecipientSessionSource, apiBase: string, onError?: (error: NotificationFeedError) => void) {
+  const reportError = useRef(onError)
+  useEffect(() => {
+    reportError.current = onError
+  }, [onError])
   const [snapshot, setSnapshot] = useState(() => initialState(source))
   const state = snapshot.source === source ? snapshot : initialState(source)
   if (snapshot.source !== source) setSnapshot(state)
@@ -170,6 +185,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     if (!loadingOlder) network.pendingReconciliation = undefined
     network.history = request
     const { signal } = request.controller
+    let reference: RequestReference = {}
     // Only the first history request for a session blocks the feed. Later
     // reconnects and refreshes keep the confirmed list mounted.
     update((previous) => loadingOlder
@@ -187,7 +203,8 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
       for (let pageIndex = 0; pageIndex < (incremental ? catchUpPageLimit : 1); pageIndex++) {
         const query = nextCursor ? `?cursor=${encodeURIComponent(nextCursor)}` : ""
         if (nextCursor) visited.add(nextCursor)
-        const result = await recipientRequest(`${apiBase}/api/v1/get-notifications${query}`, source, signal)
+        reference = {}
+        const result = await recipientRequest(`${apiBase}/api/v1/get-notifications${query}`, source, signal, reference)
         if (signal.aborted) return
         if (!result || result.expiresAt <= Date.now()) {
           request.catchUpAfter = undefined
@@ -196,6 +213,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           network.recentLiveIds.clear()
           network.hasLoadedHistory = false
           update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
+          reportError.current?.({ code: sessionUnavailable, ...reference })
           return
         }
         if (!result.ok) throw new Error("History request failed")
@@ -288,13 +306,13 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     } catch (error) {
       if (!signal.aborted) {
         const timedOut = error instanceof RequestInterrupted && error.kind === "timeout"
+        const code = loadingOlder
+          ? timedOut ? "olderHistoryTimedOut" : "olderHistoryFailed"
+          : timedOut ? "historyTimedOut" : "historyFailed"
         update((previous) => loadingOlder
-          ? { ...previous, isLoadingMore: false, historyPageError: timedOut
-            ? "olderHistoryTimedOut"
-            : "olderHistoryFailed" }
-          : { ...previous, isLoading: false, error: timedOut
-            ? "historyTimedOut"
-            : "historyFailed" })
+          ? { ...previous, isLoadingMore: false, historyPageError: code }
+          : { ...previous, isLoading: false, error: code })
+        reportError.current?.({ code, ...reference })
       }
     } finally {
       if (network.history === request) {
@@ -353,6 +371,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     if (!signal || signal.aborted) return false
     if (network.dismissals.has(notificationId)) return false
     network.dismissals.add(notificationId)
+    const reference: RequestReference = {}
 
     update((previous) => ({
       ...previous,
@@ -363,7 +382,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     }))
     try {
       const result = await recipientRequest(
-        `${apiBase}/api/v1/delete-notifications`, source, signal, notificationId,
+        `${apiBase}/api/v1/delete-notifications`, source, signal, reference, notificationId,
       )
       if (signal.aborted) return false
       if (!result || result.expiresAt <= Date.now()) {
@@ -373,6 +392,7 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         network.pendingReconciliation = undefined
         network.hasLoadedHistory = false
         update(() => ({ ...initialState(source), isLoading: false, error: sessionUnavailable }))
+        reportError.current?.({ code: sessionUnavailable, ...reference })
         return false
       }
       const acknowledgment = result.body
@@ -395,13 +415,13 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     } catch (error) {
       if (!signal.aborted) {
         const timedOut = error instanceof RequestInterrupted && error.kind === "timeout"
+        const code = timedOut ? "dismissalTimedOut" : "dismissalFailed"
         update((previous) => ({
           ...previous,
           dismissing: previous.dismissing.filter((id) => id !== notificationId),
-          dismissalError: timedOut
-            ? "dismissalTimedOut"
-            : "dismissalFailed",
+          dismissalError: code,
         }))
+        reportError.current?.({ code, ...reference })
       }
       return false
     } finally {

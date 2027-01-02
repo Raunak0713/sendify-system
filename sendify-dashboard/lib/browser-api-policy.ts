@@ -62,6 +62,10 @@ export async function recipientResponse(request: Request, handle: () => Promise<
 
   const response = await handle()
   response.headers.append("Vary", "Origin")
-  if (origin !== null) response.headers.set(originHeader, origin)
+  if (origin !== null) {
+    response.headers.set(originHeader, origin)
+    // Lets the embedded feed report a support reference for a failed request.
+    response.headers.set("Access-Control-Expose-Headers", "X-Request-Id")
+  }
   return response
 }

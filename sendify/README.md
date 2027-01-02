@@ -153,6 +153,21 @@ For cross-origin self-hosting, allow your application's origin and the `Authoriz
 | `enabled` | `boolean` | `true` | Set `false` to suspend history and relay traffic until the host is ready |
 | `allowedActionOrigins` | `string[]` | any HTTPS origin | Restrict notification action links to the listed HTTPS origins |
 | `messages` | `Partial<NotificationFeedMessages>` | English text | Replaces any of the feed's visible and screen reader text |
+| `onError` | `(error: NotificationFeedError) => void` | none | Receives a safe code when a feed request fails |
+
+### Errors and logs
+
+The feed shows one of a fixed set of messages when a request fails. It never shows or logs caught error text, server responses, session tokens, URLs, or notification text, and it writes nothing to the browser console.
+
+To record failures yourself, pass `onError`. It receives only these fields:
+
+| Field | Value |
+|---|---|
+| `code` | `sessionUnavailable`, `historyFailed`, `historyTimedOut`, `olderHistoryFailed`, `olderHistoryTimedOut`, `dismissalFailed`, or `dismissalTimedOut` |
+| `status` | HTTP status, when the API answered |
+| `requestId` | Reference that matches the API's own log entry, when it supplied one |
+
+For a feed on another origin, the browser hides `requestId` unless the API sends `Access-Control-Expose-Headers: X-Request-Id`. The Sendify API does. Server sends follow the same rule: `SendifySendError` carries a fixed message, and never the response body or the original error.
 
 ### Translating the feed
 

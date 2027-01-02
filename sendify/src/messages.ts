@@ -43,8 +43,8 @@ export type NotificationFeedMessages = {
   footer: string
 }
 
-/** The feed reports failures only as one of these messages, never as caught error text. */
-export type FeedError =
+/** The feed reports failures only as one of these codes, never as caught error text. */
+export type NotificationFeedErrorCode =
   | "sessionUnavailable"
   | "historyFailed"
   | "historyTimedOut"
@@ -52,6 +52,15 @@ export type FeedError =
   | "olderHistoryTimedOut"
   | "dismissalFailed"
   | "dismissalTimedOut"
+
+/** A failure the host can log. It never holds credentials, URLs, notification text, or caught errors. */
+export type NotificationFeedError = {
+  code: NotificationFeedErrorCode
+  /** HTTP status, when the API answered. */
+  status?: number
+  /** Matches the API's own log entry, when the API supplied one. */
+  requestId?: string
+}
 
 const numbers = new Intl.NumberFormat("en")
 

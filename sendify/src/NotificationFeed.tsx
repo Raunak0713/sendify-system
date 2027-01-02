@@ -13,7 +13,7 @@ import { EmptyState } from "./components/EmptyState"
 import { ErrorState } from "./components/ErrorState"
 import { LoadingState } from "./components/LoadingState"
 import { FeedFooter } from "./components/FeedFooter"
-import { MessagesContext, resolveMessages, type NotificationFeedMessages } from "./messages"
+import { MessagesContext, resolveMessages, type NotificationFeedError, type NotificationFeedMessages } from "./messages"
 import { createStyles, forcedColorTextFallback, tokens, visuallyHidden, type Theme } from "./styles"
 import { createRecipientSessionSource, sessionUnavailable, type RecipientSessionProvider } from "./recipientSession"
 
@@ -38,6 +38,8 @@ interface NotificationFeedProps {
   allowedActionOrigins?: string[]
   /** Replaces any of the feed's English text. Keep this object stable between renders. */
   messages?: Partial<NotificationFeedMessages>
+  /** Receives a safe code for each failed request, for the host's own logs. */
+  onError?: (error: NotificationFeedError) => void
 }
 
 const liveStatusMessages = {
@@ -104,6 +106,7 @@ function NotificationFeed({
   enabled = true,
   allowedActionOrigins,
   messages: hostMessages,
+  onError,
 }: NotificationFeedProps) {
   if (realtime && (baseUrl === undefined) !== (socketUrl === undefined)) {
     throw new Error("Sendify: self-hosting needs both baseUrl and socketUrl. Pass realtime={false} for a history-only feed")
@@ -148,7 +151,7 @@ function NotificationFeed({
     refetch,
     catchUp,
     addNotification,
-  } = useNotifications(source, apiBase)
+  } = useNotifications(source, apiBase, onError)
 
   const [liveConnection, setLiveConnection] = useState<{
     source: typeof source

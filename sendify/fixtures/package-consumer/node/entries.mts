@@ -1,5 +1,7 @@
 export { NotificationFeed, Sendify, SendifySendError } from "sendify"
 export type {
+  NotificationFeedError,
+  NotificationFeedErrorCode,
   NotificationFeedMessages,
   NotificationPayload,
   RecipientSession,
@@ -15,6 +17,8 @@ export type { SendifyConfig as ServerConfig, SendNotificationOptions as ServerSe
 } from "sendify/server"
 export { NotificationFeed as ClientFeed } from "sendify/client"
 export type {
+  NotificationFeedError as ClientError,
+  NotificationFeedErrorCode as ClientErrorCode,
   NotificationFeedMessages as ClientMessages,
   NotificationPayload as ClientPayload,
   RecipientSession as ClientSession,

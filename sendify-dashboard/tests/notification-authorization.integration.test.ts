@@ -329,6 +329,7 @@ it("limits browser preflight and recipient access to configured origins and auth
     const response = await post(browserRequest(allowedOrigin, bearer(recipientSession).Authorization))
     expect(response.status).toBe(200)
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe(allowedOrigin)
+    expect(response.headers.get("Access-Control-Expose-Headers")).toBe("X-Request-Id")
     expect(response.headers.get("Vary")).toBe("Origin")
     expect(response.headers.has("Access-Control-Allow-Credentials")).toBe(false)
     const result = await response.json()
