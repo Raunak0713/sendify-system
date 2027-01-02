@@ -77,7 +77,7 @@ export default function DashboardPage() {
           ) : (
             <>
               <CardTitle id="your-projects-heading" className="px-5 pt-6 pb-5 sm:px-6">Your projects</CardTitle>
-              <Table>
+              <Table className="max-sm:[&_:is(td,th)]:pr-1 max-sm:[&_:is(td,th):not(:first-child)]:pl-2">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Project</TableHead>
@@ -118,8 +118,8 @@ function ProjectRow({ project, index }: {
     <TableRow>
       <TableCell className="w-1/2">
         <span className="flex items-center gap-3.5">
-          <span aria-hidden="true" className={cn("size-5 shrink-0 rounded-md border-2", tones[projectTone(index)])} />
-          <Link href={`/dashboard/projects/${project._id}`} className="rounded-sm py-1 font-semibold wrap-anywhere sm:text-lg hover:underline hover:underline-offset-4">
+          <span aria-hidden="true" className={cn("size-5 shrink-0 rounded-md border-2 max-sm:hidden", tones[projectTone(index)])} />
+          <Link href={`/dashboard/projects/${project._id}`} className="min-w-16 rounded-sm py-1 font-semibold wrap-anywhere sm:text-lg hover:underline hover:underline-offset-4">
             {project.name}
           </Link>
         </span>
