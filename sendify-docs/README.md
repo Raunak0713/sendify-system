@@ -2,6 +2,8 @@
 
 These guides are published with [Mintlify](https://mintlify.com/docs). Pages are listed in `docs.json`.
 
+To put a change on the public site, follow [Publish a change](#publish-a-change).
+
 ## Preview
 
 ```bash
@@ -49,3 +51,51 @@ node sendify-docs/scripts/smoke-react.mjs
 npm --prefix sendify-socket run build
 node sendify-docs/scripts/smoke-quickstart.mjs
 ```
+
+## Publish a change
+
+### Who and where
+
+| Item | Value |
+| --- | --- |
+| Owner | The repository owner. They administer the Mintlify project and its GitHub App, approve changes to `main`, and repair a failed publish. |
+| Source | `Raunak0713/sendify-system`, branch `main`, folder `/sendify-docs` |
+| Staging | The Mintlify preview linked from a pull request. Previews need a paid Mintlify plan and are public by default. |
+| Production | `https://docs.sendify.100xbuild.com`, built by Mintlify from the source above |
+| Access to ask the owner for | Write access to this repository, and a Mintlify role that can open **Publishes** |
+
+Mintlify has to be connected to that source once. Until it is, the public site keeps building from the older `Raunak0713/docs` repository, and merging here doesn't publish anything. The owner makes the change in Mintlify:
+
+1. Give the Mintlify GitHub App access to `Raunak0713/sendify-system`, under the owner's GitHub App settings.
+2. In [Git settings](https://app.mintlify.com/settings/project/git-settings), select that repository and the `main` branch.
+3. Turn on **docs.json is in a subdirectory**, enter `/sendify-docs`, and save. Saving publishes `main` immediately.
+4. Confirm the result with step 5 below.
+
+### Steps for each change
+
+1. Create a branch, edit the guides, and run [the checks](#check-the-guides).
+2. Open a pull request to `main`. Wait for the **Documentation examples** workflow to pass.
+3. Open the preview link that Mintlify adds to the pull request, and read the changed pages. To compare the whole preview with your branch, run this with the preview's address.
+
+   ```bash
+   node sendify-docs/scripts/check-live.mjs https://<preview address>
+   ```
+
+   Without previews, run `npx mint dev` on the branch and review the pages there.
+4. The owner reviews and merges the pull request. Merging to `main` is the promotion to production, and there is no separate approval after it.
+5. Open [Publishes](https://app.mintlify.com/publishes) in Mintlify and find the merge commit. When it has succeeded, check out that commit and compare the public site with it.
+
+   ```bash
+   node sendify-docs/scripts/check-live.mjs
+   ```
+
+   The check lists each guide that is missing or has different text. Styles and images aren't compared.
+
+### If a publish fails or is wrong
+
+| What you see | What to do |
+| --- | --- |
+| The merge commit isn't under **Publishes** | Check the repository, branch, and folder in Git settings, and that the GitHub App can read this repository. Then select **Manual update**. |
+| The publish failed or partially failed | Open its details, fix the page it names, and merge the fix. |
+| The publish succeeded, but the check lists differences | Confirm that you checked out the published commit. Wait a few minutes and run it again. |
+| A wrong page is public | In **Publishes**, open the last good publish and select **Roll back**. Then revert the change on `main`, and select **Undo rollback** once the revert has published. |
