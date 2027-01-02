@@ -1,36 +1,33 @@
-import { type LucideIcon } from "lucide-react"
+import Link from "next/link"
+import { cn } from "../lib/utils"
+import { Card, type Tone } from "./ui/card"
 
 interface StatCardProps {
   label: string
-  value: string | number
-  max: number
-  icon: LucideIcon
-  gradient: string
-  index?: number
+  /** Undefined while the figure loads. */
+  value: string | number | undefined
+  detail?: string
+  tone: Tone
+  /** Makes the label a link that covers the whole card. */
+  href?: string
 }
 
-export function StatCard({ label, value, max, icon: Icon, gradient, index = 0 }: StatCardProps) {
-  const displayValue =
-    label === "Usage Rate"
-      ? `${Math.min(Math.round((Number(value) / Math.max(max, 1)) * 100), 100)}%`
-      : Number(value).toLocaleString()
+export function StatCard({ label, value, detail, tone, href }: StatCardProps) {
+  const shown = typeof value === "number" ? value.toLocaleString("en-IN") : value
 
   return (
-    <div
-      className="relative group bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/5 hover:border-white/10 transition-all"
-      style={{ animation: `fade-in-up 0.5s ease-out ${index * 0.1}s both` }}
-    >
-      <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gradient} p-2.5 mb-4`}>
-        <Icon className="w-5 h-5 text-black" />
-      </div>
-      <p className="text-sm text-[#9A9A9A] font-medium">{label}</p>
-      <p className="text-2xl font-bold text-white mt-1">{displayValue}</p>
-      <div className="mt-3 h-1.5 bg-white/5 rounded-full overflow-hidden">
-        <div
-          className={`h-full bg-gradient-to-r ${gradient} rounded-full transition-all duration-1000`}
-          style={{ width: `${Math.min((Number(value) / Math.max(max, 1)) * 100, 100)}%` }}
-        />
-      </div>
-    </div>
+    <Card tone={tone} raised className={cn("relative px-6 py-5 sm:px-7", href && "focus-within:outline-3 focus-within:outline-offset-3 focus-within:outline-focus")}>
+      <p className="text-lg font-semibold">
+        {href
+          ? <Link href={href} className="after:absolute after:inset-0 hover:underline hover:underline-offset-4 focus-visible:outline-none">{label}</Link>
+          : label}
+      </p>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        {shown === undefined
+          ? <span className="display text-5xl sm:text-6xl"><span aria-hidden="true">–</span><span className="sr-only">Loading</span></span>
+          : <span className="display text-5xl wrap-anywhere sm:text-6xl">{shown}</span>}
+        {detail && <span className="text-lg font-medium">{detail}</span>}
+      </p>
+    </Card>
   )
 }

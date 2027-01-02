@@ -1,12 +1,26 @@
 "use client"
 
-import { useQuery } from "convex/react"
-import { api } from "../../../convex/_generated/api"
 import { useAuth } from "@clerk/nextjs"
+import { useQuery } from "convex/react"
 import Link from "next/link"
-import { Folder, Bell, CreditCard, TrendingUp, ArrowRight } from "lucide-react"
+import { ArrowRight, Layers } from "lucide-react"
+import { EmptyState } from "../../../components/EmptyState"
+import { PageBody, PageHeader } from "../../../components/PageHeader"
+import { RelativeTime } from "../../../components/RelativeTime"
+import { StatCard } from "../../../components/StatCard"
+import { UsageBar } from "../../../components/UsageBar"
+import { Button } from "../../../components/ui/button"
+import { Card, CardTitle, projectTone, tones } from "../../../components/ui/card"
 import { Skeleton } from "../../../components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table"
+import { api } from "../../../convex/_generated/api"
+import { useProjectStats } from "../../../hooks/use-project-stats"
 import { getNotificationBalance } from "../../../lib/notification-balance"
+import { cn } from "../../../lib/utils"
+import type { FunctionReturnType } from "convex/server"
+
+const statGrid = "grid gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-7"
+const lowerGrid = "grid items-start gap-7 xl:grid-cols-[2fr_1fr]"
 
 export default function DashboardPage() {
   const { isLoaded } = useAuth()
@@ -15,148 +29,105 @@ export default function DashboardPage() {
 
   if (projects === undefined || owner === undefined || !isLoaded) {
     return (
-      <div className="p-6 lg:p-8 space-y-8">
-        {/* Header skeletons */}
-        <div className="animate-fade-in">
-          <Skeleton className="h-9 w-48 rounded-lg bg-white/5" />
-          <Skeleton className="h-5 w-72 rounded-lg bg-white/5 mt-2" />
+      <PageBody>
+        <PageHeader title="Overview" />
+        <p role="status" className="sr-only">Loading your overview…</p>
+        <div className={statGrid}>
+          {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-36" />)}
         </div>
-        {/* Stat card skeletons */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/5">
-              <Skeleton className="w-10 h-10 rounded-xl bg-white/5 mb-4" />
-              <Skeleton className="h-4 w-24 rounded-lg bg-white/5 mb-2" />
-              <Skeleton className="h-8 w-16 rounded-lg bg-white/5 mb-3" />
-              <Skeleton className="h-1.5 w-full rounded-full bg-white/5" />
-            </div>
-          ))}
+        <Skeleton className="h-28" />
+        <div className={lowerGrid}>
+          <Skeleton className="h-72" />
+          <Skeleton className="h-72" />
         </div>
-        {/* Quick action skeletons */}
-        <div className="animate-fade-in-up delay-300">
-          <Skeleton className="h-6 w-36 rounded-lg bg-white/5 mb-4" />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {[...Array(2)].map((_, i) => (
-              <div key={i} className="rounded-2xl bg-[#1A1A1D]/60 border border-white/5 p-5">
-                <div className="flex items-center gap-4">
-                  <Skeleton className="w-12 h-12 rounded-xl bg-white/5 shrink-0" />
-                  <div className="flex-1">
-                    <Skeleton className="h-5 w-36 rounded-lg bg-white/5 mb-1" />
-                    <Skeleton className="h-4 w-48 rounded-lg bg-white/5" />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      </PageBody>
     )
   }
 
   const { allocation, charged, remaining, usagePercent } = getNotificationBalance(owner)
-  const projectCount = projects?.length ?? 0
   const projectLimit = owner?.maxProjects ?? 3
 
-  const stats = [
-    {
-      label: "Total Projects",
-      value: projectCount,
-      detail: `of ${projectLimit.toLocaleString("en-IN")} allowed`,
-      progress: Math.min((projectCount / Math.max(projectLimit, 1)) * 100, 100),
-      icon: Folder,
-    },
-    {
-      label: "Notifications Remaining",
-      value: remaining,
-      icon: CreditCard,
-    },
-    {
-      label: "Notifications Charged",
-      value: charged,
-      detail: `${Math.floor(usagePercent)}% of ${allocation.toLocaleString("en-IN")} used`,
-      progress: usagePercent,
-      icon: Bell,
-    },
-    {
-      label: "Total Notification Allocation",
-      value: allocation,
-      icon: TrendingUp,
-    },
-  ]
+  return (
+    <PageBody>
+      <PageHeader title="Overview" />
+
+      <div className={statGrid}>
+        <StatCard label="Projects" value={projects.length} detail={`of ${projectLimit.toLocaleString("en-IN")} allowed`} tone="mint" />
+        <StatCard label="Used" value={charged} detail={`of ${allocation.toLocaleString("en-IN")}`} tone="sky" />
+        <StatCard label="Remaining" value={remaining} tone="lavender" />
+      </div>
+
+      <Card tone="cream" className="px-6 py-6 sm:px-7">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-lg">
+          <h2 className="font-semibold">Notification usage</h2>
+          <p className="font-medium">{Math.floor(usagePercent)}% used</p>
+        </div>
+        <UsageBar percent={usagePercent} />
+      </Card>
+
+      <div className={lowerGrid}>
+        <Card as="section" aria-labelledby="your-projects-heading" className="overflow-hidden">
+          {projects.length === 0 ? (
+            <EmptyState
+              icon={Layers}
+              title="No projects yet"
+              description="Create your first project to start sending notifications."
+              action={<Button asChild><Link href="/dashboard/projects">Go to projects</Link></Button>}
+            />
+          ) : (
+            <>
+              <CardTitle id="your-projects-heading" className="px-5 pt-6 pb-5 sm:px-6">Your projects</CardTitle>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Project</TableHead>
+                    <TableHead>Accepted</TableHead>
+                    <TableHead>Last sent</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {projects.map((project, index) => <ProjectRow key={project._id} project={project} index={index} />)}
+                </TableBody>
+              </Table>
+            </>
+          )}
+        </Card>
+
+        <Card as="section" aria-labelledby="quick-actions-heading" className="flex flex-col gap-4 p-6">
+          <CardTitle id="quick-actions-heading" className="mb-2">Quick actions</CardTitle>
+          <Button asChild className="h-12 text-lg"><Link href="/dashboard/playground">Send a test</Link></Button>
+          <Button asChild variant="outline" className="h-12 justify-between text-lg">
+            <Link href="/dashboard/projects">Manage projects<ArrowRight aria-hidden="true" /></Link>
+          </Button>
+          <Button asChild variant="outline" className="h-12 justify-between text-lg">
+            <Link href="/dashboard/billing">View billing<ArrowRight aria-hidden="true" /></Link>
+          </Button>
+        </Card>
+      </div>
+    </PageBody>
+  )
+}
+
+function ProjectRow({ project, index }: {
+  project: FunctionReturnType<typeof api.project.getAllProjects>[number]
+  index: number
+}) {
+  const { accepted, isLoading, lastSentAt } = useProjectStats(project._id)
 
   return (
-    <div className="p-6 lg:p-8 space-y-8">
-      {/* Header */}
-      <div className="animate-fade-in">
-        <h1 className="text-3xl font-bold tracking-tight text-white">Dashboard</h1>
-        <p className="text-[#9A9A9A] mt-1">Overview of your Sendify usage</p>
-      </div>
-
-      {/* Stats grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {stats.map((stat, i) => (
-          <div
-            key={stat.label}
-            className="relative bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] transition-all"
-            style={{ animation: `fade-in-up 0.5s ease-out ${i * 0.1}s both` }}
-          >
-            <div className="w-10 h-10 rounded-xl bg-white/[0.05] flex items-center justify-center mb-4">
-              <stat.icon className="w-5 h-5 text-[#9A9A9A]" />
-            </div>
-            <p className="text-sm text-[#9A9A9A] font-medium">{stat.label}</p>
-            <p className="text-2xl font-bold text-white mt-1">
-              {stat.value.toLocaleString("en-IN")}
-            </p>
-            {stat.detail && <p className="mt-1 text-sm text-[#9A9A9A]">{stat.detail}</p>}
-            {/* The text above states the count and its limit, so the bar stays decorative. */}
-            {stat.progress !== undefined && (
-              <div className="mt-3 h-1.5 bg-white/5 rounded-full overflow-hidden" aria-hidden="true">
-                <div
-                  className="h-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full transition-all duration-1000"
-                  style={{ width: `${stat.progress}%` }}
-                />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {/* Quick actions */}
-      <div className="animate-fade-in-up delay-300">
-        <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-5">Quick Actions</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Link
-            href="/dashboard/projects"
-            className="group flex items-center justify-between rounded-2xl bg-[#1A1A1D]/60 backdrop-blur-sm border border-white/[0.06] p-5 hover:border-[#FF4D00]/20 hover:bg-[#1A1A1D]/80 transition-all hover:-translate-y-0.5"
-          >
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-white/[0.05] flex items-center justify-center">
-                <Folder className="w-5 h-5 text-[#9A9A9A]" />
-              </div>
-              <div>
-                <p className="font-semibold text-white">Manage Projects</p>
-                <p className="text-sm text-[#9A9A9A]">Create and manage your projects</p>
-              </div>
-            </div>
-            <ArrowRight className="w-5 h-5 text-[#9A9A9A] group-hover:text-[#FFC700] group-hover:translate-x-1 transition-all" />
+    <TableRow>
+      <TableCell className="w-1/2">
+        <span className="flex items-center gap-3.5">
+          <span aria-hidden="true" className={cn("size-5 shrink-0 rounded-md border-2", tones[projectTone(index)])} />
+          <Link href={`/dashboard/projects/${project._id}`} className="rounded-sm py-1 font-semibold wrap-anywhere sm:text-lg hover:underline hover:underline-offset-4">
+            {project.name}
           </Link>
-          <Link
-            href="/dashboard/billing"
-            className="group flex items-center justify-between rounded-2xl bg-[#1A1A1D]/60 backdrop-blur-sm border border-white/[0.06] p-5 hover:border-[#FF4D00]/20 hover:bg-[#1A1A1D]/80 transition-all hover:-translate-y-0.5"
-          >
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-white/[0.05] flex items-center justify-center">
-                <CreditCard className="w-5 h-5 text-[#9A9A9A]" />
-              </div>
-              <div>
-                <p className="font-semibold text-white">View Billing</p>
-                <p className="text-sm text-[#9A9A9A]">Check your notifications and usage</p>
-              </div>
-            </div>
-            <ArrowRight className="w-5 h-5 text-[#9A9A9A] group-hover:text-[#FFC700] group-hover:translate-x-1 transition-all" />
-          </Link>
-        </div>
-      </div>
-    </div>
+        </span>
+      </TableCell>
+      <TableCell className="font-medium sm:text-lg">{accepted ?? "–"}</TableCell>
+      <TableCell className="font-medium sm:text-lg">
+        {lastSentAt ? <RelativeTime time={lastSentAt} /> : isLoading ? "–" : "Never"}
+      </TableCell>
+    </TableRow>
   )
 }

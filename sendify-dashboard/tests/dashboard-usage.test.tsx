@@ -28,6 +28,11 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+/** The overview and billing pages both show what remains. */
+function expectOnBothPages(remaining: string) {
+  expect(screen.getAllByText("Remaining").map((label) => label.nextElementSibling?.textContent)).toEqual([remaining, remaining])
+}
+
 it("shows the same allocation, charges, and remaining quota through fulfillment", async () => {
   const backend = convexTest(schema, modules)
   const owner = backend.withIdentity({ subject: "usage-fixture-owner" })
@@ -39,8 +44,10 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   let balance = await owner.query(api.owner.checkExisting, {})
   let projectLimit = 3
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) =>
-    getFunctionName(reference) === getFunctionName(api.owner.checkExisting) ? balance : projects,
-  )
+    {
+    if (getFunctionName(reference) === getFunctionName(api.project.getProjectStats)) return undefined
+    return getFunctionName(reference) === getFunctionName(api.owner.checkExisting) ? balance : projects
+  })
 
   function Pages() {
     return <><DashboardPage /><BillingPage /></>
@@ -57,13 +64,11 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   }
 
   function expectUsage(allocation: string, charged: string, remaining: string, percent: string) {
-    expect(screen.getByText("Total Notification Allocation").nextElementSibling?.textContent).toBe(allocation)
-    expect(screen.getByText("Notifications Charged").nextElementSibling?.textContent).toBe(charged)
-    expect(screen.getByText("Notifications Remaining").nextElementSibling?.textContent).toBe(remaining)
-    expect(screen.getByText("Notifications Charged").parentElement).toHaveTextContent(`${charged}${percent}% of ${allocation} used`)
-    expect(screen.getByText("Total Projects").parentElement).toHaveTextContent(`1of ${projectLimit} allowed`)
-    expect(screen.getByText(`${charged} charged`).parentElement).toHaveTextContent(`of ${allocation} allocated`)
-    expect(screen.getByText(`${remaining} notifications remaining`)).toBeVisible()
+    expect(screen.getByText("Used").nextElementSibling).toHaveTextContent(`${charged}of ${allocation}`)
+    expect(screen.getByText("Notification usage").nextElementSibling).toHaveTextContent(`${percent}% used`)
+    expect(screen.getByText("Projects").nextElementSibling).toHaveTextContent(`1of ${projectLimit} allowed`)
+    expect(screen.getByText(`${charged} used`).parentElement).toHaveTextContent(`of ${allocation}`)
+    expectOnBothPages(remaining)
   }
 
   await backend.run(({ db }) => db.patch(ownerId, {
@@ -114,8 +119,8 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   view = render(<Pages />)
   const history = within(screen.getByRole("region", { name: "Purchase history" }))
   expect(history.getByText("Awaiting capture")).toBeVisible()
-  expect(history.getByText(/INR\s*99/)).toBeVisible()
-  expect(history.getByText("1,000 notifications in order")).toBeVisible()
+  expect(history.getByText("₹99")).toBeVisible()
+  expect(history.getByText("1,000 notifications")).toBeVisible()
   expect(history.getByText(receipt)).toBeVisible()
   expect(history.getByRole("time")).toHaveAttribute("datetime")
   expectUsage("5,000", "4,999", "1", "99")
@@ -150,18 +155,19 @@ it("spends free notification units before purchases and records only accepted de
 
   let balance = await owner.query(api.owner.checkExisting, {})
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) =>
-    getFunctionName(reference) === getFunctionName(api.owner.checkExisting) ? balance : projects,
-  )
+    {
+    if (getFunctionName(reference) === getFunctionName(api.project.getProjectStats)) return undefined
+    return getFunctionName(reference) === getFunctionName(api.owner.checkExisting) ? balance : projects
+  })
   function Pages() {
     return <><DashboardPage /><BillingPage /></>
   }
   const { rerender } = render(<Pages />)
 
   function expectRemaining(total: number, free: number, purchased: number) {
-    expect(screen.getByText("Notifications Remaining").nextElementSibling?.textContent).toBe(String(total))
-    expect(screen.getByText(`${total} notifications remaining`)).toBeVisible()
-    expect(screen.getByText("Free remaining").nextElementSibling?.textContent).toBe(String(free))
-    expect(screen.getByText("Purchased remaining").nextElementSibling?.textContent).toBe(String(purchased))
+    expectOnBothPages(String(total))
+    expect(screen.getByText("Free left").nextElementSibling?.textContent).toBe(String(free))
+    expect(screen.getByText("Purchased left").nextElementSibling?.textContent).toBe(String(purchased))
   }
   async function refresh() {
     balance = await owner.query(api.owner.checkExisting, {})

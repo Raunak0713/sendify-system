@@ -1,30 +1,23 @@
 import { describe, it, expect } from "vitest"
 import { render, screen } from "@testing-library/react"
-import { Folder } from "lucide-react"
 import { StatCard } from "./StatCard"
 
 describe("StatCard", () => {
-  const defaultProps = {
-    label: "Total Projects",
-    value: 3,
-    max: 5,
-    icon: Folder,
-    gradient: "from-[#FF4D00] to-[#FFC700]",
-  }
-
-  it("renders the label and value", () => {
-    render(<StatCard {...defaultProps} />)
-    expect(screen.getByText("Total Projects")).toBeInTheDocument()
-    expect(screen.getByText("3")).toBeInTheDocument()
+  it("shows the label, a grouped figure, and its detail", () => {
+    render(<StatCard label="Used" value={1628} detail="of 5,000" tone="sky" />)
+    expect(screen.getByText("Used")).toBeVisible()
+    expect(screen.getByText("1,628")).toBeVisible()
+    expect(screen.getByText("of 5,000")).toBeVisible()
   })
 
-  it("shows percentage for Usage Rate label", () => {
-    render(<StatCard {...defaultProps} label="Usage Rate" value={50} max={100} />)
-    expect(screen.getByText("50%")).toBeInTheDocument()
+  it("says that a figure is loading instead of showing zero", () => {
+    render(<StatCard label="Accepted" value={undefined} tone="mint" />)
+    expect(screen.getByText("Loading")).toBeInTheDocument()
+    expect(screen.queryByText("0")).not.toBeInTheDocument()
   })
 
-  it("caps percentage at 100%", () => {
-    render(<StatCard {...defaultProps} label="Usage Rate" value={200} max={100} />)
-    expect(screen.getByText("100%")).toBeInTheDocument()
+  it("links the card by its label", () => {
+    render(<StatCard label="Recipients" value="500+" tone="sky" href="/dashboard/projects/fixture/recipients" />)
+    expect(screen.getByRole("link", { name: "Recipients" })).toHaveAttribute("href", "/dashboard/projects/fixture/recipients")
   })
 })
