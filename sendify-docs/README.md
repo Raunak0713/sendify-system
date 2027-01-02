@@ -6,9 +6,21 @@ To put a change on the public site, follow [Publish a change](#publish-a-change)
 
 ## Preview
 
+Use the Node.js version in `.node-version`. From this folder, install the locked tools once and start the preview:
+
 ```bash
-npx mint dev
+npm ci
+npm run preview
 ```
+
+It opens at `http://localhost:3000`. `package.json` pins two versions, so every machine renders the same pages:
+
+| Tool | Pinned in |
+| --- | --- |
+| Mintlify CLI | `devDependencies.mint` and `package-lock.json` |
+| Mintlify page renderer, which the CLI downloads | `--client-version` in the `preview` script |
+
+Don't use a global `mint`, because it downloads the newest renderer. To update, change both versions together, run `npm install`, and run the preview check below. The public site uses Mintlify's own renderer version, which can't be pinned here, so still read a changed page on its preview link before merging.
 
 ## Edit an example
 
@@ -66,6 +78,12 @@ npm --prefix sendify-socket run build
 node sendify-docs/scripts/smoke-quickstart.mjs
 ```
 
+`smoke-preview.mjs` starts the pinned preview, opens every guide in Chrome, and compares each one with this checkout. It needs the preview tools from [Preview](#preview).
+
+```bash
+npm --prefix sendify-docs run check:preview
+```
+
 ## Publish a change
 
 ### Who and where
@@ -95,7 +113,7 @@ Mintlify has to be connected to that source once. Until it is, the public site k
    node sendify-docs/scripts/check-live.mjs https://<preview address>
    ```
 
-   Without previews, run `npx mint dev` on the branch and review the pages there.
+   Without previews, run `npm run preview` on the branch and review the pages there.
 4. The owner reviews and merges the pull request. Merging to `main` is the promotion to production, and there is no separate approval after it.
 5. Open [Publishes](https://app.mintlify.com/publishes) in Mintlify and find the merge commit. When it has succeeded, check out that commit and compare the public site with it.
 

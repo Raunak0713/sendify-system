@@ -26,7 +26,9 @@ const results = await Promise.all(navigationPages().map(async (page) => {
   return missing.length > 0 ? `${page}: ${missing.length} lines differ, starting with "${missing[0].slice(0, 80)}"` : null;
 }));
 
-const unopened = (await Promise.all([...destinations.keys()].map(async (target) => {
+// A local preview is checked without calling the hosted dashboard.
+const targets = new URL(origin).hostname === "localhost" ? [] : [...destinations.keys()];
+const unopened = (await Promise.all(targets.map(async (target) => {
   const response = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(20_000) })
     .catch((error) => ({ ok: false, status: error.message }));
   return response.ok ? null : `${target} (${response.status})`;
