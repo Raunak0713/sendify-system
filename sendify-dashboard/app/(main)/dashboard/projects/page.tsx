@@ -8,8 +8,16 @@ import { api } from "../../../../convex/_generated/api"
 import type { FunctionReturnType } from "convex/server"
 import { Button } from "../../../../components/ui/button"
 import { CreateProjectDialog } from "../../../../components/CreateProjectDialog"
-import { Plus, Folder, ArrowRight } from "lucide-react"
+import { ArrowRight, Check, Folder, LoaderCircle, Plus, TriangleAlert } from "lucide-react"
+import { EmptyState } from "../../../../components/EmptyState"
+import { PageBody, PageHeader } from "../../../../components/PageHeader"
+import { RelativeTime } from "../../../../components/RelativeTime"
+import { Card, projectTone, tones, type Tone } from "../../../../components/ui/card"
+import { useProjectStats } from "../../../../hooks/use-project-stats"
+import { cn } from "../../../../lib/utils"
 import { Skeleton } from "../../../../components/ui/skeleton"
+
+const projectGrid = "grid gap-7 md:grid-cols-2 xl:grid-cols-3"
 
 export default function ProjectsPage() {
   const router = useRouter()
@@ -25,87 +33,41 @@ export default function ProjectsPage() {
   }
 
   return (
-    <div className="p-6 lg:p-8">
-      <div className="max-w-6xl mx-auto">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10 animate-fade-in">
-          <div>
-            <h1 id="project-list-heading" tabIndex={-1} className="text-3xl font-bold tracking-tight text-white">
-              Your Projects
-            </h1>
-            <p className="text-[#9A9A9A] mt-1">Manage and organize your projects</p>
-          </div>
-          <Button
-            onClick={openCreateDialog}
-            className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-5 py-2.5 shadow-lg hover:shadow-[#FF4D00]/25 hover:scale-[1.02] active:scale-[0.98] transition-all h-auto"
-          >
-            <Plus size={18} className="mr-1.5" />
-            New Project
-          </Button>
+    <PageBody>
+      <PageHeader
+        title="Projects"
+        headingId="project-list-heading"
+        action={<Button size="lg" onClick={openCreateDialog}><Plus aria-hidden="true" />New project</Button>}
+      />
+
+      {projects === undefined ? (
+        <div className={projectGrid}>
+          <p role="status" className="sr-only">Loading your projects…</p>
+          {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-96" />)}
         </div>
+      ) : projects.length > 0 ? (
+        <div className={projectGrid}>
+          {projects.map((project, index) => <ProjectCard key={project._id} project={project} tone={projectTone(index)} />)}
+        </div>
+      ) : (
+        <Card>
+          <EmptyState
+            icon={Folder}
+            title="No projects yet"
+            description="Create your first project to start sending notifications."
+            action={<Button size="lg" onClick={openCreateDialog}><Plus aria-hidden="true" />Create your first project</Button>}
+          />
+        </Card>
+      )}
 
-        {deletions.length > 0 && (
-          <section aria-labelledby="project-deletions-heading" className="mb-6 rounded-xl border border-white/10 p-4">
-            <h2 id="project-deletions-heading" className="mb-2 text-sm font-semibold">Project deletions</h2>
-            <ul className="space-y-2">
-              {deletions.map((deletion) => <ProjectDeletionStatus key={deletion._id} deletion={deletion} />)}
-            </ul>
-          </section>
-        )}
-
-        {/* Content */}
-        {projects === undefined ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[...Array(6)].map((_, i) => (
-              <Skeleton key={i} className="h-44 rounded-2xl bg-white/5" />
-            ))}
-          </div>
-        ) : projects.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in-up delay-200">
-            {projects.map((project) => (
-              <Link
-                key={project._id}
-                href={`/dashboard/projects/${project._id}`}
-                className="group relative bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] hover:border-[#FF4D00]/20 focus-visible:border-[#FF4D00]/20 transition-all hover:-translate-y-1 focus-visible:-translate-y-1"
-              >
-                <div className="flex items-start justify-between mb-4">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#FF4D00]/15 to-[#FFC700]/15 flex items-center justify-center">
-                    <Folder className="w-5 h-5 text-[#FFA500]" />
-                  </div>
-                  <span className="text-xs font-medium text-[#9A9A9A] px-2.5 py-1 rounded-full bg-white/5">
-                    Project
-                  </span>
-                </div>
-                <h2 className="text-lg font-semibold text-white mb-1 wrap-anywhere">
-                  {project.name}
-                </h2>
-                <p className="pr-8 text-sm text-[#9A9A9A]">{project._id.slice(0, 12)}...</p>
-                <ArrowRight
-                  aria-hidden="true"
-                  className="absolute bottom-6 right-5 w-4 h-4 text-[#9A9A9A] group-hover:text-[#FFC700] group-hover:translate-x-0.5 group-focus-visible:text-[#FFC700] group-focus-visible:translate-x-0.5 transition-all"
-                />
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center py-24 animate-fade-in-up delay-200">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#FF4D00]/10 to-[#FFC700]/10 flex items-center justify-center mb-6">
-              <Folder className="w-8 h-8 text-[#FFA500]" />
-            </div>
-            <h2 className="text-xl font-bold text-white mb-2">No projects yet</h2>
-            <p className="text-[#9A9A9A] text-sm mb-8 text-center max-w-sm">
-              Create your first project to start sending notifications
-            </p>
-            <Button
-              onClick={openCreateDialog}
-              className="bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold rounded-full px-6 py-2.5 shadow-lg hover:shadow-[#FF4D00]/25 hover:scale-[1.02] active:scale-[0.98] transition-all h-auto"
-            >
-              <Plus size={18} className="mr-1.5" />
-              Create Your First Project
-            </Button>
-          </div>
-        )}
-      </div>
+      {deletions.length > 0 && (
+        <Card as="section" aria-labelledby="project-deletions-heading" className="overflow-hidden">
+          <h2 id="project-deletions-heading" className="bg-peach px-6 py-3.5 text-lg font-semibold">Project deletions</h2>
+          <ul>
+            {deletions.map((deletion) => <ProjectDeletionStatus key={deletion._id} deletion={deletion} />)}
+          </ul>
+        </Card>
+      )}
 
       <CreateProjectDialog
         open={open}
@@ -113,10 +75,45 @@ export default function ProjectsPage() {
         onCreated={(projectId) => router.push(`/dashboard/projects/${projectId}?tab=setup`)}
         restoreFocus={() => dialogOpener.current?.focus()}
       />
-    </div>
+    </PageBody>
   )
 }
 
+function ProjectCard({ project, tone }: {
+  project: FunctionReturnType<typeof api.project.getAllProjects>[number]
+  tone: Tone
+}) {
+  const { accepted, recipients, isLoading, lastSentAt } = useProjectStats(project._id)
+
+  return (
+    <Link
+      href={`/dashboard/projects/${project._id}`}
+      className="group flex min-w-0 flex-col overflow-hidden rounded-box border-2 bg-white shadow-hard"
+    >
+      <div className={cn("flex items-center justify-between border-b-2 px-6 py-6", tones[tone])}>
+        <span className="flex size-15 items-center justify-center rounded-control border-2 bg-cream">
+          <Folder aria-hidden="true" className="size-7" />
+        </span>
+        <ArrowRight aria-hidden="true" className="size-6 transition-transform group-hover:translate-x-1 group-focus-visible:translate-x-1" />
+      </div>
+      <div className="flex flex-1 flex-col px-6 py-6">
+        <h2 className="display text-3xl wrap-anywhere">{project.name}</h2>
+        <p className="mt-2 truncate font-mono text-soft">{project._id}</p>
+        <div className="mt-auto flex flex-wrap gap-x-9 gap-y-3 pt-6">
+          {[["Accepted", accepted], ["Recipients", recipients]].map(([label, value]) => (
+            <div key={label}>
+              <p className="font-semibold">{label}</p>
+              <p className="display mt-1.5 text-4xl">{value ?? "–"}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="border-t-[1.5px] px-6 py-4 font-medium text-soft">
+        {lastSentAt ? <>Last sent <RelativeTime time={lastSentAt} /></> : isLoading ? "Loading…" : "Nothing sent yet"}
+      </p>
+    </Link>
+  )
+}
 
 function ProjectDeletionStatus({
   deletion,
@@ -139,22 +136,33 @@ function ProjectDeletionStatus({
     }
   }
 
+  const working = deletion.completedAt === undefined && !deletion.lastError
+
   return (
-    <li className="space-y-1 text-sm">
-      <p role="status">
-        {deletion.completedAt !== undefined
-          ? "Project deletion completed."
-          : deletion.lastError
-            ? `Deletion of ${deletion.projectName} will retry automatically.`
-            : `Deleting ${deletion.projectName}…`}
-        {" "}{deletion.recordsRemoved} records removed.
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t-[1.5px] px-6 py-4 text-lg">
+      {working
+        ? <LoaderCircle aria-hidden="true" className="size-6 shrink-0 animate-spin" />
+        : deletion.completedAt !== undefined
+          ? <Check aria-hidden="true" className="size-6 shrink-0" />
+          : <TriangleAlert aria-hidden="true" className="size-6 shrink-0" />}
+      <p role="status" className="flex min-w-0 flex-1 basis-64 flex-wrap justify-between gap-x-6">
+        <span className="font-semibold wrap-anywhere">
+          {deletion.completedAt !== undefined
+            ? "Project deletion completed."
+            : deletion.lastError
+              ? `Deletion of ${deletion.projectName} will retry automatically.`
+              : `Deleting ${deletion.projectName}…`}
+        </span>{" "}
+        <span className="text-soft">{deletion.recordsRemoved.toLocaleString("en-IN")} records removed.</span>
       </p>
       {deletion.lastError && (
         <Button variant="outline" size="sm" disabled={pending} onClick={() => void requestRetry()}>
           {pending ? "Requesting retry…" : "Retry now"}
         </Button>
       )}
-      {deletion.lastError && retryError && <p role="alert">Could not request a retry. Try again.</p>}
+      {deletion.lastError && retryError && (
+        <p role="alert" className="w-full font-semibold text-danger">Could not request a retry. Try again.</p>
+      )}
     </li>
   )
 }
