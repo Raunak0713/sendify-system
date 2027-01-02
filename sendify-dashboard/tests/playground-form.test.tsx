@@ -1,11 +1,12 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useQuery } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { getFunctionName } from "convex/server"
 import { afterEach, expect, it, vi } from "vitest"
 import PlaygroundPage from "../app/(main)/dashboard/playground/page"
 
-vi.mock("convex/react", () => ({ useQuery: vi.fn() }))
+vi.mock("convex/react", () => ({ useMutation: vi.fn(), useQuery: vi.fn() }))
+vi.mock("sonner", () => ({ toast: { success: vi.fn() } }))
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -17,7 +18,9 @@ it("names the playground fields and keeps the draft through validation and a rej
   const projectId = "playground-project-fixture"
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
     switch (getFunctionName(reference)) {
-      case "project:getAllProjects": return [{ _id: projectId, name: "Fixture project" }]
+      case "project:getAllProjects": return [
+        { _id: projectId, name: "Fixture project" }, { _id: "other-project-fixture", name: "Other project" },
+      ]
       case "owner:checkExisting": return { totalCredits: 5, notificationSent: 0 }
       default: return []
     }
@@ -108,7 +111,9 @@ it("waits for account quota and prevents sending at zero balance", async () => {
 
   const user = userEvent.setup()
   const page = render(<PlaygroundPage />)
-  await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), projectId)
+  // The only project is selected, and the page names it.
+  expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue(projectId)
+  expect(screen.getByText("Fixture project", { selector: "strong" })).toBeVisible()
   await user.type(screen.getByRole("textbox", { name: "Content" }), "Draft")
   const submit = screen.getByRole("button", { name: "Send Test Notification" })
   expect(screen.getByText("preview-test.convex.cloud")).toBeVisible()
@@ -122,4 +127,50 @@ it("waits for account quota and prevents sending at zero balance", async () => {
   expect(submit).toBeDisabled()
   await user.click(submit)
   expect(send).not.toHaveBeenCalled()
+})
+
+it.each(["before", "after"])("creates a first project and continues in the composer when the list updates %s the reply", async (order) => {
+  const created = { _id: "created-project-fixture", name: "First project" }
+  let projects: (typeof created)[] = []
+  vi.mocked(useQuery).mockImplementation((reference, _args = {}) => {
+    switch (getFunctionName(reference)) {
+      case "project:getAllProjects": return projects
+      case "owner:checkExisting": return { totalCredits: 5, notificationSent: 0 }
+      default: return []
+    }
+  })
+  const reply = Promise.withResolvers<{ projectId: string }>()
+  const create = vi.fn(() => reply.promise)
+  vi.mocked(useMutation).mockReturnValue(Object.assign(create, { withOptimisticUpdate: vi.fn() }))
+  vi.stubEnv("NEXT_PUBLIC_SOCKET_SERVER_URL", "")
+
+  const user = userEvent.setup()
+  const page = render(<PlaygroundPage />)
+  const opener = screen.getByRole("button", { name: "Create a project" })
+  await user.click(opener)
+  await user.keyboard("{Escape}")
+  await waitFor(() => expect(opener).toHaveFocus())
+
+  await user.click(opener)
+  await user.type(screen.getByRole("textbox", { name: "Project Name" }), "First project{Enter}")
+  expect(create).toHaveBeenCalledWith({ name: "First project" })
+
+  const updateList = () => {
+    projects = [created]
+    page.rerender(<PlaygroundPage />)
+  }
+  const sendReply = () => act(async () => reply.resolve({ projectId: created._id }))
+  if (order === "before") {
+    updateList()
+    await sendReply()
+  } else {
+    await sendReply()
+    updateList()
+  }
+
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Content" })).toHaveFocus())
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue(created._id)
+  await user.keyboard("Hello")
+  expect(screen.getByRole("button", { name: "Send Test Notification" })).toBeEnabled()
 })

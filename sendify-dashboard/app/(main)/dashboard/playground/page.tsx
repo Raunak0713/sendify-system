@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { flushSync } from "react-dom"
 import Link from "next/link"
 import { useQuery } from "convex/react"
@@ -13,7 +13,8 @@ import { MAX_RECIPIENT_ID_LENGTH } from "../../../../lib/constants"
 import { getNotificationBalance } from "../../../../lib/notification-balance"
 import { readServiceOrigin } from "../../../../lib/service-origin"
 import { Skeleton } from "../../../../components/ui/skeleton"
-import { Rocket, Terminal, ArrowRight } from "lucide-react"
+import { Plus, Rocket, Terminal } from "lucide-react"
+import { CreateProjectDialog } from "../../../../components/CreateProjectDialog"
 import { RecipientPreview } from "../../../../components/playground/recipient-preview"
 import type { Id } from "../../../../convex/_generated/dataModel"
 
@@ -27,7 +28,13 @@ export default function PlaygroundPage() {
   const remaining = owner ? getNotificationBalance(owner).remaining : undefined
   const environment = readServiceOrigin(process.env.NEXT_PUBLIC_CONVEX_URL)
 
-  const [projectId, setProjectId] = useState("")
+  const [chosenProjectId, setChosenProjectId] = useState("")
+  // An account with one project has nothing to choose.
+  const projectId: string = chosenProjectId || (projects?.length === 1 ? projects[0]!._id : "")
+  const [createOpen, setCreateOpen] = useState(false)
+  const focusComposer = useRef(false)
+  const createTrigger = useRef<HTMLButtonElement>(null)
+  const contentInput = useRef<HTMLTextAreaElement>(null)
   const [content, setContent] = useState("")
   const [buttonText, setButtonText] = useState("")
   const [buttonUrl, setButtonUrl] = useState("")
@@ -109,6 +116,14 @@ export default function PlaygroundPage() {
     }
   }
 
+  // After creating the first project here, continue in the composer.
+  const createdProjectReady = createOpen === false && chosenProjectId !== "" && selectedProject !== undefined
+  useEffect(() => {
+    if (!createdProjectReady || !focusComposer.current) return
+    focusComposer.current = false
+    contentInput.current?.focus()
+  }, [createdProjectReady])
+
   // ── Loading state ────────────────────────────────
 
   if (projects === undefined) {
@@ -138,14 +153,26 @@ export default function PlaygroundPage() {
           </div>
           <h2 className="text-xl font-bold text-white mb-2">Create a project first</h2>
           <p className="text-[#9A9A9A] text-sm mb-8 max-w-sm mx-auto">
-            You need a project before you can test notifications in the playground.
+            Name a project, and you can send a test notification to it from this page.
           </p>
-          <Link
-            href="/dashboard/projects"
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm"
+          <Button
+            ref={createTrigger}
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="h-auto rounded-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] px-6 py-2.5 text-sm font-semibold text-black"
           >
-            Go to Projects <ArrowRight size={15} />
-          </Link>
+            <Plus size={18} aria-hidden="true" className="mr-1.5" />
+            Create a project
+          </Button>
+          <CreateProjectDialog
+            open={createOpen}
+            onOpenChange={setCreateOpen}
+            onCreated={(createdId) => {
+              focusComposer.current = true
+              setChosenProjectId(createdId)
+            }}
+            restoreFocus={() => createTrigger.current?.focus()}
+          />
         </div>
       </div>
     )
@@ -189,7 +216,7 @@ export default function PlaygroundPage() {
                     {...fieldProps("projectId")}
                     required
                     value={projectId}
-                    onChange={(e) => setProjectId(e.target.value)}
+                    onChange={(e) => setChosenProjectId(e.target.value)}
                     className="w-full bg-[#0F0F11] border border-white/10 text-white rounded-xl h-11 px-3 text-sm aria-invalid:border-destructive"
                   >
                     <option value="" disabled>Select a project</option>
@@ -205,6 +232,7 @@ export default function PlaygroundPage() {
                   </label>
                   <Textarea
                     {...fieldProps("content", true)}
+                    ref={contentInput}
                     required
                     value={content}
                     onChange={(e) => setContent(e.target.value.slice(0, 280))}

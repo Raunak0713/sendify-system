@@ -18,7 +18,7 @@ import { startRelay } from "./relay-fixture"
 
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }))
 vi.mock("convex/nextjs", () => ({ fetchAction: vi.fn(), fetchMutation: vi.fn() }))
-vi.mock("convex/react", () => ({ useQuery: vi.fn() }))
+vi.mock("convex/react", () => ({ useMutation: vi.fn(), useQuery: vi.fn() }))
 
 afterEach(() => {
   vi.unstubAllEnvs()
