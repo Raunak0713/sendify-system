@@ -7,6 +7,28 @@ import { collectSources, docs } from "./docs.mjs";
 
 const slug = (heading) => heading.toLowerCase().replace(/[`'’.,?()]/g, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+/** Pictures that come in a light and a dark version, in the order of the page. */
+export function themedImages(prose) {
+  const images = [...prose.matchAll(/<img\b[^>]*>/g)].map(([tag]) =>
+    Object.fromEntries([...tag.matchAll(/(\w+)="([^"]*)"/g)].map(([, name, value]) => [name, value])));
+  const dark = images.filter(({ className }) => className === "hidden dark:block");
+  return images.filter(({ className }) => className === "block dark:hidden")
+    .map(({ src, alt }, index) => ({ light: src, dark: dark[index]?.src, alt, darkAlt: dark[index]?.alt }));
+}
+
+function checkImages({ path, prose }, root) {
+  const name = relative(root, path);
+  const found = [];
+  for (const [tag] of prose.matchAll(/<img\b[^>]*>/g)) {
+    if (!/\balt="/.test(tag)) found.push(`${name} has a picture without alt text`);
+  }
+  for (const { light, dark, alt, darkAlt } of themedImages(prose)) {
+    if (!dark) found.push(`${name} shows ${light} without a dark version`);
+    else if (alt !== darkAlt) found.push(`${name} describes ${light} and ${dark} differently`);
+  }
+  return found;
+}
+
 /** Returns problems that name the file to fix. `linked` collects the external addresses that were found. */
 function checkLinks({ path, prose }, anchors, linked, root) {
   const name = relative(root, path);
@@ -74,7 +96,7 @@ export async function checkStructure(root = docs) {
   }));
   const linked = new Set();
   for (const source of sources.values()) {
-    problems.push(...checkLinks(source, anchors, linked, root), ...await checkMdx(source, root));
+    problems.push(...checkImages(source, root), ...checkLinks(source, anchors, linked, root), ...await checkMdx(source, root));
     if (/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/i.test([source.prose, ...source.fences.map(({ code }) => code)].join("\n"))) {
       problems.push(`${relative(root, source.path)} contains an email address. Examples use opaque account IDs`);
     }

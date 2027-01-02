@@ -22,6 +22,8 @@ const mistakes = [
   [edit("docs.json", '"theme",', '"theme"'), "docs.json is not valid JSON"],
   [edit("docs.json", "/favicon_light.svg", "/favicon_missing.svg"), "docs.json uses /favicon_missing.svg, which does not exist"],
   [edit("introduction.mdx", "/images/feed/notifications-light.png", "/images/missing.png"), "introduction.mdx uses /images/missing.png, which does not exist"],
+  [append("theme.mdx", '<img src="/favicon_light.svg" />'), "theme.mdx has a picture without alt text"],
+  [edit("introduction.mdx", 'alt="The open feed', 'alt="Sendify light logo. The open feed'), "introduction.mdx describes /images/feed/notifications-light.png and"],
   [append("theme.mdx", "<Card>"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "{1 +}"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "```ts"), /^theme\.mdx:\d+ opens a code block that never closes/],
