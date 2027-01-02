@@ -3,36 +3,61 @@
   "theme": "linden",
   "name": "Sendify",
   "colors": {
-    "primary": "#EA580C",  
-    "light": "#FB923C",    
-    "dark": "#C2410C"      
-},
+    "primary": "#EA580C",
+    "light": "#FB923C",
+    "dark": "#C2410C"
+  },
   "navigation": {
     "tabs": [
       {
         "tab": "Guides",
         "groups": [
           {
-            "group": "Get Started",
+            "group": "Start here",
             "pages": [
               "introduction",
-              "quickstart",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Add Sendify to your app",
+            "pages": [
               "installation",
               "react",
               "component",
               "send-notification",
               "testing",
-              "production",
-              "example-1",
-              "example-2",
+              "production"
+            ]
+          },
+          {
+            "group": "Change how the feed looks",
+            "pages": [
               "theme",
-              "feed-states",
+              "feed-states"
+            ]
+          },
+          {
+            "group": "Examples",
+            "pages": [
+              "example-1",
+              "example-2"
+            ]
+          },
+          {
+            "group": "Keys, data, and hosting",
+            "pages": [
               "credentials",
               "data",
-              "self-hosting",
+              "self-hosting"
+            ]
+          },
+          {
+            "group": "Limits, errors, and versions",
+            "pages": [
+              "reference",
               "versions",
-              "release-notes",
-              "reference"
+              "release-notes"
             ]
           }
         ]
