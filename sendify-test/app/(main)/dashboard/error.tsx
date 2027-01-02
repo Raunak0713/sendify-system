@@ -8,7 +8,7 @@ export default function DashboardError({ reset }: { reset: () => void }) {
       title="This page could not load"
       message="Your projects and notifications are unchanged."
       reset={reset}
-      back={{ href: "/dashboard/projects", label: "Back to projects" }}
+      back={{ href: "/", label: "Back to the inbox" }}
     />
   );
 }

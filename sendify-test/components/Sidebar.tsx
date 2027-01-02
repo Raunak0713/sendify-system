@@ -8,9 +8,9 @@ import Link from "next/link";
 
 export const sidebarItems = [
   {
-    label: "Projects",
+    label: "Dashboard",
     icon: LayoutDashboard,
-    link: "/dashboard/projects",
+    link: "/dashboard",
   },
 ];
 

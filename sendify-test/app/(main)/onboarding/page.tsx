@@ -15,7 +15,7 @@ const OnboardingPage = async () => {
 
   await fetchMutation(api.owner.createOwner, {}, { token, url: getDemoConvexUrl() });
 
-  redirect("/dashboard/projects");
+  redirect("/");
 };
 
 export default OnboardingPage;
