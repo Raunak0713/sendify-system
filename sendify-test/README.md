@@ -20,6 +20,16 @@ npm run dev
 
 To use other ports, set `PORT` for the app and `SENDIFY_SANDBOX_URL` for the sandbox, such as `PORT=3100 SENDIFY_SANDBOX_URL=http://127.0.0.1:4110 npm run dev`.
 
+## Start again with an empty inbox
+
+Everything the example stores is in memory or in one browser cookie, so a reset can't touch real data.
+
+| To reset | Do this | You should see |
+| --- | --- | --- |
+| Every inbox and send | Press Ctrl+C, then run `npm run dev` again and reload the page | The bell shows no count, and the feed shows **No notifications yet**. |
+| Only your visitor | Open the page in a new private window, or delete the `example-visitor` cookie | A new made-up recipient with an empty inbox. Other windows keep theirs. |
+| The installed packages and build | Stop the example, delete `node_modules` and `.next` in this folder, and run `npm run setup` | `Ready. Start the example with npm run dev.` |
+
 ## What is example code and what is the product
 
 | Part | Where it comes from |
@@ -57,6 +67,24 @@ If you want a hosted demo, build it from the guides with its own project and acc
 npm run verify
 ```
 
-This lints, type-checks, tests the sandbox, builds the app with other computers blocked, and runs the built app in Chrome. CI runs the same command. Set `SDK_CHROMIUM_EXECUTABLE_PATH` to use a browser other than the installed Chrome.
+It needs no `.env` file, key, or account. CI runs the same commands from a clean checkout, in `.github/workflows/demo-sdk-consumer.yml`. Each step starts its own sandbox with made-up visitors and removes it afterwards, so you can run the steps again in any order. Set `SDK_CHROMIUM_EXECUTABLE_PATH` to use a browser other than the installed Chrome.
+
+| Step in `verify` | What it checks | What it prints when it passes |
+| --- | --- | --- |
+| `npm run lint`, `npm run typecheck` | The code, without running it | No errors |
+| `npm run test:sandbox` | The sandbox's answers, limits, and expiry | `fail 0` |
+| `node tests/build-offline.mjs` | A production build with other computers blocked | The list of routes |
+| `npm run test:browser` | The built app in Chrome | `fail 0` |
+
+To repeat the steps under [Run it](#run-it) automatically, stop the example and run `node tests/readme.mjs`. It ends with `The README's steps sent and showed a notification, then stopped cleanly.`
+
+If a step fails, run `npm run setup` first. These messages mean that the setup is at fault, and not the change you are checking:
+
+| Message | What to do |
+| --- | --- |
+| `This example needs the SDK built from this repository.` | The SDK from npm is installed. Run `npm run setup`. |
+| `is in use. Stop the other program` | Another copy is running. Stop it, or [use other ports](#run-it). |
+| An `EBADENGINE` warning while packages install | Use the Node.js version in `.node-version`. |
+| `Chromium distribution 'chrome' is not found` | Install Chrome, or set `SDK_CHROMIUM_EXECUTABLE_PATH`. |
 
 Automated checks can't judge how a screen reader sounds. After a visible change, also send and dismiss a notification with VoiceOver or NVDA, and repeat it at 200% browser zoom.
