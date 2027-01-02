@@ -17,7 +17,7 @@ it("states the use case, walks through it, and links each capability to a page t
 
   const walkthrough = within(screen.getByRole("region", { name: "From new project to first notification" }))
   expect(walkthrough.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
-    "1. Create a project", "2. Send from your server", "3. Your user sees it",
+    "Create a project", "Send from your server", "Your user sees it",
   ])
 
   const capabilities = within(screen.getByRole("region", { name: "What you get" })).getAllByRole("listitem")

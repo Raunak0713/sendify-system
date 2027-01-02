@@ -1,6 +1,8 @@
 import Link from "next/link"
+import { Logo } from "./Logo"
 
 const links = [
+  { title: "Docs", href: "https://docs.sendify.100xbuild.com" },
   { title: "Privacy Policy", href: "/privacy" },
   { title: "Terms & Conditions", href: "/terms" },
   { title: "Refund Policy", href: "/refund" },
@@ -10,33 +12,25 @@ const links = [
 
 export default function Footer() {
   return (
-    <footer className="border-t border-white/5 bg-[#0d0d0f]">
-      <div className="max-w-6xl mx-auto px-6 py-12">
-        <div className="flex flex-col md:flex-row justify-between items-center gap-6">
-          <div>
-            <Link href="/" className="flex items-center gap-2 mb-2">
-              <div className="w-7 h-7 bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-md flex items-center justify-center text-black font-bold text-xs">
-                S
-              </div>
-              <span className="font-bold gradient-text">Sendify</span>
-            </Link>
-            <p className="text-sm text-[#9A9A9A]">Real-time notifications for modern apps</p>
-          </div>
-          <div className="flex flex-wrap justify-center gap-x-6 gap-y-2">
+    <footer className="border-t-2">
+      <div className="mx-auto flex max-w-[90rem] flex-col gap-6 px-5 py-10 sm:px-10">
+        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <Link href="/" className="inline-flex min-h-11 w-fit items-center rounded-control">
+            <Logo />
+          </Link>
+          <nav aria-label="Footer" className="-mx-2 flex flex-wrap gap-x-3">
             {links.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
-                className="text-sm text-[#9A9A9A] hover:text-white transition-colors"
+                className="inline-flex min-h-11 items-center rounded-control px-2 font-medium hover:underline hover:underline-offset-4"
               >
                 {link.title}
               </Link>
             ))}
-          </div>
+          </nav>
         </div>
-        <div className="mt-8 pt-6 border-t border-white/5 text-center text-xs text-[#9A9A9A]/50">
-          &copy; {new Date().getFullYear()} Sendify. All rights reserved.
-        </div>
+        <p className="text-soft">&copy; {new Date().getFullYear()} Sendify. All rights reserved.</p>
       </div>
     </footer>
   )
