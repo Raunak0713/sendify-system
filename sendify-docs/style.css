@@ -1,0 +1,21 @@
+/* Mintlify loads this file on every page. Colors come from docs.json. */
+
+/* A thicker ring than the theme's one pixel, in the same checked color. */
+:focus-visible {
+  outline: 2px solid rgb(var(--primary)) !important;
+  outline-offset: 2px;
+}
+
+.dark :focus-visible {
+  outline-color: rgb(var(--primary-light)) !important;
+}
+
+/* The theme's copy button is too faint on a light background. */
+html:not(.dark) button[aria-label^="Copy the contents"] {
+  color: #57534e;
+}
+
+/* Scrolling areas, such as code, would clip a ring drawn outside them. */
+[tabindex="0"]:focus-visible {
+  outline-offset: -2px;
+}
