@@ -1,0 +1,7 @@
+{
+  "accounts": [
+    { "id": "acct_7k2m9x", "interests": ["home", "music"] },
+    { "id": "acct_4t8q1c", "interests": ["home", "music", "food"] },
+    { "id": "acct_9w3n5r", "interests": [] }
+  ]
+}

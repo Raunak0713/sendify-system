@@ -5,6 +5,46 @@ description: "Notify interested users when an auction goes live."
 
 This example adds a route to a Next.js app. A signed-in seller posts an auction, Prisma saves it, and every user who follows its category is notified.
 
+<Info>
+  **Runnable example.** This repository's tests run this route in Next.js with made-up accounts and a database in memory. Nothing connects to a real database or to Sendify.
+</Info>
+
+## What you need
+
+| You supply | For this example |
+| --- | --- |
+| A Next.js 15 app with the sender | Follow [Installation](/installation). |
+| A database | Any database that Prisma supports with string lists, such as PostgreSQL, and its `DATABASE_URL` |
+| Packages | `npm install @prisma/client@6`, and `npm install --save-dev prisma@6` |
+| Sign-in | Your own session check, in `lib/currentSeller.ts` below |
+| A feed for the recipients | Follow [Notification feed](/component). |
+
+Add these models to your Prisma schema, then run `npx prisma migrate dev`.
+
+```prisma prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Auction {
+  id       String @id @default(cuid())
+  title    String
+  category String
+}
+
+model User {
+  id        String   @id
+  interests String[]
+}
+```
+
+The user ID is the opaque account ID that your [feed](/component) uses.
+
 ## Connect your accounts and database
 
 The route asks these two files who the seller is and where auctions are stored. Replace the first with your own session and permission check.
@@ -25,8 +65,6 @@ import { PrismaClient } from "@prisma/client";
 
 export const db = new PrismaClient();
 ```
-
-This example expects an `Auction` with a string ID and a `User` with a string ID and an `interests` string array. The user ID is the opaque account ID that your [feed](/component) uses.
 
 ## Create the auction and notify users
 

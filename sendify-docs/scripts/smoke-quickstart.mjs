@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { app, collectSources, docs, writeAuctionFixture, writeExamples } from "./docs.mjs";
+import { app, collectSources, docs, exampleAccounts, writeAuctionFixture, writeExamples } from "./docs.mjs";
 
 const { chromium } = createRequire(join(app, "package.json"))("playwright-core");
 const relayEntry = join(docs, "../sendify-socket/dist/server.js");
@@ -260,7 +260,7 @@ try {
   assert.deepEqual(await postAuction({ title: "Boat", category: "boats" }), { status: 201, body: { auction: { id: "auction-1", title: "Boat", category: "boats" } } });
   assert.equal(notifications.length, 2, "An auction without followers sent a notification");
   assert.deepEqual(await postAuction(lamp), { status: 201, body: { auction: { id: "auction-2", ...lamp } } });
-  assert.deepEqual(notifications[0].userIds, ["fixture-collector", "fixture-decorator"]);
+  assert.deepEqual(notifications[0].userIds, exampleAccounts.filter(({ interests }) => interests.includes("home")).map(({ id }) => id));
   const auctionNotification = notifications.shift();
   assert.equal(auctionNotification.content, "A new auction just went live!");
 

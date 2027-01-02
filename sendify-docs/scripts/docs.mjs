@@ -72,10 +72,13 @@ export function writeExamples(sources) {
   return { origins, problems };
 }
 
+/** Made-up accounts for the auction and event examples. */
+export const exampleAccounts = JSON.parse(readFileSync(join(docs, "fixtures/example-data.json"), "utf8")).accounts;
+
 /** Replaces the auction example's database and session check with an app that runs in memory. */
 export function writeAuctionFixture() {
   writeFileSync(join(app, "lib/db.ts"), `import "server-only";
-const users = [{ id: "fixture-collector", interests: ["art", "home"] }, { id: "fixture-decorator", interests: ["home"] }];
+const users: { id: string; interests: string[] }[] = ${JSON.stringify(exampleAccounts)};
 const auctions: { id: string; title: string; category: string }[] = [];
 export const db = {
   auction: { create: async ({ data }: { data: { title: string; category: string } }) => {

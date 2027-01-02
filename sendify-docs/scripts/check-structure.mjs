@@ -28,6 +28,7 @@ const mistakes = [
   [append("theme.mdx", "## That's it"), 'theme.mdx has the vague heading "That\'s it"'],
   [append("theme.mdx", "## Use it in your app"), 'theme.mdx repeats the heading "Use it in your app"'],
   [(root) => writeFileSync(join(root, "images/old.png"), ""), "images/old.png is not used by docs.json or any page"],
+  [edit("example-1.mdx", "**Runnable example.**", "**Note.**"), "example-1.mdx doesn't say whether the example is runnable or illustrative"],
   [append("theme.mdx", "<Card>"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "{1 +}"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "```ts"), /^theme\.mdx:\d+ opens a code block that never closes/],
