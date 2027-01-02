@@ -30,6 +30,7 @@ type RelayOptions = {
   authorizePublication: (publication: Publication) => Promise<boolean>
   publicationBudget?: PublicationBudgetOptions
   serviceVersion?: string
+  revision?: string
 }
 
 // Packets that Engine.IO holds while the transport is still writing earlier ones.
@@ -106,7 +107,7 @@ const handlePublicationError: ErrorRequestHandler = (error: unknown, _req, res, 
 
 export function createRelay({
   publisherToken, frontendOrigin, requireBrowserOrigin = false, resolveRecipient, authorizePublication, publicationBudget,
-  serviceVersion = "unversioned",
+  serviceVersion = "unversioned", revision = "unknown",
 }: RelayOptions) {
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
   const browserOrigins = readBrowserOrigins(frontendOrigin, requireBrowserOrigin)
@@ -210,7 +211,7 @@ export function createRelay({
   })
 
   app.get("/livez", (_req, res) => {
-    res.set("Cache-Control", "no-store").json({ status: "live" })
+    res.set("Cache-Control", "no-store").json({ status: "live", version: serviceVersion, revision })
   })
   app.get("/readyz", (_req, res) => {
     const ready = server.listening && !draining

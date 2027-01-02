@@ -1,0 +1,39 @@
+name: Relay release
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["sendify-socket/**", ".github/workflows/relay-release.yml"]
+  push:
+    branches: [main]
+    paths: ["sendify-socket/**", ".github/workflows/relay-release.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-socket/.node-version
+          cache: npm
+          cache-dependency-path: sendify-socket/package-lock.json
+      - name: Package the commit from its lockfile
+        run: node sendify-socket/scripts/package-release.mjs "$RUNNER_TEMP/relay-release"
+      - name: Start the packaged relay
+        run: |
+          node sendify-socket/scripts/verify-release.cjs "$RUNNER_TEMP"/relay-release/*.tar.gz
+          cat "$RUNNER_TEMP"/relay-release/*.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sendify-relay-${{ github.sha }}
+          path: ${{ runner.temp }}/relay-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90

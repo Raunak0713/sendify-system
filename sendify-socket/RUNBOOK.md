@@ -21,7 +21,7 @@ send creates a second notification and uses quota.
 
 ## Identify the problem
 
-1. Request `GET /livez` and `GET /readyz` on the relay.
+1. Request `GET /livez` and `GET /readyz` on the relay. `/livez` names the running revision.
 2. Find the latest `notification-relay-metrics` line and its
    [alerts](README.md#metrics-and-alerts).
 3. Check the time of the last relay, Convex, and dashboard deployment.
@@ -60,8 +60,12 @@ doesn't help while Convex is unavailable.
 
 ## Bad release
 
-1. Redeploy the last revision that passed the **Dashboard send contract** workflow.
-   The relay has no stored state to migrate back.
+1. Deploy the previous release: the revision you wrote down
+   [before deploying](README.md#deploy-a-release), or the newest earlier one that
+   passed the **Relay release** and **Dashboard send contract** workflows. Start its
+   archive, or use the host's rollback. On Render, **Rollback** reuses the earlier
+   build and turns automatic deploys off. The relay has no stored state to migrate
+   back. Confirm the result with the `revision` in `GET /livez`.
 2. If the release changed the [publication format](README.md#publication-format),
    roll back the Convex functions first, so the older relay never receives a version
    it rejects.

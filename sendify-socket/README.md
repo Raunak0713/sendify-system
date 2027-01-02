@@ -73,7 +73,7 @@ To roll back, reverse the order: first the Convex dispatcher, then the relay.
 
 | Endpoint | Response |
 | --- | --- |
-| `GET /livez` | `200` while the process can answer requests. |
+| `GET /livez` | `200` while the process can answer requests, with the running `version` and `revision`. |
 | `GET /readyz` | `200` when the relay accepts work. `503` once shutdown starts. |
 
 On `SIGTERM` or `SIGINT` the relay fails readiness, refuses new publications and
@@ -81,6 +81,56 @@ subscriptions with a retryable error, and waits up to 5 seconds for publications
 it already admitted. It then closes the connections at the transport, so clients
 reconnect with backoff and recover missed notifications from history. The process
 exits within 10 seconds.
+
+## Build and deploy
+
+These settings are the same in every environment. The values that differ are under
+[Bootstrap configuration](#bootstrap-configuration).
+
+| Setting | Value |
+| --- | --- |
+| Runtime | The Node.js version in [`.node-version`](.node-version) |
+| Build | `npm ci --legacy-peer-deps && npm run build`, from `package-lock.json` |
+| Start | `node dist/server.js` |
+| Readiness check | `GET /readyz` |
+| Instances | One. See [More than one relay process](RUNBOOK.md#more-than-one-relay-process). |
+| Time between `SIGTERM` and a forced stop | At least 10 seconds |
+
+### Release archive
+
+The **Relay release** workflow runs when the relay changes. It packages the commit
+with its compiled code, production dependencies, and a `release.json` that records the
+version, commit, runtime, and lockfile digest. It then starts the relay from that
+archive, publishes once, stops it, and uploads the archive as
+`sendify-relay-<commit>`. GitHub keeps it for 90 days. To make the same archive from
+any commit, check it out with that Node.js version and run:
+
+```sh
+npm run release:package -- /tmp/relay-release
+npm run release:verify -- /tmp/relay-release/sendify-relay-<commit>.tar.gz
+```
+
+### Deploy a release
+
+1. Choose a commit on `main` whose **Relay release** and **Dashboard send contract**
+   workflows passed. Check the [release order](#change-the-format) if the publication
+   format changed.
+2. Write down the revision that `GET /livez` returns now. That is the release to go
+   back to.
+3. Deploy the commit.
+   - On a host that runs files, check the archive against its `.sha256` file, extract
+     it into a new directory, and start it with the settings above. Keep the previous
+     directory.
+   - On a host that builds from Git, such as Render, set the root directory to
+     `sendify-socket` and use the build and start commands above. Deploy that exact
+     commit and leave automatic deploys off. Set `NODE_VERSION` to the value in
+     `.node-version` if the host doesn't read the file.
+4. Wait for `GET /readyz` to return `200`, and confirm that `GET /livez` returns the
+   commit you deployed. `unknown` means that the host supplied neither a
+   `release.json` nor `RENDER_GIT_COMMIT`.
+5. [Confirm recovery](RUNBOOK.md#confirm-recovery) with a synthetic recipient.
+
+To go back, follow [Bad release](RUNBOOK.md#bad-release).
 
 See [Relay recovery](RUNBOOK.md) for outages, rollbacks, and the replacement drill.
 

@@ -31,7 +31,9 @@ test("the compiled relay becomes ready, publishes with a traceable log, and exit
   try {
     relay = await startCompiledRelay(convex.origin)
     assert.ok(relay.output().startsWith(`Socket relay ${version} starting in test\n`))
-    assert.equal((await fetch(`${relay.origin}/livez`)).status, 200)
+    const live = await fetch(`${relay.origin}/livez`)
+    assert.equal(live.status, 200)
+    assert.deepEqual(await live.json(), { status: "live", version, revision: "unknown" })
     const ready = await fetch(`${relay.origin}/readyz`)
     assert.equal(ready.status, 200)
     assert.deepEqual(await ready.json(), { status: "ready" })

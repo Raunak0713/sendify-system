@@ -3,6 +3,7 @@ import { join } from "node:path"
 import dotenv from "dotenv"
 import { readRelayConfig } from "./config"
 import { createRelay, type RecipientScope } from "./relay"
+import { readRevision } from "./release"
 
 dotenv.config()
 
@@ -26,8 +27,11 @@ async function convexAction<T>(path: string, args: object, deadline: number): Pr
 
 const { version: serviceVersion } = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf8")) as { version: string }
 
+const revision = readRevision(process.env)
+
 const { server, drain, reportMetrics } = createRelay({
   serviceVersion,
+  revision,
   publisherToken,
   frontendOrigin: config.frontendOrigin,
   requireBrowserOrigin: config.requireBrowserOrigin,
@@ -43,6 +47,7 @@ server.listen(config.port, config.host, () => {
   const address = server.address()
   if (address && typeof address === "object") {
     console.info(`Socket relay ${serviceVersion} starting in ${process.env.NODE_ENV}`)
+    console.info(`Socket relay revision ${revision}`)
     console.info(`Socket relay listening on port ${address.port}`)
   }
 })
@@ -51,7 +56,7 @@ server.listen(config.port, config.host, () => {
 const metricsIntervalMs = 60_000
 function logMetrics() {
   const report = reportMetrics()
-  const entry = { operation: "notification-relay-metrics", serviceVersion, ...report }
+  const entry = { operation: "notification-relay-metrics", serviceVersion, revision, ...report }
   // Console inspection hides nested values, and log tools read JSON.
   if (report.alerts.length > 0) console.warn(JSON.stringify(entry))
   else console.info(JSON.stringify(entry))

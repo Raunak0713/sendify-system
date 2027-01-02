@@ -40,8 +40,8 @@ function sessionToken(projectId, developerUserId) {
   return `${projectId}_${developerUserId}_`.padEnd(43, "x")
 }
 
-async function startCompiledRelay(convexOrigin, nodeArgs = []) {
-  const relay = spawn(process.execPath, [...nodeArgs, require.resolve("../../dist/server")], {
+async function startCompiledRelay(convexOrigin, nodeArgs = [], entry = require.resolve("../../dist/server")) {
+  const relay = spawn(process.execPath, [...nodeArgs, entry], {
     cwd: __dirname,
     env: {
       NODE_ENV: "test",
