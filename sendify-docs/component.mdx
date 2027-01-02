@@ -84,7 +84,7 @@ A message that depends on a count or a notification is a function, so you can ap
 
 `onError` receives a `code`, and the HTTP `status` and `requestId` when the API answered. It never receives a credential, an address, or notification text, so you can send it to your logs. Include the `requestId` when you [ask for support](/reference#get-support).
 
-## Mounting
+## When the feed connects
 
 - The feed is a client component. In Next.js, render it from a file that starts with `"use client"`, as above. In a plain React app, omit that line and use the same component.
 - It renders a closed bell. History loads when the feed mounts, and the panel opens when the user selects the bell.

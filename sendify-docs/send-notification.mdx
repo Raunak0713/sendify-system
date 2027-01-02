@@ -3,6 +3,8 @@ title: "Send Notifications"
 description: "Send notifications from a trusted server operation."
 ---
 
+## Send from a server operation
+
 After [configuring the sender](/installation), call it from your trusted server operation. Authenticate and authorize the action in your application before calling the helper. Resolve recipients from your application's records using their opaque account IDs in the configured project.
 
 ```ts lib/notifyAuction.ts
@@ -23,6 +25,8 @@ export async function notifyAuction(recipientIds: string[], auctionId: string) {
   );
 }
 ```
+
+## Choose what to send
 
 For a notification without a button, omit the button text and URL.
 

@@ -5,6 +5,8 @@ description: "Notify interested users when an auction goes live."
 
 Use the [configured sender](/installation) from a trusted Next.js server operation that has already checked the caller's permission to create an auction. Pass your generated Prisma client as `db`. This example expects an `Auction` with a string ID and a `User` with a string ID and an `interests` string array.
 
+## Create the auction and notify users
+
 ```ts lib/createAuction.ts
 import type { PrismaClient } from "@prisma/client";
 import { notifyAuction } from "@/lib/notifyAuction";
@@ -27,6 +29,8 @@ export async function createAuction(db: PrismaClient, title: string, category: s
   return auction;
 }
 ```
+
+## How it behaves
 
 This recipe reuses `notifyAuction` and `sendWithRetry` from [Send Notifications](/send-notification). The link comes from your configured app origin, and the idempotency key comes from the auction ID. A timeout can therefore be retried without creating another auction or notification. For more than 100 interested users, [send in batches](/reference#send-fields).
 

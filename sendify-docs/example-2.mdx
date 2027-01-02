@@ -5,6 +5,8 @@ description: "Notify interested users when a MongoDB-backed event goes live."
 
 Install `mongodb` in your Next.js app and set `MONGO_URI` in the server environment alongside the [Sendify settings](/installation). Call this helper only after your server has authorized event creation. The `users` collection stores the opaque Sendify routing ID as `accountId` and category subscriptions as an `interests` string array.
 
+## Create the event and notify users
+
 ```ts lib/createEvent.ts
 import { MongoClient } from "mongodb";
 import { sendify } from "@/lib/sendify";
@@ -42,6 +44,8 @@ export async function createEvent(title: string, category: string) {
   return event.insertedId;
 }
 ```
+
+## How it behaves
 
 `sendWithRetry` comes from [Send Notifications](/send-notification#recover-from-an-uncertain-result). The event ID keeps every retry tied to one event and one notification.
 
