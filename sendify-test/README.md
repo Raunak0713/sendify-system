@@ -22,3 +22,10 @@ Open [http://localhost:3000](http://localhost:3000). `npm run dev` also starts t
 The real API and relay live in [`../sendify-dashboard`](../sendify-dashboard) and [`../sendify-socket`](../sendify-socket). `npm run test:demo` in `sendify-dashboard` runs the same exchange against them and against the sandbox, and fails if an answer differs. The one intended difference is that the sandbox issues a session to anyone with its made-up send key, and the real API only to the signed-in project owner. [Issue a session](../sendify-docs/quickstart.mdx) shows the real route.
 
 The example is tested with Next.js 15.5.31, React 19, and the SDK, API, and relay from the same commit.
+
+## How long data is kept
+
+| Item | Value |
+| --- | --- |
+| Notification text and retry keys | In memory. Deleted an hour after the send, or when the sandbox stops. Dismissing a notification deletes its text immediately. |
+| Inbox sessions | In memory. Deleted within a minute of expiring, one hour after they are issued. |

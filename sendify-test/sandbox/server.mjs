@@ -9,6 +9,9 @@ import { projectId, sendKey } from "./config.mjs";
 
 const pageSize = 25;
 const sessionLifetime = 60 * 60_000;
+// README.md states these limits.
+export const retention = 60 * 60_000;
+const sweepInterval = 60_000;
 
 const text = (value, limit) => typeof value === "string" && value.trim().length > 0 && value.length <= limit;
 const optionalText = (value, limit) => value === undefined || text(value, limit);
@@ -23,6 +26,16 @@ export async function startSandbox({ port = 0, allowOrigin }) {
     const session = typeof token === "string" ? sessions.get(digest(token)) : undefined;
     return session && session.expiresAt > Date.now() ? session : null;
   }
+
+  // A notification holds its own recipients, so deleting it leaves no link behind.
+  function sweep() {
+    const now = Date.now();
+    for (const records of [notifications, sends]) {
+      for (const [id, { createdAt }] of records) if (createdAt + retention <= now) records.delete(id);
+    }
+    for (const [id, { expiresAt }] of sessions) if (expiresAt <= now) sessions.delete(id);
+  }
+  const sweeper = setInterval(sweep, sweepInterval);
 
   function accept({ userIds, content, buttonText, buttonUrl }, key) {
     const request = JSON.stringify([userIds, content, buttonText, buttonUrl]);
@@ -150,7 +163,11 @@ export async function startSandbox({ port = 0, allowOrigin }) {
   await once(server, "listening");
   return {
     origin: `http://127.0.0.1:${server.address().port}`,
+    /** How many records are held, for the retention test. */
     counts: () => ({ notifications: notifications.size, sends: sends.size, sessions: sessions.size }),
-    close: () => io.close(),
+    async close() {
+      clearInterval(sweeper);
+      await io.close();
+    },
   };
 }
