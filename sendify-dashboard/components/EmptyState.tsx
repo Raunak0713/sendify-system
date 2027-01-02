@@ -8,15 +8,16 @@ interface EmptyStateProps {
   action?: ReactNode
 }
 
+/** Goes inside a card, which supplies the outline and color. */
 export function EmptyState({ icon: Icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center py-24 animate-fade-in-up delay-200">
-      <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#FF4D00]/10 to-[#FFC700]/10 flex items-center justify-center mb-6">
-        <Icon className="w-8 h-8 text-[#FFA500]" />
-      </div>
-      <h2 className="text-xl font-bold text-white mb-2">{title}</h2>
-      <p className="text-[#9A9A9A] text-sm mb-8 text-center max-w-sm">{description}</p>
-      {action}
+    <div className="flex flex-col items-center px-6 py-12 text-center">
+      <span aria-hidden="true" className="mb-5 flex size-14 items-center justify-center rounded-control border-2 bg-peach">
+        <Icon className="size-7" />
+      </span>
+      <h2 className="display text-3xl">{title}</h2>
+      <p className="mt-3 max-w-md text-lg">{description}</p>
+      {action && <div className="mt-6">{action}</div>}
     </div>
   )
 }
