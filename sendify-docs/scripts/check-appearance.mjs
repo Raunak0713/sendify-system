@@ -41,6 +41,76 @@ async function checkBrand(page, theme, width) {
   for (const icon of icons) assert.equal((await page.request.get(icon)).status(), 200, icon);
 }
 
+/** The contrast between an element's color, or its focus ring, and the solid color behind it. */
+const contrast = (locator, property) => locator.evaluate((element, property) => {
+  const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  // The canvas turns every CSS color format into numbers, and paints see-through colors over what is behind them.
+  const paint = (colors) => {
+    canvas.clearRect(0, 0, 1, 1);
+    for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); }
+    return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  };
+  const backgrounds = [];
+  for (let parent = element; parent; parent = parent.parentElement) backgrounds.unshift(getComputedStyle(parent).backgroundColor);
+  const luminance = (colors) => paint(colors).map((value) => value / 255)
+    .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const [light, dark] = [luminance(backgrounds), luminance([...backgrounds, getComputedStyle(element)[property]])].sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}, property);
+
+/** Text needs a contrast of 4.5, and icons, underlines, and focus rings need 3. */
+async function checkColors(page, theme) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`${origin}/theme`);
+  const main = page.getByRole("main");
+  const link = main.getByRole("link", { name: "feed setup" });
+  const copy = main.getByRole("button", { name: /^Copy the contents/ }).first();
+  const button = page.getByRole("link", { name: config.navbar.primary.label });
+  const current = page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Themes" });
+  const other = page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Testing" });
+  await current.waitFor();
+  const measured = [];
+  const expectContrast = async (role, locator, property, minimum) => {
+    const ratio = await contrast(locator, property);
+    measured.push(`${role} ${ratio.toFixed(1)}`);
+    assert.ok(ratio >= minimum, `${theme}: ${role} has a contrast of ${ratio.toFixed(2)}, and needs ${minimum}`);
+  };
+  for (const [role, locator] of [["link", link], ["button label", button], ["current page", current], ["other page", other],
+    ["text", main.getByText("The feed is dark unless")]]) await expectContrast(role, locator, "color", 4.5);
+  await expectContrast("link underline", link, "borderBottomColor", 3);
+  await expectContrast("copy icon", copy, "color", 3);
+
+  // Color isn't the only sign of a link or of the page that is open.
+  assert.notEqual(await link.evaluate((element) => getComputedStyle(element).borderBottomWidth), "0px", `${theme}: links have no underline`);
+  assert.equal(await current.getAttribute("aria-current"), "page");
+  const underline = () => link.evaluate((element) => getComputedStyle(element).borderBottomWidth);
+  const resting = await underline();
+  await link.hover();
+  await page.waitForTimeout(300);
+  assert.notEqual(await underline(), resting, `${theme}: a link looks the same under the pointer`);
+
+  // Every control on the page shows a ring when Tab reaches it.
+  const reached = new Set();
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+  for (let presses = 0; presses < 60; presses++) {
+    await page.keyboard.press("Tab");
+    const focused = page.locator(":focus");
+    if (await focused.count() === 0) break;
+    const { name, style, width } = await focused.evaluate((element) => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(element);
+      return { name: element.getAttribute("aria-label") || element.innerText.trim().slice(0, 40), style: outlineStyle, width: parseFloat(outlineWidth) };
+    });
+    assert.ok(style !== "none" && width >= 1, `${theme}: "${name}" shows no focus ring`);
+    const ratio = await contrast(focused, "outlineColor");
+    assert.ok(ratio >= 3, `${theme}: the focus ring on "${name}" has a contrast of ${ratio.toFixed(2)}`);
+    reached.add(name);
+  }
+  for (const name of ["Themes", "Testing", "feed setup", config.navbar.primary.label]) assert.ok(reached.has(name), `${theme}: Tab didn't reach "${name}"`);
+  assert.ok([...reached].some((name) => name.startsWith("Copy the contents")), `${theme}: Tab didn't reach the copy button`);
+  console.log(`${theme}: ${measured.join(", ")}`);
+}
+
 /** The headings and the table of contents follow the guide, and each entry leads to its section. */
 async function checkOutline(page, path) {
   await page.goto(`${origin}/${path}`);
@@ -66,6 +136,7 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     for (const width of [320, 1280]) await checkBrand(page, theme, width);
+    await checkColors(page, theme);
     for (const path of pages) {
       await checkPictures(page, path, theme);
       // The headings don't depend on the theme.

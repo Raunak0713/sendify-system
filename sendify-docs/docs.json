@@ -3,9 +3,9 @@
   "theme": "linden",
   "name": "Sendify",
   "colors": {
-    "primary": "#EA580C",
+    "primary": "#C2410C",
     "light": "#FB923C",
-    "dark": "#C2410C"
+    "dark": "#9A3412"
   },
   "navigation": {
     "tabs": [
