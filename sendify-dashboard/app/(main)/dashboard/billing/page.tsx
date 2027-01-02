@@ -322,7 +322,7 @@ export default function BillingPage() {
             {allocation.toLocaleString("en-IN")} allocated
           </span>
         </div>
-        <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
+        <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden" aria-hidden="true">
           <div
             className="h-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full transition-all duration-700"
             style={{ width: `${usagePercent}%` }}

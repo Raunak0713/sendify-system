@@ -61,6 +61,7 @@ export default function DashboardPage() {
     {
       label: "Total Projects",
       value: projectCount,
+      detail: `of ${projectLimit.toLocaleString("en-IN")} allowed`,
       progress: Math.min((projectCount / Math.max(projectLimit, 1)) * 100, 100),
       icon: Folder,
     },
@@ -72,7 +73,7 @@ export default function DashboardPage() {
     {
       label: "Notifications Charged",
       value: charged,
-      detail: `${Math.floor(usagePercent)}% used`,
+      detail: `${Math.floor(usagePercent)}% of ${allocation.toLocaleString("en-IN")} used`,
       progress: usagePercent,
       icon: Bell,
     },
@@ -107,6 +108,7 @@ export default function DashboardPage() {
               {stat.value.toLocaleString("en-IN")}
             </p>
             {stat.detail && <p className="mt-1 text-sm text-[#9A9A9A]">{stat.detail}</p>}
+            {/* The text above states the count and its limit, so the bar stays decorative. */}
             {stat.progress !== undefined && (
               <div className="mt-3 h-1.5 bg-white/5 rounded-full overflow-hidden" aria-hidden="true">
                 <div

@@ -37,6 +37,7 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   const { projectId } = await owner.mutation(api.project.createProject, { name: "Usage project" })
   const projects = await owner.query(api.project.getAllProjects, {})
   let balance = await owner.query(api.owner.checkExisting, {})
+  let projectLimit = 3
   vi.mocked(useQuery).mockImplementation((reference, _args = {}) =>
     getFunctionName(reference) === getFunctionName(api.owner.checkExisting) ? balance : projects,
   )
@@ -59,7 +60,8 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
     expect(screen.getByText("Total Notification Allocation").nextElementSibling?.textContent).toBe(allocation)
     expect(screen.getByText("Notifications Charged").nextElementSibling?.textContent).toBe(charged)
     expect(screen.getByText("Notifications Remaining").nextElementSibling?.textContent).toBe(remaining)
-    expect(screen.getByText(`${percent}% used`)).toBeVisible()
+    expect(screen.getByText("Notifications Charged").parentElement).toHaveTextContent(`${charged}${percent}% of ${allocation} used`)
+    expect(screen.getByText("Total Projects").parentElement).toHaveTextContent(`1of ${projectLimit} allowed`)
     expect(screen.getByText(`${charged} charged`).parentElement).toHaveTextContent(`of ${allocation} allocated`)
     expect(screen.getByText(`${remaining} notifications remaining`)).toBeVisible()
   }
@@ -85,6 +87,11 @@ it("shows the same allocation, charges, and remaining quota through fulfillment"
   expectUsage("5,000", "4,999", "1", "99")
   await expect(owner.action(api.notification.sendNotifications, send)).resolves.toEqual({ error: "SEND_LIMIT" })
   await expect(owner.query(api.notification.getNotificationsByProject, { projectId })).resolves.toEqual([])
+
+  projectLimit = 5
+  await backend.run(({ db }) => db.patch(ownerId, { maxProjects: projectLimit }))
+  await refresh()
+  expectUsage("5,000", "4,999", "1", "99")
 
   const fulfillmentToken = "usage-fixture-fulfillment-token"
   const receipt = "usage-fixture-receipt"
