@@ -129,6 +129,44 @@ export const getProjectBulkAudience = query({
   },
 })
 
+// Each count stops here, so one busy project cannot make the dashboard read its whole history.
+export const PROJECT_STATS_LIMIT = 500
+
+/** Totals for the records that the project still holds. Older history expires, as described in README.md. */
+export const getProjectStats = query({
+  args: { projectId: v.id("projects") },
+  returns: v.union(v.null(), v.object({
+    accepted: v.number(),
+    acceptedIsPartial: v.boolean(),
+    recipients: v.number(),
+    recipientsIsPartial: v.boolean(),
+    lastSentAt: v.optional(v.number()),
+  })),
+  handler: async (ctx, { projectId }) => {
+    if (!(await getOwnedProject(ctx, projectId))) return null
+
+    const notifications = await ctx.db.query("notifications")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .order("desc")
+      .take(PROJECT_STATS_LIMIT + 1)
+    // One extra row covers the setup recipient, which is not one of the project's own.
+    const members = await ctx.db.query("members")
+      .withIndex("by_projectId", (q) => q.eq("projectId", projectId))
+      .take(PROJECT_STATS_LIMIT + 2)
+    const setupRecipient = getProjectSetupRecipient(projectId)
+    const recipients = members.filter((member) => member.developerUserId !== setupRecipient).length
+
+    return {
+      accepted: notifications.slice(0, PROJECT_STATS_LIMIT)
+        .reduce((total, { acceptedRecipientCount = 0 }) => total + acceptedRecipientCount, 0),
+      acceptedIsPartial: notifications.length > PROJECT_STATS_LIMIT,
+      recipients: Math.min(recipients, PROJECT_STATS_LIMIT),
+      recipientsIsPartial: recipients > PROJECT_STATS_LIMIT,
+      lastSentAt: notifications[0]?._creationTime,
+    }
+  },
+})
+
 export const issueSendKey = action({
   args: { projectId: v.id("projects"), expectedVersion: v.number() },
   returns: v.object({ apiKey: v.string() }),
