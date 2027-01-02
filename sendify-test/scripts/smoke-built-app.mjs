@@ -128,11 +128,9 @@ try {
     assert.equal((await fetch(new URL(source, appOrigin))).status, 200, `Missing browser bundle ${source}`);
   }
 
-  const onboarding = await fetch(`${appOrigin}/onboarding`, { redirect: "manual" });
-  assert.equal(onboarding.status, 307, "Signed-out onboarding did not redirect");
-  const signIn = new URL(onboarding.headers.get("location"), appOrigin);
-  assert.equal(signIn.pathname, "/sign-in");
-  assert.equal(signIn.searchParams.get("redirect_url"), `${appOrigin}/onboarding`);
+  for (const path of ["/dashboard", "/dashboard/projects", "/onboarding"]) {
+    assert.equal((await fetch(`${appOrigin}${path}`)).status, 404, `${path} still answers a signed-out visitor`);
+  }
 
   const post = async (path, body, signedIn = true) => {
     const response = await fetch(`${appOrigin}/api/v1/${path}`, {
