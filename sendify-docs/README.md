@@ -28,6 +28,20 @@ Code that appears on more than one page lives in `snippets/` and is imported by 
 
 Give every TypeScript example a file name after the language, such as `ts lib/sendify.ts`. The check writes each example to that path in `fixtures/app` and compiles it there.
 
+## Replace a brand asset
+
+Each asset has one source. Replace that file and keep its name, size, and background, so nothing else needs to change.
+
+| Where readers see it | Source | Size and background | Description |
+| --- | --- | --- | --- |
+| Header, light theme | `logo/light.svg` | 280 by 80, transparent, dark text | Added by Mintlify from the site's name |
+| Header, dark theme | `logo/dark.svg` | 280 by 80, transparent, light text | The same |
+| Browser tab, both themes | `favicon.svg` | 64 by 64, black with a white edge | None |
+| Links, buttons, and the current page | `colors` in `docs.json`: `primary` for the light theme, `light` for the dark theme | Text on the page background | None |
+| Pictures of the feed | `images/feed`, made by `capture-feed.mjs --write`. Don't edit them by hand. | 452 wide at double density, one for each theme | In the guide that shows them |
+
+The dashboard has its own copies of the logo in `sendify-dashboard/public`. Change both in a rebrand. `check-structure.mjs` fails for a missing or unused asset, and `check-appearance.mjs` fails if a theme or a narrow screen shows the wrong logo.
+
 ## Link to another page
 
 Link to a guide by its path, such as `/installation`, so the link stays inside a preview. Every other address must be listed in `scripts/destinations.mjs` with the dashboard page that serves it. The check fails for an unlisted address and for a dashboard page that was moved or removed. Previews link to the production dashboard, because it is the only hosted one. Keep links to Mintlify's own dashboard in this file.

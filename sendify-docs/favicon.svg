@@ -1,0 +1,5 @@
+<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <!-- The white edge keeps the black box visible on a dark browser tab. -->
+  <rect x="2" y="2" width="60" height="60" rx="9" fill="black" stroke="white" stroke-width="3" />
+  <text x="32" y="50" font-family="Arial, sans-serif" font-size="50" font-weight="bold" text-anchor="middle" fill="white">S</text>
+</svg>
