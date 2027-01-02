@@ -1,0 +1,68 @@
+---
+title: "Before you go live"
+description: "The security, data, and monitoring checks to finish before real users depend on Sendify."
+---
+
+The [Quickstart](/quickstart), its test page, and the test routes in the guides are sandbox material. They use one synthetic account and let it notify itself. Finish this page before you send to real users.
+
+## Who does what
+
+| Sendify does | Your application does |
+| --- | --- |
+| Accepts sends only with the project's current send key, or from its signed-in owner | Keeps the key on the server and decides which users can trigger a send |
+| Shows an inbox only to a valid session for that project and recipient | Signs users in and issues a session only for their own account ID |
+| Keeps projects separate | Uses a separate project, key, and deployment settings for each environment |
+| Stores accepted notifications and retries live delivery | Saves its own records first and doesn't rely on a notification as the only copy |
+
+## Authorization
+
+- [ ] Every route that sends a notification checks that the signed-in user may perform that action. [Send Notifications](/send-notification)
+- [ ] Recipients come from your own records, never from the browser.
+- [ ] The session route takes the account ID from your sign-in session, and returns `401` or `403` to anyone else. [Issue a recipient session](/component#issue-a-recipient-session-on-your-server)
+- [ ] A second test account can't see the first account's inbox. [Testing](/testing)
+- [ ] The Quickstart's test page, test send route, and synthetic account check are not in the production app.
+
+## Keys and environments
+
+- [ ] Production has its own project and send key, in your host's secret store. [Use one project per environment](/installation#use-one-project-per-environment)
+- [ ] The send key doesn't appear in your browser bundle or repository.
+- [ ] Two people know how to [replace the key](/credentials), and you have practiced it in a sandbox project.
+
+If you [host Sendify yourself](/self-hosting), also confirm these:
+
+- [ ] Production has its own Clerk instance, Convex deployment, and relay. `CLERK_JWT_ISSUER_DOMAIN` is the issuer of that Clerk instance's `convex` template on both the dashboard and Convex.
+- [ ] `SENDIFY_EMBED_ORIGINS` and `FRONTEND_URL` list only your production origins, all over HTTPS.
+- [ ] The relay runs with `NODE_ENV=production`, as one process.
+
+## Data
+
+- [ ] You have read [what is stored and for how long](/data), and your privacy notice covers it.
+- [ ] Notification text, links, and idempotency keys contain no secrets or sensitive personal data.
+- [ ] If you use the hosted service for personal data, support has confirmed its current version, log period, and backup period.
+- [ ] You know how to handle a user's deletion request: stop sends to their ID, then remove the recipient.
+
+## Limits and failures
+
+- [ ] Your largest audience and busiest minute fit the [send limits](/reference#send-fields), and the account has enough quota.
+- [ ] Sends use an idempotency key and [retry safely](/send-notification#recover-from-an-uncertain-result).
+- [ ] Your app still works when a send fails or live updates are offline.
+
+## Monitoring
+
+- [ ] You record each `SendifySendError` with its `code` and `requestId`, without the message text or recipient IDs.
+- [ ] Someone is told when `UNAUTHORIZED` or `SEND_LIMIT` appears, because every send fails until it is fixed.
+- [ ] Someone checks the project's remaining quota.
+- [ ] If you host Sendify yourself, the relay's `/readyz` endpoint is checked and its alerts reach a person.
+
+## What Sendify doesn't do
+
+Plan around these limits. The list describes the current version and doesn't promise changes.
+
+- It doesn't confirm that a device received a notification or that someone read it.
+- It doesn't send email, SMS, or mobile push when a user is offline.
+- A project has one owner account. There are no team roles.
+- A project has one send key, with no overlap period when you replace it.
+- It adds no encryption of its own to stored notification text.
+- It doesn't publish an uptime commitment for the hosted service.
+
+Don't use it as the only channel for anything urgent or safety related, such as fraud alerts, medical results, or emergency messages.

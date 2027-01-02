@@ -8,11 +8,14 @@ import FixtureSession from "/snippets/fixture-session.mdx";
 import Inbox from "/snippets/inbox.mdx";
 import InstallSdk from "/snippets/install-sdk.mdx";
 import PackSdk from "/snippets/pack-sdk.mdx";
+import Sandbox from "/snippets/sandbox.mdx";
 import SendTestButton from "/snippets/send-test-button.mdx";
 import Sender from "/snippets/sender.mdx";
 import SessionRoute from "/snippets/session-route.mdx";
 import TestSendRoute from "/snippets/test-send-route.mdx";
 import TestingPage from "/snippets/testing-page.mdx";
+
+<Sandbox />
 
 You will build a test page with a notification bell and a send button. It uses synthetic data and your own sandbox deployment of Sendify, so no production credential is involved.
 
@@ -143,4 +146,4 @@ npm run dev -- --port 3001
 | The inbox shows **Live updates temporarily offline** | Check `SENDIFY_SOCKET_URL` and the relay's `FRONTEND_URL`. Accepted notifications still appear after a reload. |
 | `Test accepted`, but nothing in the inbox | Confirm the inbox and sender use the same project ID. Then [trace the send](/reference#get-support). |
 
-Next, replace the test route with a [real send](/send-notification) and connect the feed to [your own accounts](/component).
+Next, replace the test route with a [real send](/send-notification) and connect the feed to [your own accounts](/component). Then work through [Before you go live](/production).

@@ -46,3 +46,5 @@ export async function createEvent(title: string, category: string) {
 `sendWithRetry` comes from [Send Notifications](/send-notification#recover-from-an-uncertain-result). The event ID keeps every retry tied to one event and one notification.
 
 The sender reports missing `SENDIFY_API_KEY` or `SENDIFY_PROJECT_ID` during module setup. The recipe also checks `MONGO_URI` before creating the MongoDB client. Recipients can view the result through the [authenticated feed setup](/component).
+
+Before you use this recipe with real users, work through [Before you go live](/production).

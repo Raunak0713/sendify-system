@@ -4,6 +4,9 @@ description: "Add Sendify to a React app that calls its own Node.js API."
 ---
 
 import PackSdk from "/snippets/pack-sdk.mdx";
+import Sandbox from "/snippets/sandbox.mdx";
+
+<Sandbox />
 
 This guide uses a Vite app in `client` and an Express API in `server`. For Next.js, follow [Installation](/installation) instead.
 
@@ -210,4 +213,4 @@ export function Inbox({ accountId }: { accountId: string }) {
 3. Select **Send test notification**. The bell's count changes to 1 without a reload.
 4. Run `npm run build` in `client`, then search `client/dist` for your send key. It must not appear.
 
-Next, replace the test route with a [real send](/send-notification). The sender works the same way in both setups, so import it from `./sendify` instead of `@/lib/sendify`. See every feed option under [Options](/component#options).
+Next, replace the test route with a [real send](/send-notification), and work through [Before you go live](/production). The sender works the same way in both setups, so import it from `./sendify` instead of `@/lib/sendify`. See every feed option under [Options](/component#options).

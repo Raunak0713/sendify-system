@@ -31,3 +31,5 @@ export async function createAuction(db: PrismaClient, title: string, category: s
 This recipe reuses `notifyAuction` and `sendWithRetry` from [Send Notifications](/send-notification). The link comes from your configured app origin, and the idempotency key comes from the auction ID. A timeout can therefore be retried without creating another auction or notification. For more than 100 interested users, [send in batches](/reference#send-fields).
 
 Set `SENDIFY_API_KEY` and `SENDIFY_PROJECT_ID` as shown in [Installation](/installation). The sender reports which setting is missing before the operation can run. To receive the notification, use the [authenticated feed setup](/component) with the same opaque account ID.
+
+Before you use this recipe with real users, work through [Before you go live](/production).

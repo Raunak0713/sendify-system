@@ -22,6 +22,7 @@
               "component",
               "send-notification",
               "testing",
+              "production",
               "example-1",
               "example-2",
               "theme",

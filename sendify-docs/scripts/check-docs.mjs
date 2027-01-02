@@ -41,6 +41,18 @@ for (const file of readdirSync(join(docs, "snippets"))) {
   if (!sources.has(join(docs, "snippets", file))) problems.push(`snippets/${file} is not used by any page`);
 }
 
+// A page that shows the test send must say that it is for a sandbox.
+for (const page of pages) {
+  const source = sources.get(join(docs, `${page}.mdx`));
+  if (!source || page === "production") continue;
+  const uses = source.snippets.map(({ path }) => relative(docs, path));
+  const text = [source.prose, ...source.fences.map(({ code }) => code)].join("\n");
+  const showsTestSend = uses.includes("snippets/test-send-route.mdx") || /\/sendify\/test\b|test page/.test(text);
+  if (showsTestSend && page !== "introduction" && !uses.includes("snippets/sandbox.mdx")) {
+    problems.push(`${page}.mdx shows a test send without snippets/sandbox.mdx`);
+  }
+}
+
 const declaration = readFileSync(join(app, "node_modules/sendify/dist/client.d.ts"), "utf8");
 const body = /interface NotificationFeedProps \{([\s\S]*?)\n\}/.exec(declaration)?.[1] ?? "";
 const declared = [...body.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/^\s*(\w+)(\??): (.+);$/gm)]
