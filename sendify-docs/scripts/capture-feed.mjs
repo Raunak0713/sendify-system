@@ -25,11 +25,12 @@ const rows = () => [
   { _id: "fixture-1", _creationTime: Date.now() - 26 * 60 * minute, content: "Sam commented on your review." },
 ];
 
-/** `shows` is the text that identifies a state. The guide must quote it, and the feed must display it. */
+/** `shows` is the text that identifies a state. The guide must quote it, and the feed must display it.
+ * `also` is only expected in the feed. It includes "Live updates on", which is there for screen readers. */
 const states = [
   { name: "loading", history: "held", shows: ["Loading notifications…"] },
-  { name: "empty", history: [], shows: ["No notifications yet", "Live updates on"] },
-  { name: "notifications", history: "rows", shows: ["Live updates on"], also: ["Order 1042 has shipped.", "Track order"] },
+  { name: "empty", history: [], shows: ["No notifications yet"], also: ["Live updates on"] },
+  { name: "notifications", history: "rows", shows: [], also: ["Live updates on", "Order 1042 has shipped.", "Track order"] },
   { name: "offline", history: "rows", relay: false, shows: ["Live updates temporarily offline", "Reconnect live updates"] },
   { name: "failed", history: "failed", shows: ["Failed to load notifications", "Unable to load notifications. Please try again.", "Retry"] },
   { name: "expired", session: false, shows: ["Notification session expired or unavailable. Sign in to reconnect."] },
