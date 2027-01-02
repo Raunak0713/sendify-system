@@ -121,6 +121,32 @@ git tag --list 'docs-*' --sort=-creatordate --format='%(refname:short) %(content
 
 The workflow run keeps the SDK archive and the record for 90 days. A failed example, link, or preview check stops the workflow before the record is written, so nothing is published. `npm` in the record is `another build has this version` until this SDK is released.
 
+To repeat what a record describes, run this from the repository root. It rebuilds the SDK from the recorded commit in a temporary folder, compares its files with the record, compiles the guides' examples with it, and follows the quickstart until a notification appears. It needs Chrome and takes one to two minutes.
+
+```bash
+git fetch origin --tags
+node sendify-docs/scripts/rehearse.mjs <docs tag>
+```
+
+### Release the SDK and the guides together
+
+The guides, SDK, API, relay, and examples share this repository, so one commit on `main` is the release candidate for all of them. The repository owner runs the release, in this order:
+
+1. **Prepare.** Set the version in `sendify/package.json` and [add its release note](#record-a-release). Keep "built from this repository" in the guides. Merge, and wait for every workflow on that commit to pass. The quickstart check has then used the packed SDK with this commit's relay.
+2. **Deploy the services.** Deploy Convex, then the [relay](../sendify-socket/README.md#deploy-a-release), then the dashboard, all from that commit. Apps on npm 1.20.58 and earlier lose their feeds at this step, so tell their owners first.
+3. **Publish the SDK.** Download `docs-release-<commit>` from the **Documentation examples** run and publish the archive in it, so npm gets the exact files that were checked.
+4. **Publish the guides.** In a second change, replace "built from this repository" with the npm version and the install command. The workflow refuses to publish the guides while npm doesn't have that exact archive.
+5. **Confirm.** Run `rehearse.mjs` for the new tag, and [compare the public site](#steps-for-each-change) with the commit.
+
+Fill in this record in the pull request for step 4:
+
+| Item | Where to find it |
+| --- | --- |
+| Commit, SDK version, `integrity`, and publication format | The docs tag |
+| API and relay | The oldest commit that the guides work with. Use the tag's commit unless an older one was tested. |
+| Relay revision in production | `GET /livez` |
+| Result of `rehearse.mjs` | Its last line, with the date |
+
 ### Steps for each change
 
 1. Create a branch, edit the guides, and run [the checks](#check-the-guides).
