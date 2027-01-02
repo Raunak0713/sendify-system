@@ -10,6 +10,11 @@
   max-width: 100%;
 }
 
+/* Keep the card's hard shadow inside the screen. */
+.authForm :global(.cl-rootBox) {
+  padding: 0 5px 5px 0;
+}
+
 @media (max-width: 380px) {
   .authForm :global(.cl-card),
   .authForm :global(.cl-footerAction) {
