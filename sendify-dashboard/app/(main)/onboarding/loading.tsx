@@ -1,15 +1,16 @@
+import { LoaderCircle } from "lucide-react"
+import { Logo } from "../../../components/Logo"
+
 export default function Loading() {
   return (
-    <main className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#0d0d0f]">
-      <div aria-hidden="true" className="w-12 h-12 relative">
-        <div className="absolute inset-0 bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full opacity-20 animate-ping" />
-        <div className="absolute inset-1 bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full flex items-center justify-center">
-          <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
-        </div>
+    <main className="flex min-h-screen flex-col items-center justify-center gap-8 px-5">
+      <Logo />
+      <div className="flex items-center gap-4 rounded-box border-2 bg-mint px-7 py-6 shadow-hard">
+        <LoaderCircle aria-hidden="true" className="size-7 shrink-0 animate-spin" />
+        <p role="status" aria-label="Account setup" className="text-lg font-semibold">
+          Setting up your account…
+        </p>
       </div>
-      <p role="status" aria-label="Account setup" className="text-sm text-[#9A9A9A]">
-        Setting up your account…
-      </p>
     </main>
   )
 }
