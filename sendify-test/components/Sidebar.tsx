@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { CreditCard, FileText, LayoutDashboard, Terminal } from "lucide-react";
+import { LayoutDashboard } from "lucide-react";
 import React from "react";
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
@@ -11,21 +11,6 @@ export const sidebarItems = [
     label: "Projects",
     icon: LayoutDashboard,
     link: "/dashboard/projects",
-  },
-  {
-    label: "Docs",
-    icon: FileText,
-    link: "/dashboard/docs",
-  },
-  {
-    label: "Billing",
-    icon: CreditCard,
-    link: "/dashboard/billing",
-  },
-  {
-    label: "Playground",
-    icon: Terminal,
-    link: "/dashboard/playground",
   },
 ];
 
