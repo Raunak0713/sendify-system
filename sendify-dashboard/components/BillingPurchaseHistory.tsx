@@ -2,13 +2,19 @@
 
 import { useId, useState } from "react"
 import { usePaginatedQuery } from "convex/react"
+import { Copy } from "lucide-react"
+import { Badge } from "./ui/badge"
+import { Button } from "./ui/button"
+import { Card, CardTitle, type Tone } from "./ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table"
 import { api } from "../convex/_generated/api"
 
 const pageSize = 15
 const currencyFormatter = new Intl.NumberFormat("en-IN", {
-  style: "currency", currency: "INR", currencyDisplay: "code", minimumFractionDigits: 0,
+  style: "currency", currency: "INR", minimumFractionDigits: 0,
 })
 const dateFormatter = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" })
+const dayFormatter = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" })
 const statusLabels = {
   started: "Checkout started",
   pending: "Awaiting capture",
@@ -17,7 +23,14 @@ const statusLabels = {
   partially_refunded: "Partially refunded",
   refunded: "Refunded",
 }
-const smallButton = "rounded-lg bg-white/[0.08] px-3 py-2 text-sm font-medium text-white hover:bg-white/[0.14] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-400 disabled:opacity-50"
+const statusTones: Record<keyof typeof statusLabels, Tone> = {
+  started: "sky",
+  pending: "sky",
+  credited: "mint",
+  failed: "peach",
+  partially_refunded: "lavender",
+  refunded: "lavender",
+}
 
 function SupportReference({ reference }: { reference: string }) {
   const [feedback, setFeedback] = useState("")
@@ -33,17 +46,21 @@ function SupportReference({ reference }: { reference: string }) {
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
-      <p className="min-w-0 break-all text-sm text-[#C1C1C1]">Support reference <code>{reference}</code></p>
-      <button
-        type="button"
-        aria-label={`Copy support reference ${reference}`}
-        onClick={copyReference}
-        className={smallButton}
-      >
-        Copy support reference
-      </button>
-      <span aria-live="polite" className="text-sm text-[#C1C1C1]">{feedback}</span>
+    <div className="text-[0.9375rem] text-soft">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 break-all">Support reference <code className="font-mono">{reference}</code></p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Copy support reference ${reference}`}
+          title="Copy support reference"
+          onClick={copyReference}
+        >
+          <Copy aria-hidden="true" />
+        </Button>
+      </div>
+      <p aria-live="polite">{feedback}</p>
     </div>
   )
 }
@@ -53,35 +70,52 @@ export default function BillingPurchaseHistory() {
   const { results, status, loadMore } = usePaginatedQuery(api.billing.getPurchaseHistory, {}, { initialNumItems: pageSize })
 
   return (
-    <section aria-labelledby={titleId} aria-busy={status === "LoadingFirstPage"} className="space-y-3">
-      <h2 id={titleId} className="text-lg font-semibold text-white">Purchase history</h2>
-      {status === "LoadingFirstPage" && <p className="text-sm text-[#9A9A9A]">Loading purchases…</p>}
-      {status === "Exhausted" && results.length === 0 && <p className="text-sm text-[#9A9A9A]">No purchases yet.</p>}
+    <Card as="section" aria-labelledby={titleId} aria-busy={status === "LoadingFirstPage"} className="overflow-hidden">
+      <CardTitle id={titleId} className="px-5 pt-6 pb-5 sm:px-6">Purchase history</CardTitle>
+      {status === "LoadingFirstPage" && <p className="border-t-[1.5px] px-6 py-8 text-lg">Loading purchases…</p>}
+      {status === "Exhausted" && results.length === 0 && <p className="border-t-[1.5px] px-6 py-8 text-lg">No purchases yet.</p>}
       {results.length > 0 && (
-        <ul className="space-y-3">
+        <Table>
+          <TableHeader>
+            <TableRow><TableHead>Amount</TableHead><TableHead>Started</TableHead><TableHead>Status</TableHead></TableRow>
+          </TableHeader>
           {results.map((purchase) => (
-            <li key={purchase.reference} className="rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/60 p-4">
-              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <p className="font-semibold text-white">{currencyFormatter.format(purchase.amountPaise / 100)}</p>
-                <p className="text-sm text-[#C1C1C1]">{purchase.notifications.toLocaleString("en-IN")} notifications in order</p>
-                <p aria-live="polite" className="text-sm font-medium text-white">{statusLabels[purchase.status]}</p>
-              </div>
-              {purchase.status === "partially_refunded" && (
-                <p className="text-sm text-[#C1C1C1]">{purchase.creditedNotifications.toLocaleString("en-IN")} notifications credited after refund</p>
-              )}
-              <p className="mt-2 text-sm text-[#C1C1C1]">
-                Started <time dateTime={new Date(purchase.createdAt).toISOString()}>{dateFormatter.format(purchase.createdAt)}</time>
-              </p>
-              <SupportReference reference={purchase.reference} />
-            </li>
+            <TableBody key={purchase.reference}>
+              <TableRow>
+                <TableCell className="pb-1 align-top">
+                  <p className="text-lg font-bold">{currencyFormatter.format(purchase.amountPaise / 100)}</p>
+                  <p className="text-[0.9375rem] sm:whitespace-nowrap">{purchase.notifications.toLocaleString("en-IN")} notifications</p>
+                </TableCell>
+                <TableCell className="pb-1 align-top">
+                  <time
+                    dateTime={new Date(purchase.createdAt).toISOString()}
+                    title={dateFormatter.format(purchase.createdAt)}
+                    className="font-medium sm:text-lg sm:whitespace-nowrap"
+                  >
+                    {dayFormatter.format(purchase.createdAt)}
+                  </time>
+                </TableCell>
+                <TableCell className="pb-1 align-top">
+                  <Badge aria-live="polite" tone={statusTones[purchase.status]}>{statusLabels[purchase.status]}</Badge>
+                  {purchase.status === "partially_refunded" && (
+                    <p className="mt-1 text-[0.9375rem]">{purchase.creditedNotifications.toLocaleString("en-IN")} notifications credited after refund</p>
+                  )}
+                </TableCell>
+              </TableRow>
+              <TableRow className="[tbody_&]:border-t-0">
+                <TableCell colSpan={3} className="pt-0"><SupportReference reference={purchase.reference} /></TableCell>
+              </TableRow>
+            </TableBody>
           ))}
-        </ul>
+        </Table>
       )}
       {(status === "CanLoadMore" || status === "LoadingMore") && (
-        <button type="button" disabled={status === "LoadingMore"} onClick={() => loadMore(pageSize)} className={smallButton}>
-          {status === "LoadingMore" ? "Loading purchases…" : "Load more purchases"}
-        </button>
+        <div className="border-t-[1.5px] px-6 py-4">
+          <Button type="button" variant="outline" disabled={status === "LoadingMore"} onClick={() => loadMore(pageSize)}>
+            {status === "LoadingMore" ? "Loading purchases…" : "Load more purchases"}
+          </Button>
+        </div>
       )}
-    </section>
+    </Card>
   )
 }

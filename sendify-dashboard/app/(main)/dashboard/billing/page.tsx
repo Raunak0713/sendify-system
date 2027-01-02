@@ -3,7 +3,13 @@
 import { useState, useEffect, useRef } from "react"
 import { useQuery } from "convex/react"
 import { api } from "../../../../convex/_generated/api"
-import { Bell, Sparkles, Info } from "lucide-react"
+import { ArrowRight, TriangleAlert } from "lucide-react"
+import { PageBody, PageHeader } from "../../../../components/PageHeader"
+import { UsageBar } from "../../../../components/UsageBar"
+import { Button } from "../../../../components/ui/button"
+import { Card, CardTitle } from "../../../../components/ui/card"
+import { Input } from "../../../../components/ui/input"
+import { cn } from "../../../../lib/utils"
 import { Skeleton } from "../../../../components/ui/skeleton"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../../components/ui/dialog"
 import { NOTIFICATION_PACKS, calculateNotifications } from "../../../../lib/constants"
@@ -50,6 +56,7 @@ const MIN_AMOUNT = 100
 const MAX_AMOUNT = 100_000
 const CHECKOUT_REQUEST_TIMEOUT_MS = 15_000
 const CHECKOUT_SCRIPT_TIMEOUT_MS = 15_000
+const packGrid = "grid grid-cols-2 gap-4 sm:gap-5 xl:grid-cols-4 xl:gap-6"
 const billingEnabled = isBillingEnabled()
 
 const inr = new Intl.NumberFormat("en-IN", {
@@ -152,7 +159,6 @@ export default function BillingPage() {
   }
 
   const sliderAmount = customAmount ?? MIN_AMOUNT
-  const sliderPercent = (sliderAmount - MIN_AMOUNT) / (MAX_AMOUNT - MIN_AMOUNT) * 100
 
   async function verifyPayment(payment: PaymentCallback, reference: string) {
     setCheckout({ phase: "verifying", message: "Verifying payment…", reference })
@@ -233,7 +239,7 @@ export default function BillingPage() {
         description: `${order.notifications.toLocaleString("en-IN")} notifications`,
         order_id: providerOrderId,
         prefill: { contact: "", email: "" },
-        theme: { color: "#FF4D00" },
+        theme: { color: "#FE6A33" },
         modal: { ondismiss: () => {
           if (returned || launch !== latestLaunch.current) return
           setCheckout(paymentFailed
@@ -261,186 +267,166 @@ export default function BillingPage() {
     }
   }
 
-  // --- Loading ---
+  const header = (
+    <>
+      <PageHeader title="Billing" />
+      {!billingEnabled && <p className="text-lg font-medium">Purchases are disabled in this environment.</p>}
+    </>
+  )
+
   if (owner === undefined) {
     return (
-      <div className="p-6 lg:p-8 max-w-4xl mx-auto space-y-8">
-        <Skeleton className="h-8 w-28 rounded-lg bg-white/5" />
-        <Skeleton className="h-4 w-52 rounded-lg bg-white/5" />
-        <Skeleton className="h-20 w-full rounded-2xl bg-white/5" />
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[...Array(4)].map((_, i) => (
-            <Skeleton key={i} className="h-28 rounded-2xl bg-white/5" />
-          ))}
+      <PageBody>
+        {header}
+        <p role="status" className="sr-only">Loading billing…</p>
+        <Skeleton className="h-40" />
+        <div className={packGrid}>
+          {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-36" />)}
         </div>
-      </div>
+        <Skeleton className="h-72" />
+      </PageBody>
     )
   }
 
   const { allocation, charged, remaining, usagePercent, freeRemaining, purchasedRemaining } = getNotificationBalance(owner)
-  const lowNotifs = remaining <= 100
 
   return (
-    <div className="p-6 lg:p-8 max-w-4xl mx-auto space-y-10">
-
-      {/* ─── Header ──────────────────────────────────── */}
-      <div className="animate-fade-in">
-        <h1 className="text-3xl font-bold tracking-tight text-white">Billing</h1>
-        <p className="text-[#9A9A9A] mt-1.5 text-sm">{billingEnabled ? "Purchase notifications — packs starting at ₹99" : "Purchases are disabled in this environment."}</p>
-      </div>
+    <PageBody>
+      {header}
 
       {checkout.phase !== "idle" && (
-        <div className="rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/60 p-4 text-sm text-white">
-          <div role="status">
-            <p>{checkout.message}</p>
+        <Card
+          tone={checkout.phase === "credited" ? "mint" : checkout.phase === "failed" || checkout.phase === "unconfirmed" ? "peach" : "white"}
+          className="flex flex-wrap items-center justify-between gap-4 px-6 py-5"
+        >
+          <div role="status" className="min-w-0 flex-1 basis-72">
+            <p className="text-lg font-semibold">{checkout.message}</p>
             {"reference" in checkout && checkout.reference && (
-              <p className="mt-1 break-all text-[#9A9A9A]">Support reference {checkout.reference}</p>
+              <p className="mt-1 break-all">Support reference <code className="font-mono">{checkout.reference}</code></p>
             )}
           </div>
           {unresolvedPayment && (
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={() => verifyPayment(unresolvedPayment.payment, unresolvedPayment.reference)}
-              className="mt-3 rounded-lg bg-white/[0.08] px-3 py-2 font-medium hover:bg-white/[0.14]"
             >
               Check payment status
-            </button>
+            </Button>
           )}
-        </div>
+        </Card>
       )}
 
-      {/* ─── Usage bar ───────────────────────────────── */}
-      <div className="bg-[#1A1A1D]/60 backdrop-blur-sm rounded-2xl border border-white/[0.06] p-6 animate-fade-in-up delay-75">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2.5">
-            <Bell size={15} className="text-[#FFA500]" />
-            <span className="text-sm font-medium text-white/70">Usage</span>
-          </div>
-          <span className="text-xs text-[#9A9A9A]">
-            <span className="text-white font-medium">{charged.toLocaleString("en-IN")} charged</span>
-            {" of "}
-            {allocation.toLocaleString("en-IN")} allocated
-          </span>
+      <Card
+        as="section"
+        aria-label="Balance"
+        tone="sky"
+        raised
+        className="grid items-center gap-x-10 gap-y-5 px-6 py-6 sm:px-8 md:grid-cols-[auto_1fr]"
+      >
+        <div>
+          <p className="text-xl font-semibold">Remaining</p>
+          <p className="display mt-1.5 text-6xl sm:text-7xl">{remaining.toLocaleString("en-IN")}</p>
+          {remaining <= 100 && (
+            <p className="mt-2 flex items-center gap-2 font-semibold"><TriangleAlert aria-hidden="true" className="size-5" />Running low</p>
+          )}
         </div>
-        <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden" aria-hidden="true">
-          <div
-            className="h-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] rounded-full transition-all duration-700"
-            style={{ width: `${usagePercent}%` }}
-          />
+        <div className="min-w-0 text-lg">
+          <p className="mb-2.5 flex flex-wrap justify-between gap-x-5">
+            <span className="font-semibold">{charged.toLocaleString("en-IN")} used</span>{" "}
+            <span>of {allocation.toLocaleString("en-IN")}</span>
+          </p>
+          <UsageBar percent={usagePercent} />
+          <dl className="mt-2.5 flex flex-wrap gap-x-9 gap-y-1 [&_dd]:font-bold [&_div]:flex [&_div]:gap-2">
+            <div><dt>Free left</dt><dd>{freeRemaining.toLocaleString("en-IN")}</dd></div>
+            <div><dt>Purchased left</dt><dd>{purchasedRemaining.toLocaleString("en-IN")}</dd></div>
+          </dl>
         </div>
-        <p className={`text-xs mt-2 flex items-center gap-1.5 ${lowNotifs ? "text-red-400/80" : "text-[#9A9A9A]"}`}>
-          {lowNotifs && <Info size={12} aria-hidden="true" />}
-          {remaining.toLocaleString("en-IN")} notifications remaining
-        </p>
-        <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#9A9A9A]">
-          <div className="flex gap-1.5">
-            <dt>Free remaining</dt>
-            <dd className="text-white">{freeRemaining.toLocaleString("en-IN")}</dd>
-          </div>
-          <div className="flex gap-1.5">
-            <dt>Purchased remaining</dt>
-            <dd className="text-white">{purchasedRemaining.toLocaleString("en-IN")}</dd>
-          </div>
-        </dl>
-      </div>
+      </Card>
 
-      {/* ─── Notification packs ──────────────────────── */}
-      <div className="animate-fade-in-up delay-150">
-        <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-4">Packs</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <section aria-labelledby="packs-heading">
+        <CardTitle id="packs-heading" className="mb-5">Packs</CardTitle>
+        <div className={packGrid}>
           {NOTIFICATION_PACKS.map((pack) => {
             const price = formatQuote(pack)
             return (
               <button
                 key={pack.id}
+                type="button"
                 onClick={(event) => reviewPurchase(event.currentTarget, pack)}
                 disabled={!canStartCheckout}
-                className="group relative disabled:opacity-50 text-left rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-5 hover:border-[#FF4D00]/30 hover:bg-[#1A1A1D]/70 transition-all duration-300"
+                className="min-w-0 rounded-box border-2 bg-mint px-4 py-5 text-left transition-[translate,box-shadow] duration-100 enabled:hover:-translate-x-0.5 enabled:hover:-translate-y-0.5 enabled:hover:shadow-hard disabled:opacity-50 sm:px-6"
               >
-                <p className="text-2xl font-bold text-white tracking-tight">{price.total}</p>
-                <p className="text-sm text-white/80 mt-1">{price.quantity} notifications</p>
-                <p className="text-xs text-[#9A9A9A]/60 mt-1.5">{price.rate}</p>
+                <span className="display block text-4xl sm:text-5xl">{price.total}</span>{" "}
+                <span className="mt-2.5 block font-semibold sm:text-lg">{price.quantity} notifications</span>{" "}
+                <span className="mt-1 block text-[0.9375rem]">{price.rate}</span>
               </button>
             )
           })}
         </div>
-      </div>
+      </section>
 
-      {/* ─── Custom amount ──────────────────────────── */}
-      <div className="animate-fade-in-up delay-225">
-        <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest mb-4">Custom Amount</h2>
-        <div className="rounded-2xl border border-white/[0.06] bg-[#1A1A1D]/40 p-6">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
-            {/* Slider */}
-            <div className="flex-1 w-full space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-[#9A9A9A]/60">₹{MIN_AMOUNT}</span>
-                <span className="text-xs text-[#9A9A9A]/60">₹{MAX_AMOUNT.toLocaleString("en-IN")}</span>
-              </div>
-              <input
-                type="range"
-                min={MIN_AMOUNT}
-                max={MAX_AMOUNT}
-                aria-label="Adjust custom amount in rupees"
+      <div className="grid items-start gap-7 xl:grid-cols-2">
+        <Card as="section" aria-labelledby="custom-amount-heading" className="p-6 sm:p-7">
+          <CardTitle id="custom-amount-heading">Custom amount</CardTitle>
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-4 sm:gap-x-6">
+            <div className="relative w-29 sm:w-44">
+              <label htmlFor="custom-amount" className="sr-only">Custom amount in rupees</label>
+              <span aria-hidden="true" className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xl font-medium">₹</span>
+              <Input
+                id="custom-amount"
+                type="text"
+                inputMode="numeric"
+                aria-invalid={customAmount === null}
                 aria-describedby="custom-amount-range"
-                aria-valuetext={`${sliderAmount.toLocaleString("en-IN")} rupees`}
-                value={sliderAmount}
+                value={amountInput}
                 onChange={(event) => setAmountInput(event.target.value)}
-                className="w-full h-6 appearance-none rounded-full
-                  focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-white
-                  [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5
-                  [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-gradient-to-r [&::-webkit-slider-thumb]:from-[#FF4D00] [&::-webkit-slider-thumb]:to-[#FFC700]
-                  [&::-webkit-slider-thumb]:shadow-lg [&::-webkit-slider-thumb]:shadow-[#FF4D00]/30 [&::-webkit-slider-thumb]:cursor-grab [&::-webkit-slider-thumb]:active:cursor-grabbing
-                  [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:h-5
-                  [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:bg-[#FF4D00]
-                  [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:cursor-grab"
-                style={{
-                  background: `linear-gradient(to right, #FF4D00 ${sliderPercent}%, rgba(255,255,255,0.08) ${sliderPercent}%) center / 100% 6px no-repeat`,
-                }}
+                className="h-14 pr-2 pl-8 text-xl font-medium"
+                placeholder="500"
               />
-              <div className="flex flex-wrap items-center gap-3">
-                <label htmlFor="custom-amount" className="text-sm text-[#9A9A9A]">Custom amount in rupees</label>
-                <input
-                  id="custom-amount"
-                  type="text"
-                  inputMode="numeric"
-                  aria-invalid={customAmount === null}
-                  aria-describedby="custom-amount-range"
-                  value={amountInput}
-                  onChange={(event) => setAmountInput(event.target.value)}
-                  className="w-28 bg-transparent border-b border-white/[0.1] px-1 py-1 text-lg font-semibold text-white focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-white"
-                  placeholder="500"
-                />
-                <span id="custom-amount-range" className={customAmount === null ? "text-xs text-red-400" : "text-xs text-[#9A9A9A]/60"}>
-                  Enter a whole amount from ₹100 to ₹1,00,000.
-                </span>
-              </div>
             </div>
-
-            {/* Live calculation */}
             {customPrice && (
-              <div className="shrink-0 w-full sm:w-48 bg-white/[0.03] rounded-xl p-4 text-center">
-                <p className="text-2xl font-bold text-white">{customPrice.quantity}</p>
-                <p className="text-xs text-[#9A9A9A]/70 mt-0.5">notifications</p>
-                <p className="text-[11px] text-[#9A9A9A]/50 mt-2">{customPrice.rate}</p>
-              </div>
+              <>
+                <ArrowRight aria-hidden="true" className="size-6 shrink-0" />
+                <div>
+                  <p className="display text-3xl sm:text-4xl">{customPrice.quantity}</p>
+                  <p className="text-lg">notifications</p>
+                </div>
+              </>
             )}
           </div>
-
-          <button
+          <input
+            type="range"
+            min={MIN_AMOUNT}
+            max={MAX_AMOUNT}
+            aria-label="Adjust custom amount in rupees"
+            aria-describedby="custom-amount-range"
+            aria-valuetext={`${sliderAmount.toLocaleString("en-IN")} rupees`}
+            value={sliderAmount}
+            onChange={(event) => setAmountInput(event.target.value)}
+            className="slider mt-5"
+          />
+          <p id="custom-amount-range" className={cn("mt-1 text-[0.9375rem]", customAmount === null ? "font-semibold text-danger" : "text-soft")}>
+            Enter a whole amount from ₹100 to ₹1,00,000.
+          </p>
+          {customPrice && <p className="mt-1 text-[0.9375rem] text-soft">{customPrice.rate}</p>}
+          <Button
+            type="button"
+            size="lg"
             onClick={(event) => reviewPurchase(event.currentTarget, null)}
             disabled={!canStartCheckout || !customPrice}
-            className="mt-5 w-full py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-white font-medium text-sm transition-all disabled:opacity-50"
+            className="mt-5 w-full"
           >
-            {customPrice ? `Buy ${customPrice.total} worth of notifications` : "Buy custom notifications"}
-          </button>
-        </div>
+            {customPrice ? `Buy ${customPrice.total} worth` : "Buy custom notifications"}
+          </Button>
+        </Card>
+
+        <BillingPurchaseHistory />
       </div>
 
-      {/* ─── Purchase Dialog ────────────────────────── */}
       <Dialog open={purchaseOpen} onOpenChange={setPurchaseOpen}>
         <DialogContent
-          className="bg-[#1A1A1D] border border-white/[0.08] rounded-2xl shadow-2xl max-w-sm"
+          className="sm:max-w-md"
           onOpenAutoFocus={(event) => {
             // Start at the top, so a short window shows the quote before the payment button.
             event.preventDefault()
@@ -452,69 +438,38 @@ export default function BillingPage() {
           }}
         >
           <DialogHeader>
-            <div className="flex items-center gap-3 mb-1">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FF4D00] to-[#FFC700] flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-black" />
-              </div>
-              <DialogTitle className="text-xl font-bold text-white">Confirm Purchase</DialogTitle>
-            </div>
+            <DialogTitle>Confirm purchase</DialogTitle>
+            <DialogDescription>Secure payment via Razorpay: UPI, cards, or net banking.</DialogDescription>
           </DialogHeader>
 
-          <div className="mt-4 space-y-4">
-            {purchasePrice && (
-              <div className="bg-white/[0.03] rounded-xl p-4">
-                <div className="flex justify-between items-center py-1.5">
-                  <span className="text-sm text-[#9A9A9A]">Amount</span>
-                  <span className="text-sm font-semibold text-white">
-                    {purchasePrice.total}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center py-1.5">
-                  <span className="text-sm text-[#9A9A9A]">Notifications</span>
-                  <span className="text-sm font-semibold text-white">
-                    {purchasePrice.quantity}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center py-1.5">
-                  <span className="text-sm text-[#9A9A9A]">Rate</span>
-                  <span className="text-sm text-[#9A9A9A]">
-                    {purchasePrice.rate}
-                  </span>
-                </div>
-              </div>
-            )}
+          {purchasePrice && (
+            <dl className="overflow-hidden rounded-box border-2 bg-white text-lg [&_dd]:text-right [&_dd]:font-semibold [&_div]:flex [&_div]:justify-between [&_div]:gap-5 [&_div]:px-5 [&_div]:py-3 [&_div:not(:first-child)]:border-t-[1.5px]">
+              <div><dt>Amount</dt><dd>{purchasePrice.total}</dd></div>
+              <div><dt>Notifications</dt><dd>{purchasePrice.quantity}</dd></div>
+              <div><dt>Rate</dt><dd>{purchasePrice.rate}</dd></div>
+            </dl>
+          )}
 
-            <div role="status" className={checkoutProvider === "ready" ? "sr-only" : "text-sm text-[#9A9A9A]"}>
-              {checkoutProvider === "loading" && <p>Loading Razorpay checkout…</p>}
-              {checkoutProvider === "unavailable" && <p>Razorpay checkout could not load.</p>}
-              {checkoutProvider === "ready" && <p>Razorpay checkout is ready.</p>}
-            </div>
-            {checkoutProvider === "unavailable" && (
-              <button
-                type="button"
-                onClick={retryCheckoutScript}
-                className="w-full rounded-xl bg-white/[0.08] py-2.5 text-sm font-medium text-white hover:bg-white/[0.14]"
-              >
-                Retry loading Razorpay
-              </button>
-            )}
-
-            <button
-              onClick={handlePurchase}
-              disabled={!canStartCheckout || checkoutProvider !== "ready" || !purchasePrice}
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold text-sm hover:shadow-lg hover:shadow-[#FF4D00]/25 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              Pay Now
-            </button>
-
-            <DialogDescription className="text-[11px] text-[#9A9A9A]/40 text-center">
-              Secure payment via Razorpay · UPI, Cards, Net Banking
-            </DialogDescription>
+          <div role="status" className={checkoutProvider === "ready" ? "sr-only" : undefined}>
+            {checkoutProvider === "loading" && <p>Loading Razorpay checkout…</p>}
+            {checkoutProvider === "unavailable" && <p className="font-semibold text-danger">Razorpay checkout could not load.</p>}
+            {checkoutProvider === "ready" && <p>Razorpay checkout is ready.</p>}
           </div>
+          {checkoutProvider === "unavailable" && (
+            <Button type="button" variant="outline" className="h-12" onClick={retryCheckoutScript}>
+              Retry loading Razorpay
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="lg"
+            onClick={handlePurchase}
+            disabled={!canStartCheckout || checkoutProvider !== "ready" || !purchasePrice}
+          >
+            Pay now
+          </Button>
         </DialogContent>
       </Dialog>
-
-      <BillingPurchaseHistory />
-    </div>
+    </PageBody>
   )
 }
