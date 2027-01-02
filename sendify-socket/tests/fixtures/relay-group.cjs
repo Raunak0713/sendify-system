@@ -9,7 +9,7 @@ const { sessionToken } = require("./compiled-relay.cjs")
 
 const publisherToken = "synthetic-publisher"
 
-async function startRelays(t, redisUrl, count = 2) {
+async function startRelays(t, redisUrl, count = 2, peerOptions = {}) {
   for (const method of ["info", "warn"]) t.mock.method(console, method, () => {})
   const namespace = `sendify-relay-test:${randomUUID()}`
   const sockets = []
@@ -28,7 +28,7 @@ async function startRelays(t, redisUrl, count = 2) {
         return { projectId, developerUserId, expiresAt: 4_000_000_000_000 }
       },
       authorizePublication: async () => true,
-      ...(redisUrl ? { peers: createRedisPeers({ url: redisUrl, namespace }) } : {}),
+      ...(redisUrl ? { peers: createRedisPeers({ url: redisUrl, namespace, ...peerOptions }) } : {}),
     })
     await within(relay.joinPeers(), "joining the other relays")
     relay.server.listen(0, "127.0.0.1")

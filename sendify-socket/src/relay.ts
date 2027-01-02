@@ -366,7 +366,14 @@ export function createRelay({
 
   /** Call before listening, so that no publication misses the other processes. */
   async function joinPeers() {
-    await peers?.start((offer) => offerHere(offer).offered)
+    await peers?.start({
+      offerHere: (offer) => offerHere(offer).offered,
+      // These recipients may have missed notifications. A closed transport makes each client
+      // reconnect after its usual random delay and read history.
+      onRejoined() {
+        for (const socket of [...io.sockets.sockets.values()]) socket.conn.close()
+      },
+    })
   }
 
   return { server, io, joinPeers, close, drain, reportMetrics: metrics.report }

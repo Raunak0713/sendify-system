@@ -152,6 +152,36 @@ each relay separately.
 `tests/multiple-relays.test.cjs` checks this with three relays, and the same contract with
 one. It uses a small stand-in for Redis, or a real server when `REDIS_TEST_URL` is set.
 
+### When to add a relay
+
+Start with one. It is checked with 900 connections and the
+[largest burst its limits admit](#measured-capacity). Add a relay when `event_loop_slow`
+continues under normal traffic, when `RELAY_OVERLOADED` is frequent, or when deployments
+must not interrupt live updates. Every relay still receives every publication, so more
+relays spread connections and delivery work, not publication volume.
+
+### Redis
+
+| Setting | Requirement |
+| --- | --- |
+| Server | One Redis or Valkey primary, version 6 or later. Redis Cluster isn't supported, because it counts subscribers on one node only. |
+| Access | Private. Anyone who can publish to it can show a notification to any connected recipient. Use `rediss://` and a password when traffic leaves a private network. |
+| Data | None is stored. Notification text and recipient IDs pass through while a publication is offered. Persistence and eviction settings don't matter. |
+| Sharing | Environments can share a server. Channel names include the Convex origin. |
+| `tcp-keepalive` | 60 seconds. Redis waits this long before it forgets a relay whose host vanished. |
+
+### When Redis or a relay fails
+
+| Failure | What happens | Recovery |
+| --- | --- | --- |
+| Redis is unreachable when a relay starts | The relay exits after 10 seconds without listening. | The host restarts it. |
+| Redis becomes unreachable | Relays stay ready and keep their connections. A publication reaches only the connections of the relay that received it, and returns the retryable `RELAY_UNAVAILABLE`. The outbox retries it. Each relay logs `notification-relay-peers` with the state `disconnected`. | Relays reconnect within about 2 seconds of Redis returning, and replace a connection that stops answering within 20 seconds. A relay that missed offers then closes its connections, so clients reconnect and read history. This raises `connection_churn` once. |
+| A relay stops or crashes | Its clients reconnect to another relay and read history. Other recipients aren't affected. | None needed. |
+| A relay's host vanishes without closing its connections | Other recipients still get live events. Publications return `RELAY_UNAVAILABLE` after 1 second, because one relay doesn't answer. | Ends when Redis drops the dead connection. |
+
+`tests/redis-interruption.test.cjs` covers a closed and a silent Redis connection, and a
+start without Redis.
+
 ## Publication budget
 
 The relay applies these process-local limits to `POST /send-notification`.
@@ -247,7 +277,7 @@ a line has a nonempty `alerts` list, and when no line arrives for three minutes.
 
 | Alert | Raised when | Owner | Response |
 | --- | --- | --- | --- |
-| `publications_failing` | At least 5 publications, with 5% or more returning `RELAY_UNAVAILABLE` or `RELAY_OVERLOADED` | Repository owner | For `RELAY_UNAVAILABLE`, check the Convex deployment and `CONVEX_URL`. For `RELAY_OVERLOADED`, compare traffic with the [publication budget](#publication-budget). The outbox retries, and history keeps every accepted notification. |
+| `publications_failing` | At least 5 publications, with 5% or more returning `RELAY_UNAVAILABLE` or `RELAY_OVERLOADED` | Repository owner | For `RELAY_UNAVAILABLE`, check the Convex deployment and `CONVEX_URL`, and [Redis](#when-redis-or-a-relay-fails) when there are several relays. For `RELAY_OVERLOADED`, compare traffic with the [publication budget](#publication-budget). The outbox retries, and history keeps every accepted notification. |
 | `event_loop_slow` | The 99th percentile delay is over 250 ms | Repository owner | Compare `connections.active` and the publication count with earlier lines. If they are normal, restart the relay and check its CPU allowance. If they are high, reduce the load or move to a larger instance. |
 | `connection_churn` | At least 20 connections closed, and they are half or more of those open during the window | Repository owner | Check for a deployment, proxy idle timeout, or network fault at that time. Clients reconnect and reload history without help. |
 | `subscriptions_unavailable` | Any authorization lookup for a connection failed | Repository owner | Check the Convex deployment. Affected feeds show that live updates are offline until a lookup succeeds. |

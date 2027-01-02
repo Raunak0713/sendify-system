@@ -75,10 +75,10 @@ async function listen(server, port = 0) {
 async function startRedis() {
   const standIn = process.env.REDIS_TEST_URL ? undefined : createStandIn()
   const target = new URL(process.env.REDIS_TEST_URL ?? `redis://127.0.0.1:${await listen(standIn)}`)
-  const open = new Set()
+  const open = new Map()
   const createProxy = () => createServer((client) => {
     const upstream = connect(Number(target.port || 6379), target.hostname)
-    open.add(client)
+    open.set(client, upstream)
     client.on("close", () => { open.delete(client); upstream.destroy() })
     upstream.on("close", () => client.destroy())
     client.on("error", () => {})
@@ -93,7 +93,7 @@ async function startRedis() {
     const stopped = once(proxy, "close")
     proxy.close()
     proxy = undefined
-    for (const client of open) client.destroy()
+    for (const client of open.keys()) client.destroy()
     await stopped
   }
 
@@ -104,9 +104,9 @@ async function startRedis() {
     interrupt,
     /** Keeps connections open without carrying anything, as a failed network path does. */
     stall() {
-      for (const client of open) {
-        client.unpipe()
-        client.pause()
+      for (const [client, upstream] of open) {
+        client.unpipe(upstream).resume()
+        upstream.unpipe(client).resume()
       }
     },
     async restore() {

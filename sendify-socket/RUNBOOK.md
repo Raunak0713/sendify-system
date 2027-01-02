@@ -78,7 +78,10 @@ the recipients connected to the relay that received it.
 
 1. Confirm that `REDIS_URL` is set to the same server on every relay, and that they
    all use the same `CONVEX_URL`.
-2. If you can't provide Redis, scale back to one relay.
+2. Look for the latest `notification-relay-peers` line on each relay. `disconnected`
+   without a later `connected` means that the relay can't reach Redis. Check the server
+   and the network between them. See [what each failure does](README.md#when-redis-or-a-relay-fails).
+3. If you can't restore Redis soon, scale back to one relay and remove its `REDIS_URL`.
 
 Affected recipients see what they missed after a reconnect or reload.
 

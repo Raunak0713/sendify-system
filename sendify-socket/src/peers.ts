@@ -12,10 +12,16 @@ export type Offer = {
 /** Positions in `userIds` of the recipients that were offered the event. */
 export type OfferedRecipients = number[]
 
+type PeerHandlers = {
+  offerHere: (offer: Offer) => OfferedRecipients
+  /** Offers from other processes were missed, and can be received again. */
+  onRejoined: () => void
+}
+
 /** Connects relay processes, so a publication reaches recipients connected to any of them. */
 export type RelayPeers = {
   /** Resolves once this process can send and receive offers. */
-  start(offerHere: (offer: Offer) => OfferedRecipients): Promise<void>
+  start(handlers: PeerHandlers): Promise<void>
   /** Asks every other process to offer the event. Rejects unless all of them answer. */
   offer(offer: Offer): Promise<OfferedRecipients>
   close(): Promise<void>
@@ -27,6 +33,8 @@ type RedisPeersOptions = {
   namespace: string
   answerDeadlineMs?: number
   startDeadlineMs?: number
+  /** How often each Redis connection is checked, and how long it has to answer. */
+  checkIntervalMs?: number
 }
 
 const maxReconnectDelayMs = 2_000
@@ -34,7 +42,7 @@ const maxReconnectDelayMs = 2_000
 // Socket.IO's Redis adapter isn't used: it ignores failed publishes, which Node.js treats as a
 // fatal error, and a room broadcast can't report offers or apply the pending-event limit.
 export function createRedisPeers({
-  url, namespace, answerDeadlineMs = 1_000, startDeadlineMs = 10_000,
+  url, namespace, answerDeadlineMs = 1_000, startDeadlineMs = 10_000, checkIntervalMs = 10_000,
 }: RedisPeersOptions): RelayPeers {
   const self = randomUUID()
   const offers = `${namespace}:offers`
@@ -46,11 +54,8 @@ export function createRedisPeers({
     maintNotifications: "disabled",
     // Fail an offer at once while disconnected. The outbox retries it.
     disableOfflineQueue: true,
-    pingInterval: 10_000,
     socket: {
       connectTimeout: 5_000,
-      // Notice a connection that stopped answering without closing.
-      socketTimeout: 30_000,
       reconnectStrategy: (retries) => Math.min(maxReconnectDelayMs, 50 * 2 ** Math.min(retries, 6)),
     },
   })
@@ -73,6 +78,23 @@ export function createRedisPeers({
     client.on("ready", reportState)
   }
 
+  // The client notices a closed connection, but not one that stopped answering while writes
+  // still succeed. Replacing the connection keeps its subscriptions.
+  let checks: ReturnType<typeof setInterval> | undefined
+  async function check(client: typeof publisher) {
+    if (!client.isReady) return
+    let deadline: ReturnType<typeof setTimeout> | undefined
+    const answered = await Promise.race([
+      client.ping().then(() => true, () => true),
+      new Promise<boolean>((resolve) => { deadline = setTimeout(() => resolve(false), checkIntervalMs * 0.9) }),
+    ])
+    clearTimeout(deadline)
+    if (answered || closed) return
+    client.destroy()
+    reportState()
+    await client.connect().catch(() => {})
+  }
+
   const pending = new Map<string, (offered: OfferedRecipients) => void>()
 
   function answer(relay: string, id: string, offered: OfferedRecipients) {
@@ -81,7 +103,7 @@ export function createRedisPeers({
   }
 
   return {
-    async start(offerHere) {
+    async start({ offerHere, onRejoined }) {
       let deadline: ReturnType<typeof setTimeout> | undefined
       const ready = (async () => {
         await Promise.all([publisher.connect(), subscriber.connect()])
@@ -103,6 +125,9 @@ export function createRedisPeers({
       } finally {
         clearTimeout(deadline)
       }
+      // The client restores its subscriptions before it is ready again.
+      subscriber.on("ready", onRejoined)
+      checks = setInterval(() => { for (const client of [publisher, subscriber]) void check(client) }, checkIntervalMs)
     },
 
     async offer(offer) {
@@ -135,6 +160,7 @@ export function createRedisPeers({
 
     async close() {
       closed = true
+      clearInterval(checks)
       for (const client of [subscriber, publisher]) if (client.isOpen) client.destroy()
     },
   }
