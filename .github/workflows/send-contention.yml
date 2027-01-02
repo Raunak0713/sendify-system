@@ -1,0 +1,40 @@
+name: Send contention
+
+# Run this by hand after a change to how sends are charged or stored.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SKIP_INSTALL_SIMPLE_GIT_HOOKS: "1"
+      BACKEND_RELEASE: precompiled-2026-12-30-498db5e
+      BACKEND_SHA256: cfe6c04aa6227be596b1a8d11c3db95660c5017f7d553ac29b208c533105f022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-dashboard/.node-version
+          cache: npm
+          cache-dependency-path: sendify-dashboard/package-lock.json
+      - run: npm ci --legacy-peer-deps
+        working-directory: sendify-dashboard
+      - name: Get the reviewed Convex backend
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/backend.zip" \
+            "https://github.com/get-convex/convex-backend/releases/download/$BACKEND_RELEASE/convex-local-backend-x86_64-unknown-linux-gnu.zip"
+          echo "$BACKEND_SHA256  $RUNNER_TEMP/backend.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/backend.zip" -d "$RUNNER_TEMP/backend"
+          chmod +x "$RUNNER_TEMP/backend/convex-local-backend"
+      - name: Compare one owner's projects with two separate owners
+        working-directory: sendify-dashboard
+        run: |
+          set -o pipefail
+          node scripts/measure-send-contention.mjs "$RUNNER_TEMP/backend/convex-local-backend" | tee -a "$GITHUB_STEP_SUMMARY"
