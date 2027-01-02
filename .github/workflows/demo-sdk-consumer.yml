@@ -54,7 +54,9 @@ jobs:
           printf '%s SDK ' "$ARTIFACT"
           node -p 'require("./sendify-test/node_modules/sendify/package.json").version'
           sha256sum "$artifact_dir/$archive"
-      - name: Lint, type-check, build, and smoke test the demo
+      # The npm release lacks the entry points and recipient sessions that the example uses.
+      - name: Lint, type-check, build, and test the example
+        if: matrix.artifact == 'candidate'
         working-directory: sendify-test
         run: npm run verify
       - name: Run the server and client smoke checks
