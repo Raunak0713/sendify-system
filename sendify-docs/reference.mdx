@@ -25,7 +25,7 @@ A value outside these limits is rejected with `INVALID_SEND` and nothing is stor
 - The feed makes a link clickable only when it uses HTTPS. An HTTP link is stored, and its label appears as plain text. Use HTTPS.
 - To allow only your own destinations, pass `allowedActionOrigins` to the feed. A link to any other origin appears as plain text.
 
-Build links from your own configured origin and an encoded record ID. Don't pass through a URL that a user or another system supplied. Notification text and links are stored, so keep access tokens, one-time codes, and personal data out of them. Have the destination page check the signed-in user.
+Build links from your own configured origin and an encoded record ID. Don't pass through a URL that a user or another system supplied. Notification text and links are [stored for 90 days](/data), so keep access tokens, one-time codes, and personal data out of them. Have the destination page check the signed-in user.
 
 ## Delivery stages
 

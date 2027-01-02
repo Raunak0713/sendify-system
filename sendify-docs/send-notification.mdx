@@ -26,7 +26,7 @@ export async function notifyAuction(recipientIds: string[], auctionId: string) {
 
 For a notification without a button, omit the button text and URL.
 
-A send returns a notification ID with `delivery: "queued"` after the notification and its dispatch work are stored. Recipients can read it from history even if live delivery is unavailable. See [what each stage means](/reference#delivery-stages).
+A send returns a notification ID with `delivery: "queued"` after the notification and its dispatch work are stored. Recipients can read it from history even if live delivery is unavailable. The text is stored for 90 days, so check [what to leave out](/data#send-less). See [what each stage means](/reference#delivery-stages).
 
 To display notifications for a signed-in account, follow the [authenticated feed setup](/component). The account ID routes notifications within the project. A verified recipient session authorizes history, dismissal, and live subscriptions.
 

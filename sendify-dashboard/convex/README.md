@@ -98,6 +98,24 @@ The notification retention job runs every minute and commits bounded batches.
 - Inbox links end when their membership or payload expires. The job saves its orphan scan cursor so it can resume reconciliation of links with missing references.
 - Outbox and dismissal audit records follow the project lifecycle. Outbox records retain the idempotency receipt after payload expiry. Terminal delivery processing removes the queued recipient IDs. Recipient session tokens expire independently after one hour.
 
+The [Stored data and retention](../../sendify-docs/data.mdx) guide publishes these
+periods. The repository owner is accountable for each claim. Change the guide, the
+code, and the check together.
+
+| Published claim | Implementation | Check |
+| --- | --- | --- |
+| Notification text is kept for 90 days | `retention.ts` `sweep` | `tests/docs-retention.test.ts`, `tests/notification-retention.integration.test.ts` |
+| Recipient IDs are kept for 30 days after the last notification | `retention.ts` `sweep` | `tests/docs-retention.test.ts`, `tests/notification-retention.integration.test.ts` |
+| Queued recipient IDs are removed when live delivery ends | `outbox.ts` `releaseDelivery` | `tests/docs-retention.test.ts` |
+| Sessions are stored as a hash and removed after 1 hour | `recipientSession.ts` | `tests/docs-retention.test.ts` |
+| Dismissal removes one inbox entry and keeps the text | `notification.ts` `deleteNotificationForMember` | `tests/docs-retention.test.ts`, `tests/recipient-dismissal.test.ts` |
+| Removing a recipient deletes the ID and inbox entries | `member.ts` `deleteMember` | `tests/docs-retention.test.ts`, `tests/notification-retention.integration.test.ts` |
+| Deleting a project deletes its data and keeps usage counts | `projectDeletion.ts` | `tests/docs-retention.test.ts` |
+| Logs leave out text, recipient IDs, sessions, and keys | `lib/api-logger.ts`, the relay's publication log | `tests/api-error-redaction.test.ts`, the relay's `server-smoke.test.cjs` and `metrics.test.cjs` |
+
+Log and backup periods belong to the hosting accounts. The repository owner records
+them for the hosted service before the guide states a number.
+
 The first retention passes initialize activity for legacy memberships from the latest indexed inbox link or membership creation time. Cleanup processes records strictly older than each cutoff. The `notification_retention` and `removed_member_retention` function logs report aggregate counts per batch.
 
 ## API rate budgets
