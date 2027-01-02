@@ -5,7 +5,8 @@ import { compile } from "@mdx-js/mdx";
 import { destinations } from "./destinations.mjs";
 import { collectSources, docs } from "./docs.mjs";
 
-const slug = (heading) => heading.toLowerCase().replace(/[`'’.,?()]/g, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// The address that Mintlify gives a heading. check-appearance.mjs compares it with the rendered page.
+const slug = (heading) => heading.toLowerCase().replaceAll("'", "’").replace(/[`,?()]/g, "").replace(/[^a-z0-9’]+/g, "-").replace(/^-|-$/g, "");
 
 /** Pictures that come in a light and a dark version, in the order of the page. */
 export function themedImages(prose) {
@@ -14,6 +15,27 @@ export function themedImages(prose) {
   const dark = images.filter(({ className }) => className === "hidden dark:block");
   return images.filter(({ className }) => className === "block dark:hidden")
     .map(({ src, alt }, index) => ({ light: src, dark: dark[index]?.src, alt, darkAlt: dark[index]?.alt }));
+}
+
+/** The sections under the page title, as `{ level, text, id }`. */
+export const outline = (prose) => [...prose.matchAll(/^(#{1,6}) (.+)$/gm)]
+  .map(([, marks, text]) => ({ level: marks.length, text, id: slug(text) }));
+
+// Names that say nothing about the task when a reader sees them alone in the table of contents.
+const vague = /^(?:how to use it|that.?s it|usage|overview|notes?|misc|other|more|getting started|mounting)$/i;
+
+function checkOutline({ path, prose }, root) {
+  const name = relative(root, path);
+  const sections = outline(prose);
+  const found = sections.length === 0 ? [`${name} needs section headings`] : [];
+  sections.forEach(({ level, text, id }, index) => {
+    const above = sections[index - 1]?.level ?? 1;
+    if (level === 1) found.push(`${name} has "${text}" at the level of the page title`);
+    else if (level > above + 1) found.push(`${name} skips a heading level at "${text}"`);
+    if (vague.test(text)) found.push(`${name} has the vague heading "${text}"`);
+    if (sections.findIndex((section) => section.id === id) !== index) found.push(`${name} repeats the heading "${text}"`);
+  });
+  return found;
 }
 
 function checkImages({ path, prose }, root) {
@@ -92,7 +114,7 @@ export async function checkStructure(root = docs) {
 
   const anchors = new Map(pages.map((page) => {
     const source = sources.get(join(root, `${page}.mdx`));
-    return [page, new Set([...(source?.prose ?? "").matchAll(/^#{2,4} (.+)$/gm)].map(([, heading]) => slug(heading)))];
+    return [page, new Set(outline(source?.prose ?? "").map(({ id }) => id))];
   }));
   const linked = new Set();
   for (const source of sources.values()) {
@@ -103,6 +125,7 @@ export async function checkStructure(root = docs) {
   }
   for (const page of pages) {
     const source = sources.get(join(root, `${page}.mdx`));
+    if (source) problems.push(...checkOutline(source, root));
     if (source && !/^---\n(?=[\s\S]*?^title: ".+"$)(?=[\s\S]*?^description: ".+"$)[\s\S]*?^---$/m.test(source.prose)) {
       problems.push(`${page}.mdx needs a title and a description`);
     }
