@@ -13,14 +13,31 @@ const config = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8"));
 const { origin, output, stop } = await startPreview(docs);
 
 /** A screen reader hears the picture for the current theme once, with the description from the guide. */
-async function checkPictures(page, path, where) {
+async function checkPictures(page, path, theme, width) {
+  const where = `${theme}, ${width} pixels`;
   const pictures = themedImages(sources.get(join(docs, `${path}.mdx`)).prose);
   if (pictures.length === 0) return;
+  await page.setViewportSize({ width, height: 900 });
   await page.goto(`${origin}/${path}`);
   const exposed = page.getByRole("main").getByRole("img", { name: /./ });
   await exposed.first().waitFor();
   const names = (await page.getByRole("main").ariaSnapshot()).match(/(?<=- img ").*(?=")/g);
   assert.deepEqual(names, pictures.map(({ alt }) => alt), `${path}, ${where}: the exposed pictures differ from the guide`);
+
+  const shown = [];
+  for (const picture of await exposed.all()) {
+    await picture.scrollIntoViewIfNeeded();
+    shown.push(await picture.evaluate(async (image) => {
+      await image.decode();
+      const { left, right, width: size } = image.getBoundingClientRect();
+      return { file: new URL(image.currentSrc).pathname, fits: size > 200 && left >= 0 && right <= innerWidth };
+    }));
+  }
+  assert.equal(shown.length, pictures.length);
+  shown.forEach(({ file, fits }, index) => {
+    assert.ok(file.endsWith(pictures[index][theme]), `${path}, ${where}: shows ${file} in place of ${pictures[index][theme]}`);
+    assert.ok(fits, `${path}, ${where}: ${file} doesn't fit`);
+  });
 }
 
 /** The header shows the logo for the current theme at the page's width, and the tab icon opens. */
@@ -138,12 +155,12 @@ try {
     for (const width of [320, 1280]) await checkBrand(page, theme, width);
     await checkColors(page, theme);
     for (const path of pages) {
-      await checkPictures(page, path, theme);
+      for (const width of [320, 1280]) await checkPictures(page, path, theme, width);
       // The headings don't depend on the theme.
       if (theme === "light") await checkOutline(page, path);
     }
   }));
-  console.log("Each theme exposed one described picture at a time, and every table of contents leads to its sections.");
+  console.log("Each theme showed its own pictures, described once, at both widths, and every table of contents leads to its sections.");
 } catch (error) {
   console.error(output().slice(-4_000));
   throw error;
