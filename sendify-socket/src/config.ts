@@ -24,12 +24,25 @@ export function readRelayConfig(env: NodeJS.ProcessEnv) {
 
   return {
     convexUrl,
+    redisUrl: readRedisUrl(env.REDIS_URL),
     publisherToken,
     frontendOrigin,
     requireBrowserOrigin: production,
     port,
     host: production ? undefined : "127.0.0.1",
   }
+}
+
+// Only needed to run more than one relay process.
+function readRedisUrl(value: string | undefined) {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    if ((url.protocol === "redis:" || url.protocol === "rediss:") && url.hostname) return value
+  } catch {
+    // The address can contain a password, so keep it out of the startup error.
+  }
+  throw new Error("REDIS_URL must be a redis:// or rediss:// address")
 }
 
 function readConvexOrigin(value: string | undefined, production: boolean) {

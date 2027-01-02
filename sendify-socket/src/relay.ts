@@ -5,6 +5,7 @@ import { Server, type Socket } from "socket.io"
 import { readBrowserOrigins } from "./browser-origins"
 import { createActiveWork } from "./active-work"
 import { createRelayMetrics } from "./metrics"
+import type { Offer, OfferedRecipients, RelayPeers } from "./peers"
 import { parsePublication, toNotificationEvent, type Publication } from "./publication"
 import { createPublicationBudget, type PublicationBudgetOptions } from "./publication-budget"
 import { watchSession } from "./session"
@@ -31,6 +32,8 @@ type RelayOptions = {
   publicationBudget?: PublicationBudgetOptions
   serviceVersion?: string
   revision?: string
+  /** Connects this process to other relay processes. Omit it to run one. */
+  peers?: RelayPeers
 }
 
 // Packets that Engine.IO holds while the transport is still writing earlier ones.
@@ -107,15 +110,15 @@ const handlePublicationError: ErrorRequestHandler = (error: unknown, _req, res, 
 
 export function createRelay({
   publisherToken, frontendOrigin, requireBrowserOrigin = false, resolveRecipient, authorizePublication, publicationBudget,
-  serviceVersion = "unversioned", revision = "unknown",
+  serviceVersion = "unversioned", revision = "unknown", peers,
 }: RelayOptions) {
   if (!publisherToken) throw new Error("SOCKET_PUBLISHER_TOKEN is required")
   const browserOrigins = readBrowserOrigins(frontendOrigin, requireBrowserOrigin)
   const budget = createPublicationBudget(publicationBudget)
   const metrics = createRelayMetrics()
 
-  // The worker can retry after fanout if it misses the relay response.
-  const recentlyPublished = new Map<string, { expiresAt: number; routing: RoutingSummary }>()
+  // The worker can retry after fanout if it misses the relay response or a process didn't answer.
+  const recentlyPublished = new Map<string, { expiresAt: number; offered: OfferedRecipients; reported: boolean }>()
   const replayWindow = 10 * 60_000
   const maxRecentPublications = 50_000
 
@@ -197,6 +200,46 @@ export function createRelay({
     res.status(ready ? 200 : 503).set("Cache-Control", "no-store").json({ status: ready ? "ready" : "draining" })
   })
 
+  /** Offers the event to recipients connected to this process, once for each notification. */
+  function offerHere({ projectId, notificationId, userIds, event }: Offer) {
+    const now = Date.now()
+    for (const [id, { expiresAt }] of recentlyPublished) {
+      if (expiresAt > now) break
+      recentlyPublished.delete(id)
+    }
+    const recent = recentlyPublished.get(notificationId)
+    if (recent) return { offered: recent.offered, slowConnectionsClosed: 0, entry: recent }
+    if (recentlyPublished.size >= maxRecentPublications) {
+      const oldest = recentlyPublished.keys().next().value
+      if (oldest !== undefined) recentlyPublished.delete(oldest)
+    }
+
+    const offered: OfferedRecipients = []
+    let slowConnectionsClosed = 0
+    for (const [index, userId] of userIds.entries()) {
+      let offeredToUser = false
+      const room = io.sockets.adapter.rooms.get(roomFor(projectId, userId))
+      // Closing a connection removes it from the room, so iterate over a copy.
+      for (const socketId of [...room ?? []]) {
+        const socket = io.sockets.sockets.get(socketId)
+        if (!socket || socket.data.scope.expiresAt <= now) continue
+        if (pendingEvents(socket) >= MAX_PENDING_EVENTS) {
+          // Discard the backlog. The client reconnects and reads what it missed from history.
+          socket.conn.close(true)
+          slowConnectionsClosed++
+          metrics.slowConnectionClosed()
+          continue
+        }
+        socket.emit("new-notification", event)
+        offeredToUser = true
+      }
+      if (offeredToUser) offered.push(index)
+    }
+    const entry = { expiresAt: now + replayWindow, offered, reported: false }
+    recentlyPublished.set(notificationId, entry)
+    return { offered, slowConnectionsClosed, entry }
+  }
+
   const parsePublicationBody = express.json({ limit: "200kb" })
   app.post(
     "/send-notification",
@@ -274,48 +317,21 @@ export function createRelay({
         admission.release()
       }
 
-      const now = Date.now()
-      for (const [id, { expiresAt }] of recentlyPublished) {
-        if (expiresAt > now) break
-        recentlyPublished.delete(id)
-      }
-      const recent = recentlyPublished.get(notificationId)
-      if (recent) {
-        res.locals.routing = recent.routing
-        res.status(200).json({ message: "Live routing processed", notificationId, routing: recent.routing })
-        return
-      }
-      if (recentlyPublished.size >= maxRecentPublications) {
-        const oldest = recentlyPublished.keys().next().value
-        if (oldest !== undefined) recentlyPublished.delete(oldest)
-      }
-      const event = toNotificationEvent(publication)
-      let offeredRecipientCount = 0
-      let slowConnectionsClosed = 0
-      for (const userId of userIds) {
-        let offered = false
-        const room = io.sockets.adapter.rooms.get(roomFor(projectId, userId))
-        // Closing a connection removes it from the room, so iterate over a copy.
-        for (const socketId of [...room ?? []]) {
-          const socket = io.sockets.sockets.get(socketId)
-          if (!socket || socket.data.scope.expiresAt <= now) continue
-          if (pendingEvents(socket) >= MAX_PENDING_EVENTS) {
-            // Discard the backlog. The client reconnects and reads what it missed from history.
-            socket.conn.close(true)
-            slowConnectionsClosed++
-            continue
-          }
-          socket.emit("new-notification", event)
-          offered = true
-        }
-        if (offered) offeredRecipientCount++
-      }
+      const offer = { projectId, notificationId, userIds, event: toNotificationEvent(publication) }
+      // Recipients on this process get the event even when the other processes can't be reached.
+      // That error is retryable, and no process offers the same notification twice.
+      const here = offerHere(offer)
+      const elsewhere = peers ? await peers.offer(offer) : []
 
-      const routing = { offeredRecipientCount, offlineRecipientCount: userIds.length - offeredRecipientCount }
-      recentlyPublished.set(notificationId, { expiresAt: now + replayWindow, routing })
+      // A recipient can be connected to several processes.
+      const offeredRecipientCount = new Set([...here.offered, ...elsewhere]).size
+      const routing: RoutingSummary = { offeredRecipientCount, offlineRecipientCount: userIds.length - offeredRecipientCount }
+      if (!here.entry.reported) {
+        here.entry.reported = true
+        metrics.recipientsRouted(userIds.length, offeredRecipientCount)
+      }
       res.locals.routing = routing
-      res.locals.slowConnectionsClosed = slowConnectionsClosed
-      metrics.recipientsRouted(userIds.length, offeredRecipientCount, slowConnectionsClosed)
+      res.locals.slowConnectionsClosed = here.slowConnectionsClosed
       res.status(200).json({ message: "Live routing processed", notificationId, routing })
     }),
   )
@@ -323,7 +339,12 @@ export function createRelay({
 
   let closing: Promise<void> | undefined
   function close() {
-    closing ??= new Promise<void>((resolve, reject) => {
+    closing ??= closeServer().finally(() => peers?.close())
+    return closing
+  }
+
+  function closeServer() {
+    return new Promise<void>((resolve, reject) => {
       metrics.stop()
       // Socket.IO's callback waits for the attached HTTP listener to close.
       io.close((error) => {
@@ -331,7 +352,6 @@ export function createRelay({
         else resolve()
       }).catch(reject)
     })
-    return closing
   }
 
   // Refuse new work, give admitted publications a bounded window, then close the
@@ -344,5 +364,10 @@ export function createRelay({
     await closed
   }
 
-  return { server, io, close, drain, reportMetrics: metrics.report }
+  /** Call before listening, so that no publication misses the other processes. */
+  async function joinPeers() {
+    await peers?.start((offer) => offerHere(offer).offered)
+  }
+
+  return { server, io, joinPeers, close, drain, reportMetrics: metrics.report }
 }

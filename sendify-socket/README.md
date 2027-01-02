@@ -93,7 +93,7 @@ These settings are the same in every environment. The values that differ are und
 | Build | `npm ci --legacy-peer-deps && npm run build`, from `package-lock.json` |
 | Start | `node dist/server.js` |
 | Readiness check | `GET /readyz` |
-| Instances | One. See [More than one relay process](RUNBOOK.md#more-than-one-relay-process). |
+| Instances | One, or several with a shared Redis server. See [More than one relay](#more-than-one-relay). |
 | Time between `SIGTERM` and a forced stop | At least 10 seconds |
 
 ### Release archive
@@ -133,6 +133,24 @@ npm run release:verify -- /tmp/relay-release/sendify-relay-<commit>.tar.gz
 To go back, follow [Bad release](RUNBOOK.md#bad-release).
 
 See [Relay recovery](RUNBOOK.md) for outages, rollbacks, and the replacement drill.
+
+## More than one relay
+
+One relay needs no other service. Several relays need a shared Redis server, set as
+`REDIS_URL` on each of them. Without it, each relay reaches only its own connections.
+
+Each connection joins a room for its verified project and recipient on the relay it
+reached. A relay that receives a publication offers it to its own connections and sends
+it to the others over Redis publish/subscribe. Each of them offers it to its connections
+and answers with the recipients it reached. The response counts a recipient once, however
+many relays they are connected to.
+
+Every relay remembers the notifications it offered in the last 10 minutes, so a retry can
+go to any relay without showing a notification twice. Budgets and limits still apply to
+each relay separately.
+
+`tests/multiple-relays.test.cjs` checks this with three relays, and the same contract with
+one. It uses a small stand-in for Redis, or a real server when `REDIS_TEST_URL` is set.
 
 ## Publication budget
 
@@ -218,7 +236,7 @@ includes project IDs, recipient IDs, or message text.
 | `connections` | `active` now, and `opened` and `closed` in the window. `slowClosed` counts connections closed at the pending limit. `unavailable` counts authorization lookups that failed for new or open connections. |
 | `publications.outcomes` | Authenticated publications by outcome: `processed` or the returned error code. |
 | `publications.durationMs` | `p50`, `p95`, and `max` response time. |
-| `recipients` | `intended` recipients of processed publications, and those `offered` the event on a connection to this process. Repeated publications aren't counted again. |
+| `recipients` | `intended` recipients of processed publications, and those `offered` the event on a connection to any relay. Repeated publications aren't counted again. |
 | `eventLoopDelayMs` | `p99` and `max` delay before the process could run scheduled work. |
 | `memoryMb` | Resident memory, heap in use, and the heap limit. |
 | `alerts` | The alerts below that apply to the window. |
@@ -263,6 +281,7 @@ following settings before listening.
 | `SOCKET_PUBLISHER_TOKEN` | The server-only bearer token shared with that Convex deployment. Supply it without whitespace. |
 | `FRONTEND_URL` | A comma-separated list of exact HTTP(S) browser origins, including any non-default ports. Wildcards are rejected. |
 | `PORT` | The deployment port, from 1 to 65535. |
+| `REDIS_URL` | Only for [more than one relay](#more-than-one-relay). A `redis://` or `rediss://` address that every relay for this Convex deployment shares. Leave it unset for one relay. |
 
 For local development, copy `.env.example` to `.env`, choose a matching local
 publisher token, and run `npm run dev`. With `NODE_ENV=development` or `test`,

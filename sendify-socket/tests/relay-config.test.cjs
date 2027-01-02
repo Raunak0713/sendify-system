@@ -15,6 +15,7 @@ const production = {
 test("requires explicit, exact production configuration", () => {
   assert.deepEqual(readRelayConfig(production), {
     convexUrl: "https://backend.example.test",
+    redisUrl: undefined,
     publisherToken: production.SOCKET_PUBLISHER_TOKEN,
     frontendOrigin: production.FRONTEND_URL,
     requireBrowserOrigin: true,
@@ -34,6 +35,8 @@ test("requires explicit, exact production configuration", () => {
     ["SOCKET_PUBLISHER_TOKEN", "synthetic token"],
     ["FRONTEND_URL", "*"],
     ["FRONTEND_URL", "https://*.example.test"],
+    ["REDIS_URL", "https://cache.example.test"],
+    ["REDIS_URL", "cache.example.test:6379"],
     ["PORT", "0"],
     ["PORT", "65536"],
     ["PORT", "010.5"],

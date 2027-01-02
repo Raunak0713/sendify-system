@@ -73,13 +73,14 @@ doesn't help while Convex is unavailable.
 
 ## More than one relay process
 
-Run one relay process. There is no shared Socket.IO adapter, so a second process
-can't reach connections held by the first, and a publication reaches only the
-recipients connected to the process that received it. Scale back to one process.
-Affected recipients see what they missed after a reconnect or reload.
+Several relays must share one Redis server. Without it, a publication reaches only
+the recipients connected to the relay that received it.
 
-If a shared adapter is added later, extend this section with what happens when
-it fails, and add that case to the drill.
+1. Confirm that `REDIS_URL` is set to the same server on every relay, and that they
+   all use the same `CONVEX_URL`.
+2. If you can't provide Redis, scale back to one relay.
+
+Affected recipients see what they missed after a reconnect or reload.
 
 ## Confirm recovery
 

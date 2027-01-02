@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import dotenv from "dotenv"
 import { readRelayConfig } from "./config"
+import { createRedisPeers } from "./peers"
 import { createRelay, type RecipientScope } from "./relay"
 import { readRevision } from "./release"
 
@@ -29,12 +30,14 @@ const { version: serviceVersion } = JSON.parse(readFileSync(join(__dirname, "../
 
 const revision = readRevision(process.env)
 
-const { server, drain, reportMetrics } = createRelay({
+const { server, joinPeers, drain, reportMetrics } = createRelay({
   serviceVersion,
   revision,
   publisherToken,
   frontendOrigin: config.frontendOrigin,
   requireBrowserOrigin: config.requireBrowserOrigin,
+  // Every process that serves this Convex deployment shares its recipients.
+  peers: config.redisUrl ? createRedisPeers({ url: config.redisUrl, namespace: `sendify-relay:${convexUrl}` }) : undefined,
   resolveRecipient: (recipientSessionToken) => convexAction<RecipientScope>(
     "notification:resolveRelayRecipientSession", { recipientSessionToken }, 5_000,
   ),
@@ -43,13 +46,17 @@ const { server, drain, reportMetrics } = createRelay({
   )) === true,
 })
 
-server.listen(config.port, config.host, () => {
+joinPeers().then(() => server.listen(config.port, config.host, () => {
   const address = server.address()
   if (address && typeof address === "object") {
     console.info(`Socket relay ${serviceVersion} starting in ${process.env.NODE_ENV}`)
     console.info(`Socket relay revision ${revision}`)
     console.info(`Socket relay listening on port ${address.port}`)
   }
+}), () => {
+  // Starting alone would silently split recipients between processes.
+  console.error("Socket relay could not connect to REDIS_URL")
+  process.exit(1)
 })
 
 // One line per minute, plus one for the final part of a minute at shutdown.

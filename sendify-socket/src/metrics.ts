@@ -69,10 +69,12 @@ export function createRelayMetrics() {
       window.outcomes[outcome] = (window.outcomes[outcome] ?? 0) + 1
       if (window.durations.length < maxDurationSamples) window.durations.push(durationMs)
     },
-    recipientsRouted(intended: number, offered: number, slowConnectionsClosed: number) {
+    recipientsRouted(intended: number, offered: number) {
       window.intended += intended
       window.offered += offered
-      window.slowClosed += slowConnectionsClosed
+    },
+    slowConnectionClosed() {
+      window.slowClosed++
     },
     /** Describes the time since the previous report and starts the next one. */
     report() {

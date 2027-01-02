@@ -66,6 +66,8 @@ export function parsePublication(body: unknown): Publication | null {
   }
 }
 
+export type NotificationEvent = ReturnType<typeof toNotificationEvent>
+
 export function toNotificationEvent({ notificationId, content, buttonText, buttonUrl, timestamp }: Publication) {
   return { schemaVersion: PUBLICATION_SCHEMA_VERSION, notificationId, content, buttonText, buttonUrl, timestamp }
 }
