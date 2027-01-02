@@ -39,6 +39,10 @@ export function useNotificationSocket({
     const socket = io(socketUrl, {
       autoConnect: false,
       forceNew: true,
+      // One WebSocket works behind any load balancer. Long polling sends many requests that must
+      // all reach the same relay, so it is only the fallback for networks that block WebSockets.
+      transports: ["websocket", "polling"],
+      tryAllTransports: true,
       auth: (callback) => {
         if (!active) return
         // The transport is open and namespace authorization is still pending.
@@ -79,6 +83,9 @@ export function useNotificationSocket({
 
     socket.on("connect_error", (error: Error & { data?: { code?: string } }) => {
       if (!active) return
+      // A network that silently drops WebSockets times out before the fallback runs, so the next
+      // attempt starts with long polling.
+      if (error?.message === "timeout") socket.io.opts.transports = ["polling", "websocket"]
       if (socket.active || error?.data?.code === "SUBSCRIPTION_UNAVAILABLE") {
         onStatusChange("offline")
         return

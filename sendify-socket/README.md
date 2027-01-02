@@ -170,6 +170,31 @@ relays spread connections and delivery work, not publication volume.
 | Sharing | Environments can share a server. Channel names include the Convex origin. |
 | `tcp-keepalive` | 60 seconds. Redis waits this long before it forgets a relay whose host vanished. |
 
+### Load balancer
+
+The SDK opens one WebSocket. If that fails, it falls back to long polling, which is many
+HTTP requests that must all reach the same relay.
+
+| Setting | One relay | Several relays |
+| --- | --- | --- |
+| WebSocket upgrades | On | On |
+| Affinity | None | None for WebSockets. Long polling needs affinity by client address. Cookie affinity doesn't work, because the SDK sends no credentials to the relay. |
+| Idle timeout | Over 30 seconds | Over 30 seconds. The relay pings every 25 seconds and closes a connection that doesn't answer within 20. |
+| Health check | `GET /readyz` | `GET /readyz`. Stop sending new connections to a relay that returns `503`. |
+| `POST /send-notification` | Any route to the relay | Any relay, without affinity |
+
+Two profiles are supported with several relays:
+
+- **Without affinity**, as on Render, which assigns each WebSocket connection to a random
+  instance. Browsers on networks that block WebSockets get no live updates. Their feed
+  says so and still loads history.
+- **With affinity by client address**, such as nginx `ip_hash`. Those browsers use long polling.
+
+`tests/load-balancer.test.cjs` runs both profiles with two relays. It covers the
+handshake, the upgrade, the fallback, idle time, and a removed relay. The dashboard's
+`tests/sdk-load-balancer.integration.test.tsx` does the same with the SDK's feed. Before
+using another load balancer, repeat those steps on a staging copy of it.
+
 ### When Redis or a relay fails
 
 | Failure | What happens | Recovery |

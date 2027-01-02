@@ -35,7 +35,7 @@ Use one Clerk instance, one Convex deployment, and one relay for each environmen
 
 Write origins with their scheme and any nondefault port, such as `https://app.example.com`. Paths and wildcards are rejected. Deploy the Convex functions, then the relay, then the dashboard. The relay stops at startup and names the setting if one is missing or malformed. Use `GET /readyz` on the relay as its readiness check.
 
-Plain HTTP works only between loopback addresses during local development. Serve everything else over HTTPS, and terminate TLS in front of the relay with WebSocket upgrades enabled.
+Plain HTTP works only between loopback addresses during local development. Serve everything else over HTTPS, and terminate TLS in front of the relay with WebSocket upgrades enabled and an idle timeout over 30 seconds.
 
 ## Point your app at the deployment
 
