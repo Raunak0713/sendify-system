@@ -166,6 +166,8 @@ function NotificationFeed({
     refetch,
     catchUp,
     addNotification,
+    arrivals,
+    clearArrivals,
   } = useNotifications(source, apiBase, onError)
 
   const [liveConnection, setLiveConnection] = useState<{
@@ -324,6 +326,13 @@ function NotificationFeed({
     }
   }, [align, isCardOpen])
 
+  // Closing the panel marks what it showed as seen.
+  const wasCardOpen = useRef(false)
+  useEffect(() => {
+    if (wasCardOpen.current && !isCardOpen) clearArrivals()
+    wasCardOpen.current = isCardOpen
+  }, [clearArrivals, isCardOpen])
+
   const hideExitedPanel = useCallback(() => {
     const panel = panelRef.current
     // An earlier exit can finish after the bell has already reopened the panel.
@@ -344,6 +353,7 @@ function NotificationFeed({
     cardContent = (
       <NotificationList
         notifications={notifications}
+        arrivals={arrivals}
         theme={currentTheme}
         onDelete={dismiss}
         dismissing={dismissing}

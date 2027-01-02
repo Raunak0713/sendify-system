@@ -36,10 +36,10 @@ afterEach(() => {
 
 describe.each(["light", "dark"] as const)("%s theme contrast", (theme) => {
   const styles = createStyles(theme)
-  const { surface, notice, text, soft, line, focus } = styles.colors
+  const { surface, arrival, notice, text, soft, line, focus } = styles.colors
 
   it("keeps text readable on every surface it appears on", () => {
-    for (const background of [surface, notice]) {
+    for (const background of [surface, arrival, notice]) {
       expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5)
     }
     expect(contrast(soft, surface)).toBeGreaterThanOrEqual(4.5)
@@ -48,7 +48,7 @@ describe.each(["light", "dark"] as const)("%s theme contrast", (theme) => {
   })
 
   it("keeps outlines and the focus ring visible", () => {
-    for (const background of [surface, notice]) {
+    for (const background of [surface, arrival, notice]) {
       expect(contrast(line, background)).toBeGreaterThanOrEqual(3)
       expect(contrast(focus, background)).toBeGreaterThanOrEqual(3)
     }

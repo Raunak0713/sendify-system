@@ -14,6 +14,8 @@ type FeedState = {
   source: RecipientSessionSource
   notifications: Map<string, OrderedNotification>
   liveArrivalCount: number
+  /** Live notifications that arrived since the panel was last closed. */
+  arrivals: ReadonlySet<string>
   expiresAt: number | null
   isLoading: boolean
   hasLoadedHistory: boolean
@@ -32,6 +34,7 @@ function initialState(source: RecipientSessionSource): FeedState {
     source,
     notifications: new Map(),
     liveArrivalCount: 0,
+    arrivals: new Set(),
     expiresAt: null,
     isLoading: source.enabled,
     hasLoadedHistory: false,
@@ -464,9 +467,14 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
               previous.historyOrder,
             ),
         liveArrivalCount: duplicate || replay ? previous.liveArrivalCount : previous.liveArrivalCount + 1,
+        arrivals: duplicate || replay ? previous.arrivals : new Set(previous.arrivals).add(item.notificationId),
       }
     })
   }, [network, update])
+
+  const clearArrivals = useCallback(() => {
+    update((previous) => previous.arrivals.size === 0 ? previous : { ...previous, arrivals: new Set() })
+  }, [update])
 
   const notifications = useMemo(() => Array.from(state.notifications.values()).sort(compareNotifications), [state.notifications])
   return {
@@ -477,5 +485,6 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
     catchUp,
     loadOlder,
     addNotification,
+    clearArrivals,
   }
 }

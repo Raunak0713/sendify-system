@@ -233,6 +233,7 @@ const polish: Partial<NotificationFeedMessages> = {
 | `loading`, `emptyTitle`, `emptyDescription`, `errorTitle`, `retry`, `retryLabel` | Loading, empty, and error states |
 | `dismiss({ content })`, `openAction({ label, content })` | Accessible names of row controls. Start `openAction` with `label`, which is the visible text |
 | `sentAt({ date, now })` | How long ago each notification was sent, such as `2 min ago` |
+| `newArrival` | Read by screen readers before a notification that arrived since the panel was last closed |
 | `loadOlder`, `loadingOlder`, `backToNewest` | History controls |
 | `arrivals(count)`, `arrivalsRegion`, `connectionRegion` | Screen reader announcements |
 | `liveConnecting`, `liveSynchronizing`, `liveOn`, `liveOffline`, `liveExpired`, `reconnect` | Live connection status |

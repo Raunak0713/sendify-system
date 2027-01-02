@@ -5,7 +5,7 @@ import { memo } from "react"
 import { motion } from "framer-motion"
 import { useMessages } from "../messages"
 import type { Theme } from "../styles"
-import { createStyles, focusOutline } from "../styles"
+import { createStyles, focusOutline, visuallyHidden } from "../styles"
 import type { NotificationPayload } from "../types"
 
 type NotificationItemProps = {
@@ -14,6 +14,8 @@ type NotificationItemProps = {
   onDelete: (id: string) => void
   dismissing?: boolean
   animateMotion?: boolean
+  /** Arrived live since the panel was last closed. */
+  isNew?: boolean
   /** Current time in Unix milliseconds, for the age of the notification. */
   now?: number
   /** Allowed action origins. When omitted, any HTTPS destination is accepted. */
@@ -68,6 +70,7 @@ export const NotificationItem = memo(function NotificationItem({
   onDelete,
   dismissing = false,
   animateMotion = true,
+  isNew = false,
   now,
   allowedActionOrigins,
 }: NotificationItemProps) {
@@ -96,17 +99,19 @@ export const NotificationItem = memo(function NotificationItem({
           stiffness: 300,
           damping: 25,
         }}
-      style={styles.row}
+      style={{ ...styles.row, background: isNew ? styles.colors.arrival : styles.colors.surface }}
     >
       <span style={styles.rowIcon}>
         <BellIcon size={24} aria-hidden="true" />
+        {isNew && <span aria-hidden="true" style={styles.rowDot} />}
+        {isNew && <span style={visuallyHidden}>{messages.newArrival}</span>}
       </span>
       <p style={{ ...styles.rowText, gridColumn: sent ? undefined : "2 / 4" }}>{notification.content}</p>
       {sent && (
         <time
           dir="auto"
           dateTime={notification.timestamp}
-          style={styles.rowTime}
+          style={{ ...styles.rowTime, color: isNew ? styles.colors.text : styles.colors.soft }}
         >
           {messages.sentAt({ date: sent, now: new Date(now ?? Date.now()) })}
         </time>

@@ -56,6 +56,7 @@ const palettes = {
     soft: "#4D5250",
     line: ink,
     shadow: ink,
+    arrival: "#C6ECD8",
     notice: "#FBD4BB",
     skeleton: "#E4DDCE",
     focus: "#1F4FD8",
@@ -66,6 +67,7 @@ const palettes = {
     soft: "#B9BDB8",
     line: "#F9F5ED",
     shadow: "#69706C",
+    arrival: "#1D4535",
     notice: "#553323",
     skeleton: "#343B38",
     focus: "#8FB4FF",
@@ -203,6 +205,17 @@ function themeStyles(theme: Theme) {
       display: "block",
       height: "24px",
       marginTop: "4px",
+    },
+    // The transparent border is drawn when the browser replaces the page's colors.
+    rowDot: {
+      position: "absolute",
+      top: "-3px",
+      insetInlineEnd: "-4px",
+      width: "9px",
+      height: "9px",
+      borderRadius: "50%",
+      background: orange,
+      border: "1px solid transparent",
     },
     rowText: {
       margin: 0,

@@ -62,6 +62,7 @@ class ScrollAnchoredRegion extends Component<RegionProps, object, ScrollAnchor |
 
 type NotificationListProps = {
   notifications: NotificationPayload[]
+  arrivals: ReadonlySet<string>
   theme: Theme
   onDelete: (id: string) => void
   dismissing: string[]
@@ -86,6 +87,7 @@ function useCurrentMinute(notifications: NotificationPayload[]) {
 
 export function NotificationList({
   notifications,
+  arrivals,
   theme,
   onDelete,
   dismissing,
@@ -142,6 +144,7 @@ export function NotificationList({
               notification={notification}
               theme={theme}
               animateMotion={animateRows}
+              isNew={arrivals.has(notification.notificationId)}
               now={now}
               onDelete={onDelete}
               dismissing={dismissing.includes(notification.notificationId)}

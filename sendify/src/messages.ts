@@ -21,6 +21,8 @@ export type NotificationFeedMessages = {
   openAction: (notification: { label: string; content: string }) => string
   /** How long ago a notification was sent. `now` advances while the panel is open. */
   sentAt: (times: { date: Date; now: Date }) => string
+  /** Read before a notification that arrived since the panel was last closed. */
+  newArrival: string
   loadOlder: string
   loadingOlder: string
   backToNewest: string
@@ -93,6 +95,7 @@ export const defaultMessages: NotificationFeedMessages = {
   dismiss: ({ content }) => `Dismiss notification: ${content}`,
   openAction: ({ label, content }) => `${label}: ${content} (opens in a new tab)`,
   sentAt,
+  newArrival: "New",
   loadOlder: "Load older notifications",
   loadingOlder: "Loading older notifications…",
   backToNewest: "Back to newest notifications",
