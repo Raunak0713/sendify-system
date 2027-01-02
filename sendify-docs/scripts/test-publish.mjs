@@ -7,6 +7,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { liveBranch, openRepository, publish } from "./publish.mjs";
 
+const record = (source) => ({
+  source, checkedAt: "2027-01-02T03:04:05.000Z", sdk: { version: "1.0.0", integrity: "sha512-fixture", contents: "sha256-fixture", npm: "published" },
+});
+
 function createRepository(t) {
   const directory = mkdtempSync(join(tmpdir(), "sendify-publish-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -26,24 +30,33 @@ function createRepository(t) {
       return run(clone, "rev-parse", "HEAD");
     },
     files: () => run(join(directory, "origin.git"), "ls-tree", "-r", "--name-only", liveBranch),
+    records: () => run(join(directory, "origin.git"), "for-each-ref", "refs/tags", "--format=%(contents)%00").split("\0")
+      .filter((text) => text.trim()).map((text) => JSON.parse(text)),
     guide: () => run(join(directory, "origin.git"), "show", `${liveBranch}:sendify-docs/guide.mdx`),
   };
 }
 
 test("each checked commit that changes the guides is published once, and never replaced by an older one", (t) => {
-  const { clone, commit, files, guide } = createRepository(t);
+  const { clone, commit, files, guide, records } = createRepository(t);
   const first = commit("sendify-docs/guide.mdx", "first");
-  assert.equal(publish(clone, first).published, true);
+  assert.equal(publish(clone, record(first)).published, true);
   assert.equal(guide(), "first");
 
   const code = commit("server.ts", "code only");
-  assert.deepEqual(publish(clone, code), { published: false, reason: "The guides didn't change" });
+  assert.deepEqual(publish(clone, record(code)), { published: false, reason: "The guides didn't change" });
   const second = commit("sendify-docs/guide.mdx", "second");
   const third = commit("sendify-docs/guide.mdx", "third");
-  assert.equal(publish(clone, third).published, true);
-  assert.equal(publish(clone, second).published, false);
+  assert.equal(publish(clone, record(third)).published, true);
+  assert.equal(publish(clone, record(second)).published, false);
   assert.equal(guide(), "third");
   assert.equal(files(), "sendify-docs/guide.mdx");
   const repository = openRepository(clone);
   assert.equal(repository.source(repository.live()), third);
+
+  // Each publish can be traced to the SDK archive that its examples were checked with.
+  assert.deepEqual(new Set(records().map(({ source }) => source)), new Set([first, third]));
+  assert.ok(records().every(({ sdk }) => sdk.integrity === "sha512-fixture"));
+  const fourth = commit("sendify-docs/guide.mdx", "fourth");
+  assert.throws(() => publish(clone, { source: fourth, checkedAt: "2027-01-02" }), /names no SDK archive/);
+  assert.equal(guide(), "third");
 });

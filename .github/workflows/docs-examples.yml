@@ -57,8 +57,9 @@ jobs:
       - name: Install the packed SDK
         run: |
           npm --prefix sendify run build
-          archive="$(cd sendify && npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP")"
-          npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false "$RUNNER_TEMP/$archive"
+          mkdir "$RUNNER_TEMP/docs-release"
+          archive="$(cd sendify && npm pack --ignore-scripts --silent --pack-destination "$RUNNER_TEMP/docs-release")"
+          npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false "$RUNNER_TEMP/docs-release/$archive"
       - name: Check links, compile examples, and verify the server boundary
         run: node sendify-docs/scripts/check-docs.mjs --boundary
       - name: Run the auction recipe and its retry
@@ -73,6 +74,14 @@ jobs:
         run: |
           npm --prefix sendify-socket run build
           node sendify-docs/scripts/smoke-quickstart.mjs
+      - name: Record the commit and the SDK archive that passed
+        run: node sendify-docs/scripts/record.mjs "$RUNNER_TEMP"/docs-release/sendify-*.tgz "$RUNNER_TEMP/docs-release/record.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: docs-release-${{ github.sha }}
+          path: ${{ runner.temp }}/docs-release/
+          if-no-files-found: error
+          retention-days: 90
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: examples
@@ -89,5 +98,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version-file: sendify-docs/.node-version
+      - uses: actions/download-artifact@v7
+        with:
+          name: docs-release-${{ github.sha }}
+          path: ${{ runner.temp }}/docs-release
       - name: Move the checked guides to the published branch
-        run: node sendify-docs/scripts/publish.mjs "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node sendify-docs/scripts/publish.mjs "$RUNNER_TEMP/docs-release/record.json" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -110,6 +110,17 @@ Mintlify has to be connected to that source once. Until it is, the public site k
 3. Turn on **docs.json is in a subdirectory**, enter `/sendify-docs`, and save. Saving publishes `docs-live` immediately.
 4. Confirm the result with step 5 below.
 
+### Release records
+
+Every publish to `docs-live` has a tag, `docs-<date>-<commit>`. Its message records the commit, the Node.js version, the relay's publication format, and the SDK that the examples ran with: its version, the archive's `integrity`, a digest of its files, and whether npm has that build. The tags are also the list of versions that the public site can go back to.
+
+```bash
+git fetch origin --tags
+git tag --list 'docs-*' --sort=-creatordate --format='%(refname:short) %(contents)'
+```
+
+The workflow run keeps the SDK archive and the record for 90 days. A failed example, link, or preview check stops the workflow before the record is written, so nothing is published. `npm` in the record is `another build has this version` until this SDK is released.
+
 ### Steps for each change
 
 1. Create a branch, edit the guides, and run [the checks](#check-the-guides).
