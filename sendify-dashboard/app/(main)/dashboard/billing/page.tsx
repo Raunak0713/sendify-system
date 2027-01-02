@@ -268,7 +268,7 @@ export default function BillingPage() {
         <Skeleton className="h-8 w-28 rounded-lg bg-white/5" />
         <Skeleton className="h-4 w-52 rounded-lg bg-white/5" />
         <Skeleton className="h-20 w-full rounded-2xl bg-white/5" />
-        <div className="grid grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[...Array(4)].map((_, i) => (
             <Skeleton key={i} className="h-28 rounded-2xl bg-white/5" />
           ))}
@@ -441,6 +441,11 @@ export default function BillingPage() {
       <Dialog open={purchaseOpen} onOpenChange={setPurchaseOpen}>
         <DialogContent
           className="bg-[#1A1A1D] border border-white/[0.08] rounded-2xl shadow-2xl max-w-sm"
+          onOpenAutoFocus={(event) => {
+            // Start at the top, so a short window shows the quote before the payment button.
+            event.preventDefault()
+            if (event.target instanceof HTMLElement) event.target.focus()
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             if (canStartCheckout) purchaseTrigger.current?.focus()

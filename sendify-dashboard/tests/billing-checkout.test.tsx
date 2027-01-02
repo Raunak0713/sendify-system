@@ -379,3 +379,38 @@ it.each(["cancelled", "failed"])("restores checkout controls when the provider c
   expect(orderRequest).toHaveBeenCalledTimes(2)
   expect(orderRequest.mock.calls[1]?.[0].body).toBe(orderRequest.mock.calls[0]?.[0].body)
 })
+
+it("starts the review at the quote and scrolls each focused control into a short window", async () => {
+  const scrolled: string[] = []
+  const original = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = function () { scrolled.push(this.textContent ?? "") }
+  try {
+    const user = userEvent.setup()
+    render(<BillingPage />)
+    const pack = screen.getByRole("button", { name: /3,000 notifications/ })
+    await user.click(pack)
+    const dialog = screen.getByRole("dialog")
+    expect(dialog).toHaveFocus()
+    expect(dialog).toHaveClass("overflow-y-auto", "max-h-[calc(100dvh-2rem)]")
+    expect(scrolled).toEqual([])
+
+    await user.tab()
+    expect(within(dialog).getByRole("button", { name: "Pay Now" })).toHaveFocus()
+    expect(scrolled).toEqual(["Pay Now"])
+
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(pack).toHaveFocus())
+  } finally {
+    Element.prototype.scrollIntoView = original
+  }
+})
+
+it("uses the same columns while loading as when the packs appear", () => {
+  const columns = (element: Element) => element.className.split(" ").filter((name) => name.includes("grid-cols")).sort()
+  vi.mocked(useQuery).mockReturnValue(undefined)
+  const { container, rerender } = render(<BillingPage />)
+  const loading = columns(container.querySelector(".grid")!)
+  vi.mocked(useQuery).mockReturnValue(null)
+  rerender(<BillingPage />)
+  expect(loading).toEqual(columns(screen.getByRole("button", { name: /3,000 notifications/ }).parentElement!))
+})
