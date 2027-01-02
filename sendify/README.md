@@ -47,13 +47,14 @@ Import the sender from `sendify/server` in server-only code. The constructor thr
 ```ts
 import { Sendify } from "sendify/server"
 
-const sendify = new Sendify("your-api-key", "your-project-id")
+// Keep the key on the server. Use a separate project and key for testing.
+const sendify = new Sendify(process.env.SENDIFY_API_KEY!, process.env.SENDIFY_PROJECT_ID!)
 
 await sendify.sendNotifications(
-  ["user-id-1", "user-id-2"],
-  "You have a new message!",
-  "View",        // optional button text (max 2 words)
-  "https://...",  // optional button URL
+  ["acct_7k2m9x", "acct_4q8r1t"],            // opaque account IDs, never emails or names
+  "You have a new message",                  // no message text, because screens are shared
+  "View",                                    // optional button text
+  "https://app.example.com/messages/512",    // optional page that checks who is signed in
   { idempotencyKey: "message-512-notification" }
 )
 ```
@@ -141,7 +142,7 @@ const local = new Sendify("api-key", "project-id", {
 
 // Client-side
 <NotificationFeed
-  userId="user-id-1"
+  userId="acct_7k2m9x"
   getRecipientSession={getRecipientSession}
   baseUrl="https://your-selfhosted-instance.com"
   socketUrl="https://your-websocket-instance.com"
@@ -243,10 +244,27 @@ The feed follows the text direction of the element around it. In a `dir="rtl"` p
 
 ### Destinations and data
 
-| Destination | Prop | Default | Data sent |
-|---|---|---|---|
-| REST API | `baseUrl` | `https://sendify.100xbuild.com` | Recipient session bearer token, history cursor, dismissal notification ID |
-| Relay | `socketUrl` | `https://sendify-socket.onrender.com` | Recipient session token in the connection handshake and the live notification payloads |
+| From | To | Set with | Default | What crosses |
+|---|---|---|---|---|
+| Your server | REST API | The sender's `baseUrl` | `https://sendify.100xbuild.com` | Send key, project ID, recipient IDs, notification text, button text and link, and idempotency key |
+| The feed | Your server | `getRecipientSession` | None | Whatever your callback sends. Your server returns the recipient session and its expiry. |
+| The feed | REST API | `baseUrl` | `https://sendify.100xbuild.com` | Recipient session, history cursor, and the ID of a dismissed notification. History comes back. |
+| The feed | Relay | `socketUrl` | `https://sendify-socket.onrender.com` | Recipient session. New notifications come back. |
+
+The feed uses `userId` and `projectId` only inside the page, to reset itself when they change. It doesn't send them or save anything in the browser.
+
+| When | What the feed does |
+|---|---|
+| It mounts | Requests a session, loads the newest notifications, and connects to the relay. This happens before anyone opens the panel. To wait for sign-in or consent, pass `enabled={false}` or don't render it. |
+| A notification is dismissed | Sends that notification's ID. It leaves this recipient's inbox for good. Its text stays in the project's history until it expires. |
+| The user signs out | Nothing by itself. Unmount the feed or remove `getRecipientSession`, which clears its notifications and closes the relay connection. The session stays valid until it expires, up to an hour. To end it sooner, have your server revoke it. |
+
+Before you use customer data:
+
+- Identify each recipient with an opaque ID that belongs to this project, such as your account table's primary key. Don't use an email address, phone number, or name, and don't reuse an ID that other services know.
+- Write text that is safe on a shared screen, and link to a page that checks who is signed in. Keep tokens, one-time codes, and health or payment details out of text, links, and idempotency keys.
+- Set `baseUrl` and `socketUrl` explicitly in each environment, and give testing its own project, key, and made-up recipients. Otherwise a test build sends to the hosted service.
+- Notification text is deleted 90 days after the send, and a recipient ID 30 days after the last send to it. [Stored data and retention](https://github.com/Raunak0713/sendify-system/blob/main/sendify-docs/data.mdx) has every period and how to delete data sooner.
 
 Self-hosting needs both endpoints: supplying only `baseUrl` or only `socketUrl` fails locally instead of falling back to the other vendor default. Pass `realtime={false}` to run against the REST endpoint alone.
 
