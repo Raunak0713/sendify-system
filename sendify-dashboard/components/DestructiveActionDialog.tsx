@@ -64,7 +64,7 @@ export function DestructiveActionDialog({
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && cancel()}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto rounded-2xl border-white/10 bg-[#1A1A1D] [&>button]:hidden"
+        className="bg-peach sm:max-w-lg [&>button]:hidden"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           confirmed.current = false
@@ -75,19 +75,19 @@ export function DestructiveActionDialog({
           restoreFocus(confirmed.current)
         }}
       >
-        <div className="flex items-start gap-3">
-          <AlertTriangle aria-hidden="true" className="size-5 shrink-0 text-red-400" />
-          <div className="min-w-0 space-y-2">
-            <DialogTitle className="break-words text-xl text-white">{title}</DialogTitle>
-            <DialogDescription className="break-words text-[#AAA]">{description}</DialogDescription>
+        <div className="flex items-start gap-4">
+          <AlertTriangle aria-hidden="true" className="mt-0.5 size-7 shrink-0" />
+          <div className="min-w-0 space-y-3">
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription className="text-ink wrap-anywhere">{description}</DialogDescription>
           </div>
         </div>
         <span role="status" className="sr-only">{pending ? pendingLabel : ""}</span>
-        {failed && <p role="alert" className="text-sm text-red-300">{failureMessage}</p>}
+        {failed && <p role="alert" className="font-semibold text-danger">{failureMessage}</p>}
         <DialogFooter>
           <Button
             ref={cancelButton}
-            variant="ghost"
+            variant="outline"
             aria-disabled={pending}
             onClick={cancel}
           >
@@ -96,7 +96,7 @@ export function DestructiveActionDialog({
           <Button
             variant="destructive"
             aria-disabled={pending}
-            className="aria-disabled:opacity-60"
+            className="bg-danger text-white hover:bg-danger hover:underline hover:underline-offset-4"
             onClick={confirm}
           >
             {pending ? pendingLabel : actionLabel}
