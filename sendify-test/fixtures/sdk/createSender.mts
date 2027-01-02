@@ -7,7 +7,7 @@ type SenderSettings = {
 };
 
 // The published package exposes Sendify at the root. Run this Node-only
-// fixture independently of the Convex-backed demo.
+// fixture independently of the example app.
 export function createSender({
   apiKey,
   projectId,

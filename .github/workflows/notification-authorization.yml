@@ -29,7 +29,8 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: npm test -- tests/notification-authorization.integration.test.ts
 
-  demo-authorization:
+  example-contract:
+    name: Example sandbox matches the real services
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -44,10 +45,13 @@ jobs:
           cache: npm
           cache-dependency-path: |
             sendify-dashboard/package-lock.json
+            sendify-socket/package-lock.json
             sendify-test/package-lock.json
       - run: npm ci --legacy-peer-deps
         working-directory: sendify-dashboard
       - run: npm ci --legacy-peer-deps
+        working-directory: sendify-socket
+      - run: npm ci
         working-directory: sendify-test
       - run: npm run test:demo
         working-directory: sendify-dashboard
