@@ -6,9 +6,11 @@ import { once } from "node:events";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { app, collectSources, writeExamples } from "./docs.mjs";
+import { app, collectSources, writeAuctionFixture, writeExamples } from "./docs.mjs";
 
 writeExamples([...collectSources().sources.values()]);
+// No Prisma client is generated here.
+writeAuctionFixture();
 // The guides leave the reader's own page open, so mount their inbox on one that needs no account.
 mkdirSync(join(app, "app/feed"), { recursive: true });
 writeFileSync(join(app, "app/feed/page.tsx"), `import { Inbox } from "@/components/inbox";

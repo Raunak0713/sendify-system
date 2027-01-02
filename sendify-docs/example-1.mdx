@@ -3,9 +3,34 @@ title: "Example 1 - Auction System"
 description: "Notify interested users when an auction goes live."
 ---
 
-Use the [configured sender](/installation) from a trusted Next.js server operation that has already checked the caller's permission to create an auction. Pass your generated Prisma client as `db`. This example expects an `Auction` with a string ID and a `User` with a string ID and an `interests` string array.
+This example adds a route to a Next.js app. A signed-in seller posts an auction, Prisma saves it, and every user who follows its category is notified.
+
+## Connect your accounts and database
+
+The route asks these two files who the seller is and where auctions are stored. Replace the first with your own session and permission check.
+
+```ts lib/currentSeller.ts
+import "server-only";
+
+/** Returns the signed-in account's ID if it may create auctions, or null. */
+export async function getSellerId(): Promise<string | null> {
+  // Replace with your own check. Until you do, every request is refused.
+  return null;
+}
+```
+
+```ts lib/db.ts
+import "server-only";
+import { PrismaClient } from "@prisma/client";
+
+export const db = new PrismaClient();
+```
+
+This example expects an `Auction` with a string ID and a `User` with a string ID and an `interests` string array. The user ID is the opaque account ID that your [feed](/component) uses.
 
 ## Create the auction and notify users
+
+The auction is saved first. A failed notification never loses it or creates it twice.
 
 ```ts lib/createAuction.ts
 import type { PrismaClient } from "@prisma/client";
@@ -30,10 +55,40 @@ export async function createAuction(db: PrismaClient, title: string, category: s
 }
 ```
 
+`notifyAuction` and `sendWithRetry` come from [Send Notifications](/send-notification).
+
+## Add the route
+
+```ts app/api/auctions/route.ts
+import { createAuction } from "@/lib/createAuction";
+import { getSellerId } from "@/lib/currentSeller";
+import { db } from "@/lib/db";
+
+export async function POST(request: Request) {
+  // Only your own pages may call this route with the seller's cookies.
+  if (request.headers.get("origin") !== new URL(request.url).origin) {
+    return new Response(null, { status: 403 });
+  }
+  if (!(await getSellerId())) return new Response(null, { status: 401 });
+
+  const input = await request.json().catch(() => null);
+  const title = typeof input?.title === "string" ? input.title.trim() : "";
+  const category = typeof input?.category === "string" ? input.category.trim() : "";
+  if (!title || !category) return Response.json({ error: "Enter a title and a category." }, { status: 400 });
+
+  const auction = await createAuction(db, title, category);
+  return Response.json({ auction }, { status: 201 });
+}
+```
+
 ## How it behaves
 
-This recipe reuses `notifyAuction` and `sendWithRetry` from [Send Notifications](/send-notification). The link comes from your configured app origin, and the idempotency key comes from the auction ID. A timeout can therefore be retried without creating another auction or notification. For more than 100 interested users, [send in batches](/reference#send-fields).
+| Interested users | Response | Notifications |
+| --- | --- | --- |
+| None | `201` with the auction | None. Nothing is sent to Sendify. |
+| One or more | `201` with the auction | One, for all of them |
+| Any, when Sendify can't be reached | `201` with the auction | The error is logged with the auction ID, so you can retry the send. |
 
-Set `SENDIFY_API_KEY` and `SENDIFY_PROJECT_ID` as shown in [Installation](/installation). The sender reports which setting is missing before the operation can run. To receive the notification, use the [authenticated feed setup](/component) with the same opaque account ID.
+The link in the notification comes from your configured app origin, and the idempotency key comes from the auction ID. For more than 100 interested users, [send in batches](/reference#send-fields).
 
-Before you use this recipe with real users, work through [Before you go live](/production).
+Before you use this example with real users, work through [Before you go live](/production).

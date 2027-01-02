@@ -3,52 +3,140 @@ title: "Example 2 - Event Management"
 description: "Notify interested users when a MongoDB-backed event goes live."
 ---
 
-Install `mongodb` in your Next.js app and set `MONGO_URI` in the server environment alongside the [Sendify settings](/installation). Call this helper only after your server has authorized event creation. The `users` collection stores the opaque Sendify routing ID as `accountId` and category subscriptions as an `interests` string array.
+This example adds a route to an Express server. A signed-in organizer posts an event, MongoDB saves it, and every user who follows its category is notified.
+
+It builds on [React with a separate server](/react): keep that guide's settings and `server/sendify.ts`. Save `sendWithRetry.ts` from [Send Notifications](/send-notification#recover-from-an-uncertain-result) in a `lib` folder next to `server`.
+
+## Store events in MongoDB
+
+The route uses these two operations and nothing else from the database, so you can test it with an object in memory.
+
+```ts server/eventStore.ts
+import type { Db } from "mongodb";
+
+export type EventStore = {
+  createEvent: (event: { title: string; category: string }) => Promise<{ id: string; title: string; category: string }>;
+  /** Returns the opaque account IDs of users who follow the category. */
+  findInterestedAccounts: (category: string) => Promise<string[]>;
+};
+
+export function createMongoEventStore(db: Db): EventStore {
+  return {
+    async createEvent({ title, category }) {
+      const { insertedId } = await db.collection("events").insertOne({ title, category });
+      return { id: insertedId.toHexString(), title, category };
+    },
+    async findInterestedAccounts(category) {
+      const users = await db.collection<{ accountId: string; interests: string[] }>("users")
+        .find({ interests: category })
+        .toArray();
+      return users.map(({ accountId }) => accountId);
+    },
+  };
+}
+```
+
+The `users` collection holds the account ID that your [feed](/component) uses as `accountId`, and the categories that the user follows as an `interests` string array.
 
 ## Create the event and notify users
 
-```ts lib/createEvent.ts
+The event is saved first. A failed notification never loses it or creates it twice.
+
+```ts server/events.ts
+import { json, Router, type Request } from "express";
+import { sendWithRetry } from "../lib/sendWithRetry";
+import type { EventStore } from "./eventStore";
+import { sendify } from "./sendify";
+
+type Options = {
+  store: EventStore;
+  /** Returns the signed-in account's ID if it may create events, or null. */
+  getOrganizerId: (request: Request) => Promise<string | null>;
+};
+
+export function createEventRoutes({ store, getOrganizerId }: Options) {
+  const router = Router();
+
+  router.post("/api/events", json({ limit: "10kb" }), async (request, response) => {
+    // Only your own pages may call this route with the organizer's cookies.
+    if (request.get("origin") !== process.env.APP_ORIGIN) {
+      response.sendStatus(403);
+      return;
+    }
+    if (!(await getOrganizerId(request))) {
+      response.sendStatus(401);
+      return;
+    }
+
+    const title = typeof request.body?.title === "string" ? request.body.title.trim() : "";
+    const category = typeof request.body?.category === "string" ? request.body.category.trim() : "";
+    if (!title || title.length > 200 || !category) {
+      response.status(400).json({ error: "Enter a title of up to 200 characters and a category." });
+      return;
+    }
+
+    const event = await store.createEvent({ title, category });
+    try {
+      const accountIds = await store.findInterestedAccounts(category);
+      if (accountIds.length > 0) {
+        await sendWithRetry(() => sendify.sendNotifications(
+          accountIds,
+          `New event: ${title}`,
+          "Join now",
+          new URL(`/events/${event.id}`, process.env.APP_ORIGIN).href,
+          { idempotencyKey: `event-live:${event.id}` },
+        ));
+      }
+    } catch (error) {
+      // The event is saved. Retry only the notification later, with the same key.
+      console.error("Event notification was not confirmed", { eventId: event.id, error });
+    }
+    response.status(201).json({ event });
+  });
+
+  return router;
+}
+```
+
+## Start the server
+
+Set `MONGO_URI` in `server/.env` with the other settings. Replace `getOrganizerId` with your own session and permission check.
+
+```ts server/eventsMain.ts
+import express from "express";
 import { MongoClient } from "mongodb";
-import { sendify } from "@/lib/sendify";
-import { sendWithRetry } from "@/lib/sendWithRetry";
+import { createEventRoutes } from "./events";
+import { createMongoEventStore } from "./eventStore";
 
 const mongoUri = process.env.MONGO_URI?.trim();
 if (!mongoUri) throw new Error("Set MONGO_URI in the server environment.");
 
-const appOrigin = process.env.APP_ORIGIN ?? "https://yourapp.example";
+const app = express();
+app.use(createEventRoutes({
+  store: createMongoEventStore(new MongoClient(mongoUri).db("eventDB")),
+  // Replace with your own check. Until you do, every request is refused.
+  getOrganizerId: async () => null,
+}));
 
-const db = new MongoClient(mongoUri).db("eventDB");
-
-export async function createEvent(title: string, category: string) {
-  const event = await db.collection("events").insertOne({ title, category });
-  const interestedUsers = await db.collection<{ accountId: string; interests: string[] }>("users")
-    .find({ interests: category })
-    .toArray();
-
-  const eventId = event.insertedId.toHexString();
-  if (interestedUsers.length > 0) {
-    try {
-      await sendWithRetry(() => sendify.sendNotifications(
-        interestedUsers.map(({ accountId }) => accountId),
-        `New event: ${title}!`,
-        "Join now",
-        new URL(`/events/${eventId}`, appOrigin).href,
-        { idempotencyKey: `event-live:${eventId}` },
-      ));
-    } catch (error) {
-      // The event is saved. Retry only the notification later, with the same key.
-      console.error("Event notification was not confirmed", { eventId, error });
-    }
-  }
-
-  return event.insertedId;
-}
+app.listen(3000, () => console.log("API listening on http://localhost:3000"));
 ```
+
+```bash
+cd server
+npm install mongodb@6
+npx tsx --env-file=.env eventsMain.ts
+```
+
+To serve these routes together with the React guide's session route, add the same `app.use` line to the app that `createApp` returns.
 
 ## How it behaves
 
-`sendWithRetry` comes from [Send Notifications](/send-notification#recover-from-an-uncertain-result). The event ID keeps every retry tied to one event and one notification.
+| Interested users | Response | Notifications |
+| --- | --- | --- |
+| None | `201` with the event | None. Nothing is sent to Sendify. |
+| One or more | `201` with the event | One, for all of them |
+| Any, when Sendify can't be reached | `201` with the event | The error is logged with the event ID, so you can retry the send. |
 
-The sender reports missing `SENDIFY_API_KEY` or `SENDIFY_PROJECT_ID` during module setup. The recipe also checks `MONGO_URI` before creating the MongoDB client. Recipients can view the result through the [authenticated feed setup](/component).
+The event ID keeps every retry tied to one event and one notification. For more than 100 interested users, [send in batches](/reference#send-fields).
 
-Before you use this recipe with real users, work through [Before you go live](/production).
+Before you use this example with real users, work through [Before you go live](/production).

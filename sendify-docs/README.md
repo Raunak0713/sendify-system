@@ -73,7 +73,7 @@ npm --prefix sendify-docs/fixtures/app install --no-save --package-lock=false /t
 node sendify-docs/scripts/check-docs.mjs --boundary
 ```
 
-`test-recipes.mjs` runs the auction recipe with a normal, empty, rejected, and uncertain send. It also runs the send key check before and after a replacement.
+`test-recipes.mjs` runs the auction and event examples with a normal, empty, rejected, and uncertain send. Their databases are in memory, and the event example runs in Express. `smoke-quickstart.mjs` also calls the auction route in Next.js. It also runs the send key check before and after a replacement.
 
 ```bash
 node sendify-docs/scripts/test-recipes.mjs

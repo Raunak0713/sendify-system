@@ -8,13 +8,15 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { app, collectSources, docs, writeExamples } from "./docs.mjs";
+import { app, collectSources, docs, writeAuctionFixture, writeExamples } from "./docs.mjs";
 
 const { chromium } = createRequire(join(app, "package.json"))("playwright-core");
 const relayEntry = join(docs, "../sendify-socket/dist/server.js");
 if (!existsSync(relayEntry)) throw new Error("Build the relay first. See README.md.");
 
 writeExamples([...collectSources().sources.values()]);
+// No Prisma client is generated here.
+writeAuctionFixture();
 
 // Mounts the theme guide's component with the quickstart's own session route.
 mkdirSync(join(app, "app/themed"), { recursive: true });
@@ -246,6 +248,22 @@ try {
   await message.nth(1).waitFor();
   assert.equal(await message.count(), 2);
 
+  // The auction guide's route, called the way a page would.
+  const postAuction = async (body, headers = { origin: appOrigin, "x-fixture-seller": "fixture-seller" }) => {
+    const response = await fetch(`${appOrigin}/api/auctions`, { method: "POST", headers, body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json().catch(() => null) };
+  };
+  const lamp = { title: "Lamp", category: "home" };
+  assert.equal((await postAuction(lamp, { origin: appOrigin })).status, 401);
+  assert.equal((await postAuction(lamp, { origin: "https://other.example", "x-fixture-seller": "fixture-seller" })).status, 403);
+  assert.equal((await postAuction({ title: " ", category: "home" })).status, 400);
+  assert.deepEqual(await postAuction({ title: "Boat", category: "boats" }), { status: 201, body: { auction: { id: "auction-1", title: "Boat", category: "boats" } } });
+  assert.equal(notifications.length, 2, "An auction without followers sent a notification");
+  assert.deepEqual(await postAuction(lamp), { status: 201, body: { auction: { id: "auction-2", ...lamp } } });
+  assert.deepEqual(notifications[0].userIds, ["fixture-collector", "fixture-decorator"]);
+  const auctionNotification = notifications.shift();
+  assert.equal(auctionNotification.content, "A new auction just went live!");
+
   rejectSends = true;
   await send.click();
   await page.getByText("The test notification could not be sent.").waitFor();
@@ -280,7 +298,7 @@ try {
   const refused = await fetch(`${relayOrigin}/socket.io/?EIO=4&transport=polling`, { headers: { Origin: "https://not-allowed.example" } });
   assert.notEqual(refused.headers.get("access-control-allow-origin"), "https://not-allowed.example");
   assert.deepEqual(leaks, [], "The send key reached the browser");
-  console.log("The quickstart signed in, sent, displayed, and recovered a notification in Chrome.");
+  console.log("The quickstart signed in, sent, displayed, and recovered a notification in Chrome, and the auction route notified its followers.");
 } catch (error) {
   if (next) console.error(next.output);
   throw error;
