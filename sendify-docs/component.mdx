@@ -51,8 +51,38 @@ The SDK calls the provider for the session it presents to the history and dismis
 | `realtime` | `boolean` | `true` | `false` shows history without a relay connection. |
 | `enabled` | `boolean` | `true` | `false` pauses all requests, for example until the user consents. |
 | `allowedActionOrigins` | `string[]` | Any HTTPS origin | Origins whose notification links are clickable. |
+| `messages` | `Partial<NotificationFeedMessages>` | English | Replaces any of the feed's own text. See [Translate the feed](#translate-the-feed). |
+| `onError` | `(error: NotificationFeedError) => void` | None | Receives a code for each failed request. See [Record failures](#record-failures). |
 
-The feed contacts only `baseUrl`, `socketUrl`, and whatever your `getRecipientSession` callback calls. When you [host Sendify yourself](/self-hosting), set both URLs.
+The feed contacts only `baseUrl`, `socketUrl`, and whatever your `getRecipientSession` callback calls. When you [host Sendify yourself](/self-hosting), set both URLs. [Feed states](/feed-states) shows what users see in each situation.
+
+## Translate the feed
+
+Pass only the messages you want to change. The rest stay in English. Keep the object outside your component, or memoize it, so it doesn't change on every render.
+
+```tsx components/spanish-feed.tsx
+"use client";
+
+import { NotificationFeed, type NotificationFeedMessages, type NotificationFeedProps } from "sendify/client";
+
+const messages: Partial<NotificationFeedMessages> = {
+  title: "Notificaciones",
+  bell: (count) => `Notificaciones (${count})`,
+  loading: "Cargando notificaciones…",
+  emptyTitle: "Aún no hay notificaciones",
+  dismiss: ({ content }) => `Descartar la notificación: ${content}`,
+};
+
+export function SpanishFeed(props: Omit<NotificationFeedProps, "messages">) {
+  return <NotificationFeed {...props} messages={messages} />;
+}
+```
+
+A message that depends on a count or a notification is a function, so you can apply your language's plural rules. On a page with `dir="rtl"`, the panel and its alignment follow the text direction. Your editor lists every message, and [Feed states](/feed-states) shows where they appear.
+
+## Record failures
+
+`onError` receives a `code`, and the HTTP `status` and `requestId` when the API answered. It never receives a credential, an address, or notification text, so you can send it to your logs. Include the `requestId` when you [ask for support](/reference#get-support).
 
 ## Mounting
 
