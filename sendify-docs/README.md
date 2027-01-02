@@ -39,7 +39,13 @@ node sendify-docs/scripts/check-docs.mjs --boundary
 node sendify-docs/scripts/test-recipes.mjs
 ```
 
-`smoke-react.mjs` builds the separate React app with Vite, confirms that the send key stays out of it, and calls the Express routes.
+`smoke-next.mjs` builds the Next.js examples for production. It confirms that the feed renders and that the sender stays out of browser code.
+
+```bash
+node sendify-docs/scripts/smoke-next.mjs
+```
+
+`smoke-react.mjs` builds the separate React app with Vite, opens it in Chrome, confirms that the send key stays out of it, and calls the Express routes.
 
 ```bash
 node sendify-docs/scripts/smoke-react.mjs

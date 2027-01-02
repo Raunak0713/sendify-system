@@ -1,4 +1,4 @@
-// Builds the client from the separate-server guide with Vite, then runs its Express
+// Builds the client from the separate-server guide with Vite, opens it in Chrome, then runs its Express
 // routes against a loopback stand-in for the Sendify API.
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -12,6 +12,7 @@ import { app, collectSources, writeExamples } from "./docs.mjs";
 writeExamples([...collectSources().sources.values()]);
 const fromApp = createRequire(join(app, "package.json"));
 const { build } = await import(pathToFileURL(fromApp.resolve("vite")).href);
+const { chromium } = fromApp("playwright-core");
 const esbuild = createRequire(fromApp.resolve("vite"))("esbuild");
 
 const sendKey = "fixture-send-key-for-react-guide";
@@ -19,6 +20,7 @@ const projectId = "fixture-project-for-react-guide";
 mkdirSync(join(app, ".next"), { recursive: true });
 const output = mkdtempSync(join(app, ".next/react-guide-"));
 const servers = [];
+let browser;
 async function listen(server) {
   servers.push(server);
   if (!server.listening) await once(server, "listening");
@@ -38,6 +40,20 @@ createRoot(document.getElementById("root")!).render(<Inbox accountId="fixture-ac
   const bundle = readdirSync(join(output, "client/assets")).map((file) => readFileSync(join(output, "client/assets", file), "utf8")).join("\n");
   assert.ok(bundle.includes(projectId), "The browser build is missing its project ID");
   assert.ok(!bundle.includes(sendKey), "The browser build contains the send key");
+
+  const site = await listen(createServer((req, res) => {
+    const path = new URL(req.url, "http://localhost").pathname;
+    if (path !== "/" && !path.startsWith("/assets/")) return res.writeHead(401).end();
+    res.setHeader("Content-Type", path === "/" ? "text/html" : path.endsWith(".css") ? "text/css" : "text/javascript");
+    res.end(readFileSync(join(output, "client", path === "/" ? "index.html" : path)));
+  }).listen(0, "127.0.0.1"));
+  const executablePath = process.env.SDK_CHROMIUM_EXECUTABLE_PATH;
+  browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
+  const page = await browser.newPage();
+  await page.route("**/*", (route) => new URL(route.request().url()).origin === site ? route.continue() : route.abort());
+  await page.goto(site);
+  await page.getByRole("button", { name: /^Notifications \(/ }).click({ timeout: 20_000 });
+  await page.getByRole("dialog").waitFor({ timeout: 20_000 });
 
   const sends = [];
   const api = createServer(async (req, res) => {
@@ -77,8 +93,9 @@ createRoot(document.getElementById("root")!).render(<Inbox accountId="fixture-ac
   const sent = await post("test", { origin, cookie: "account=member" });
   assert.deepEqual(await sent.json(), { notificationId: "notification-1" });
   assert.deepEqual(sends, [{ key: sendKey, userIds: ["member"] }]);
-  console.log("The separate React app built without the send key, and its server checked the account on each route.");
+  console.log("The separate React app built without the send key and displayed the feed, and its server checked the account on each route.");
 } finally {
+  await browser?.close();
   for (const server of servers) {
     server.closeAllConnections();
     server.close();

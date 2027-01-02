@@ -27,6 +27,14 @@ Render this client component for a signed-in account. Supply the scoped project 
 
 <Inbox />
 
+| | Next.js | Plain React |
+| --- | --- | --- |
+| Feed file | `components/inbox.tsx`, starting with `"use client"` | `client/src/inbox.tsx`, without that line. [React with a separate server](/react) has the full file. |
+| Sender file | `lib/sendify.ts`, which imports `server-only` | `server/sendify.ts`, in a separate Node.js server |
+| Tested with | Next.js 15.5 with the App Router, React 19 | Vite 7, React 18 or 19 |
+
+Both versions are built from these guides and opened in tests.
+
 The SDK calls the provider for the session it presents to the history and dismissal APIs and to the relay. It handles session expiry and refresh. Keep the callback stable while the account and project stay the same.
 
 ## Options

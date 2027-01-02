@@ -41,7 +41,9 @@ jobs:
         run: node sendify-docs/scripts/check-docs.mjs --boundary
       - name: Run the auction recipe and its retry
         run: node sendify-docs/scripts/test-recipes.mjs
-      - name: Build the separate React app and call its server
+      - name: Build the Next.js app and keep its sender on the server
+        run: node sendify-docs/scripts/smoke-next.mjs
+      - name: Build and open the separate React app, and call its server
         run: node sendify-docs/scripts/smoke-react.mjs
       - name: Follow the quickstart in Chrome
         run: |
