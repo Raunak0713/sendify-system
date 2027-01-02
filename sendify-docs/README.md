@@ -13,7 +13,7 @@ npm ci
 npm run preview
 ```
 
-It opens at `http://localhost:3000`. `package.json` pins two versions, so every machine renders the same pages:
+It opens at `http://localhost:3000`. After an edit, run `npm run check`, which takes a few seconds, and `npm run check:preview`, which opens every guide in Chrome. `package.json` pins two versions, so every machine renders the same pages:
 
 | Tool | Pinned in |
 | --- | --- |
@@ -73,7 +73,7 @@ Before an SDK version is published, add it to the top of the table in `release-n
 `check-structure.mjs` is the fast one. It checks `docs.json`, the navigation, MDX syntax, images, and links, and names the file to fix. It also breaks a copy of the guides in several ways and confirms that each mistake is caught. It needs only the tools from [Preview](#preview).
 
 ```bash
-node sendify-docs/scripts/check-structure.mjs
+npm --prefix sendify-docs run check
 ```
 
 For the others, from the repository root, install the fixture and the SDK once. Repeat the last three commands after an SDK change.
