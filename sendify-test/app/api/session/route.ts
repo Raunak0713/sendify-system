@@ -5,8 +5,7 @@ const headers = { "Cache-Control": "no-store" };
 
 /** Issues a short-lived session that can read only this visitor's inbox. */
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin");
-  if (!origin || new URL(origin).host !== request.headers.get("host")) return new Response(null, { status: 403, headers });
+  if (request.headers.get("origin") !== `http://${request.headers.get("host")}`) return new Response(null, { status: 403, headers });
 
   const visitor = await getVisitor();
   if (!visitor) return new Response(null, { status: 401, headers });
