@@ -7,6 +7,7 @@ import type { Id } from "../convex/_generated/dataModel"
 import { getProjectSetupRecipient } from "../lib/project-setup-recipient"
 import { notificationApi } from "../services/notification-service"
 import { Button } from "./ui/button"
+import { Card, CardTitle } from "./ui/card"
 
 const TEST_CONTENT = "Your Sendify test notification arrived."
 
@@ -47,48 +48,38 @@ export function ProjectSetup({ projectId, headingRef }: {
   const confirmed = preview?.some((item) => item._id === acceptedId)
 
   return (
-    <div className="grid gap-6 rounded-2xl border border-white/5 bg-[#1A1A1D]/80 p-6 lg:grid-cols-2">
-      <section aria-labelledby="project-test-heading">
-        <h2 ref={headingRef} id="project-test-heading" tabIndex={-1} className="text-lg font-semibold text-white">
-          Send a test notification
-        </h2>
-        <p className="mt-2 text-sm text-[#9A9A9A]">
-          Use your project credentials above for your server integration. You can test from the dashboard with your current session.
+    <Card className="grid overflow-hidden lg:grid-cols-2">
+      <section aria-labelledby="project-test-heading" className="p-6 sm:p-7">
+        <CardTitle ref={headingRef} id="project-test-heading" tabIndex={-1}>Send a test notification</CardTitle>
+        <p className="mt-3 text-lg">
+          This sends to the project&apos;s own test recipient, and uses one notification from your allocation.
         </p>
-        <p className="mt-2 text-sm text-[#9A9A9A]">
-          This sends to the project&apos;s synthetic recipient and uses one notification from your allocation.
-        </p>
-        <Button
-          type="button"
-          onClick={sendTest}
-          disabled={isSending}
-          className="mt-4 rounded-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] font-semibold text-black"
-        >
+        <Button type="button" onClick={sendTest} disabled={isSending} className="mt-5 h-12 text-lg">
           {isSending ? "Sending test…" : "Send test notification"}
         </Button>
-        {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
-        <p role="status" className="mt-3 text-sm text-white">
+        {error && <p role="alert" className="mt-4 font-semibold text-danger">{error}</p>}
+        <p role="status" className="not-empty:mt-4 font-semibold">
           {acceptedId && (confirmed ? "Test notification appeared in the preview." : "Test accepted. Waiting for it to appear in the preview…")}
         </p>
       </section>
 
-      <section aria-labelledby="project-test-preview-heading">
-        <h2 id="project-test-preview-heading" className="text-lg font-semibold text-white">Test inbox preview</h2>
-        <p className="mt-2 break-all text-sm text-[#9A9A9A]">Recipient {developerUserId}</p>
+      <section aria-labelledby="project-test-preview-heading" className="border-t-2 bg-sky p-6 sm:p-7 lg:border-t-0 lg:border-l-2">
+        <CardTitle id="project-test-preview-heading">Test inbox</CardTitle>
+        <p className="mt-3 break-all">Recipient <code className="font-mono">{developerUserId}</code></p>
         {preview === undefined ? (
-          <p className="mt-4 text-sm text-[#9A9A9A]">Loading the test inbox…</p>
+          <p className="mt-5 text-lg">Loading the test inbox…</p>
         ) : preview.length === 0 ? (
-          <p className="mt-4 text-sm text-[#9A9A9A]">No test notifications yet.</p>
+          <p className="mt-5 rounded-box border-2 border-dashed px-5 py-4 text-lg">No test notifications yet.</p>
         ) : (
-          <ul className="mt-4 space-y-2">
+          <ul className="mt-5 overflow-hidden rounded-box border-2 bg-cream">
             {preview.map((item) => (
-              <li key={item._id} className="break-words rounded-xl bg-[#0F0F11] p-3 text-sm text-white">
+              <li key={item._id} className="px-5 py-3.5 font-semibold wrap-anywhere first:bg-mint not-first:border-t-[1.5px]">
                 {item.content}
               </li>
             ))}
           </ul>
         )}
       </section>
-    </div>
+    </Card>
   )
 }

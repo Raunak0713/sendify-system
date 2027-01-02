@@ -10,12 +10,11 @@ import type { Id } from "../convex/_generated/dataModel"
 import { toastStyles } from "../lib/toast"
 import { updateProjectNameSchema } from "../lib/validations"
 import { Button } from "./ui/button"
+import { FieldLabel } from "./ui/field"
 import { Input } from "./ui/input"
 
 /** Unsaved text, and the saved name that the operator was looking at when they started typing. */
 export type ProjectNameDraft = { projectId: string; value: string; base: string }
-
-const buttonStyle = "bg-white/[0.08] hover:bg-white/[0.12] text-white/80 hover:text-white rounded-full px-5 h-10 disabled:opacity-50 transition-all"
 
 export function ProjectNameForm({ projectId, savedName, draft, onDraftChange }: {
   projectId: Id<"projects">
@@ -57,45 +56,45 @@ export function ProjectNameForm({ projectId, savedName, draft, onDraftChange }: 
   }
 
   return (
-    <form onSubmit={save} className="space-y-3">
-      <label htmlFor="project-settings-name" className="text-sm text-[#9A9A9A] block">Project Name</label>
-      <div className="flex flex-col sm:flex-row gap-3">
-        <Input
-          ref={input}
-          id="project-settings-name"
-          value={name}
-          readOnly={isSaving}
-          aria-describedby={conflict ? "project-name-conflict" : undefined}
-          onChange={({ target: { value } }) => {
-            const base = draft?.base ?? savedName
-            onDraftChange(value === savedName ? null : { projectId, value, base })
-          }}
-          className="bg-[#0F0F11] border-white/10 text-white rounded-xl h-10 sm:flex-1"
-        />
-        <Button type="submit" disabled={isSaving || !name.trim()} className={buttonStyle}>
+    <form onSubmit={save}>
+      <FieldLabel htmlFor="project-settings-name">Project name</FieldLabel>
+      <Input
+        ref={input}
+        id="project-settings-name"
+        value={name}
+        readOnly={isSaving}
+        aria-describedby={conflict ? "project-name-conflict" : undefined}
+        onChange={({ target: { value } }) => {
+          const base = draft?.base ?? savedName
+          onDraftChange(value === savedName ? null : { projectId, value, base })
+        }}
+      />
+      <div role="status">
+        {conflict && (
+          <p id="project-name-conflict" className="mt-3 rounded-control border-2 bg-peach px-4 py-3 font-medium wrap-anywhere">
+            This project was renamed to “{savedName}” while you were typing. Your text isn&apos;t saved.
+          </p>
+        )}
+      </div>
+      <div className="mt-5 flex flex-wrap gap-4">
+        <Button type="submit" disabled={isSaving || !name.trim()} className="h-12 text-lg">
           {isSaving
-            ? <><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /><span className="sr-only">Saving…</span></>
-            : conflict ? "Overwrite with my name" : "Save Changes"}
+            ? <><Loader2 aria-hidden="true" className="animate-spin" />Saving…</>
+            : conflict ? "Overwrite with my name" : "Save changes"}
         </Button>
         {conflict && (
           <Button
             type="button"
+            variant="outline"
             disabled={isSaving}
             onClick={() => {
               onDraftChange(null)
               input.current?.focus()
             }}
-            className={buttonStyle}
+            className="h-12 text-lg"
           >
             Use the saved name
           </Button>
-        )}
-      </div>
-      <div role="status">
-        {conflict && (
-          <p id="project-name-conflict" className="text-sm text-amber-300 wrap-anywhere">
-            This project was renamed to “{savedName}” while you were typing. Your text isn&apos;t saved.
-          </p>
         )}
       </div>
     </form>

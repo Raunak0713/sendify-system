@@ -37,18 +37,20 @@ it("keeps the draft through validation and a failed mutation, guards pending sub
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) {
       return detailsLoaded ? { project, sendKey: { configured: false, version: 0 } } : undefined
     }
+    if (getFunctionName(reference) === getFunctionName(api.project.getProjectStats)) return undefined
+    if (getFunctionName(reference) === getFunctionName(api.owner.checkExisting)) return undefined
     return []
   })
 
   const user = userEvent.setup()
   const { rerender } = render(<ProjectsPage />)
-  const opener = screen.getByRole("button", { name: "New Project" })
+  const opener = screen.getByRole("button", { name: "New project" })
   opener.focus()
   await user.keyboard("{Enter}")
 
-  const dialog = within(screen.getByRole("dialog", { name: "Create a New Project" }))
-  const name = dialog.getByRole("textbox", { name: "Project Name" })
-  const submit = dialog.getByRole("button", { name: "Create Project" })
+  const dialog = within(screen.getByRole("dialog", { name: "Create a project" }))
+  const name = dialog.getByRole("textbox", { name: "Project name" })
+  const submit = dialog.getByRole("button", { name: "Create project" })
   expect(name).toHaveFocus()
 
   await user.keyboard("{Enter}")
@@ -88,7 +90,7 @@ it("keeps the draft through validation and a failed mutation, guards pending sub
   expect(name).toHaveFocus()
   expect(push).not.toHaveBeenCalled()
 
-  await user.click(dialog.getByRole("button", { name: "Create Project" }))
+  await user.click(dialog.getByRole("button", { name: "Create project" }))
   secondRequest.resolve({ projectId })
   await waitFor(() => expect(push.mock.calls).toEqual([[`/dashboard/projects/${projectId}?tab=setup`]]))
   expect(create.mock.calls).toEqual([[{ name: "Recovery fixture" }], [{ name: "Recovery fixture" }]])
@@ -99,14 +101,14 @@ it("keeps the draft through validation and a failed mutation, guards pending sub
   rerender(<ProjectPage />)
   const heading = await screen.findByRole("heading", { name: project.name })
   expect(heading).toHaveFocus()
-  expect(screen.getByRole("tab", { name: "Setup" })).toHaveAttribute("aria-selected", "true")
+  expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
 })
 
 it("returns focus to the opener when a user cancels the empty-state form", async () => {
   vi.mocked(useQuery).mockReturnValue([])
   const user = userEvent.setup()
   render(<ProjectsPage />)
-  const opener = screen.getByRole("button", { name: "Create Your First Project" })
+  const opener = screen.getByRole("button", { name: "Create your first project" })
   await user.click(opener)
   await user.keyboard("{Escape}")
   await waitFor(() => expect(opener).toHaveFocus())
