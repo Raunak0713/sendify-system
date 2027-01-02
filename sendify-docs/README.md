@@ -30,7 +30,7 @@ Give every TypeScript example a file name after the language, such as `ts lib/se
 
 ### Write an example page
 
-State near the top whether it is a **Runnable example** or an **Illustrative example**, and list what the reader supplies under `## What you need`. A runnable example needs an entry point and a test that calls it. Keep the database and the session check replaceable, so the test needs no account or server. The made-up accounts are in `fixtures/example-data.json`.
+Name the page and its address after the framework and database, and add it to `examples.mdx`. State near the top whether it is a **Runnable example** or an **Illustrative example**, and list what the reader supplies under `## What you need`. A runnable example needs an entry point and a test that calls it. Keep the database and the session check replaceable, so the test needs no account or server. The made-up accounts are in `fixtures/example-data.json`.
 
 ## Replace a brand asset
 

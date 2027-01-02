@@ -40,8 +40,9 @@
           {
             "group": "Examples",
             "pages": [
-              "example-1",
-              "example-2"
+              "examples",
+              "nextjs-prisma-auction",
+              "express-mongodb-events"
             ]
           },
           {
@@ -64,6 +65,10 @@
       }
     ]
   },
+  "redirects": [
+    { "source": "/example-1", "destination": "/nextjs-prisma-auction" },
+    { "source": "/example-2", "destination": "/express-mongodb-events" }
+  ],
   "logo": {
     "light": "/logo/light.svg",
     "dark": "/logo/dark.svg"

@@ -1,0 +1,29 @@
+---
+title: "Examples by stack"
+description: "Find complete examples and single-purpose code for your framework and database."
+---
+
+## Runnable examples
+
+These are complete routes, from the request to the saved record and the notification. This repository's tests run each one in its framework, with made-up accounts and a database in memory.
+
+| Framework | Database | What it does | You supply |
+| --- | --- | --- | --- |
+| [Next.js](/nextjs-prisma-auction) | Prisma | Notifies followers when an auction goes live | Sign-in, a Prisma database, and the sender |
+| [Express](/express-mongodb-events) | MongoDB | Notifies followers when an event is published | Sign-in, a MongoDB database, and the sender |
+| [Next.js](/quickstart) | None | Sends a test notification to yourself | A sandbox Sendify deployment and its Clerk instance |
+| [React with Vite, and Express](/react) | None | Shows the feed and serves its session route | Sign-in and a way to issue sessions |
+
+## Illustrative code
+
+These pages show one part of an integration. The code compiles against the SDK, and you connect it to your own app.
+
+| Task | Page |
+| --- | --- |
+| Call the sender, and retry an uncertain result | [Send Notifications](/send-notification) |
+| Issue a session and show the feed | [Notification feed](/component) |
+| Translate the feed | [Notification feed](/component#translate-the-feed) |
+| Switch between light and dark | [Themes](/theme) |
+| Check a send key before and after you replace it | [Rotate or revoke credentials](/credentials#check-both-keys) |
+
+Using another framework or database? The sender works in any Node.js server, and the feed in any React app. Start from the example with the closest server, and replace its database file and session check.

@@ -150,6 +150,12 @@ export async function checkStructure(root = docs) {
     if (!uses.includes(`"/${asset}"`)) problems.push(`${asset} is not used by docs.json or any page`);
   }
 
+  const examples = config.navigation.tabs.flatMap(({ groups }) => groups)
+    .find(({ group }) => group === "Examples")?.pages.filter((page) => page !== "examples") ?? [];
+  for (const page of examples) {
+    if (!sources.get(join(root, "examples.mdx"))?.prose.includes(`](/${page})`)) problems.push(`examples.mdx does not link to ${page}`);
+  }
+
   const anchors = new Map(pages.map((page) => {
     const source = sources.get(join(root, `${page}.mdx`));
     return [page, new Set(outline(source?.prose ?? "").map(({ id }) => id))];
@@ -165,7 +171,7 @@ export async function checkStructure(root = docs) {
   for (const page of pages) {
     const source = sources.get(join(root, `${page}.mdx`));
     if (source) problems.push(...checkOutline(source, root));
-    if (source && /^example-/.test(page)) problems.push(...checkExample(source, root));
+    if (source && examples.includes(page)) problems.push(...checkExample(source, root));
     if (source && !/^---\n(?=[\s\S]*?^title: ".+"$)(?=[\s\S]*?^description: ".+"$)[\s\S]*?^---$/m.test(source.prose)) {
       problems.push(`${page}.mdx needs a title and a description`);
     }
