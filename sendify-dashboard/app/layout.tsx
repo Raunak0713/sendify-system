@@ -8,7 +8,7 @@ import { Toaster } from "../components/ui/sonner"
 export const metadata: Metadata = {
   title: "Sendify — Real-time Notifications for Next.js & React",
   description:
-    "Sendify is a lightweight, customizable notification library that seamlessly integrates with ReactJS and NextJS applications. Real-time delivery, beautiful UI, and easy setup.",
+    "Send notifications from your server and show them in a live bell inside your React or Next.js app.",
   icons: {
     icon: [
       { url: "/favicon_dark.svg", type: "image/svg+xml", media: "(prefers-color-scheme: light)" },
