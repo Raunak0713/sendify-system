@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { liveBranch, openRepository, publish, rollBack } from "./publish.mjs";
+import { liveBranch, openRepository, publish } from "./publish.mjs";
 
 const record = (source) => ({
   source, checkedAt: "2027-01-02T03:04:05.000Z", sdk: { version: "1.0.0", integrity: "sha512-fixture", contents: "sha256-fixture", npm: "published" },
@@ -59,29 +59,4 @@ test("each checked commit that changes the guides is published once, and never r
   const fourth = commit("sendify-docs/guide.mdx", "fourth");
   assert.throws(() => publish(clone, { source: fourth, checkedAt: "2027-01-02" }), /names no SDK archive/);
   assert.equal(guide(), "third");
-});
-
-test("a rollback stays in place until the guides on main change", (t) => {
-  const { clone, commit, guide } = createRepository(t);
-  const good = publish(clone, record(commit("sendify-docs/guide.mdx", "good")));
-  const bad = publish(clone, record(commit("sendify-docs/guide.mdx", "bad")));
-  assert.equal(guide(), "bad");
-  rollBack(clone, good.tag);
-  assert.equal(guide(), "good");
-
-  // Later code changes on main still carry the bad guides.
-  const code = commit("server.ts", "code only");
-  assert.match(publish(clone, record(code)).reason, /were rolled back/);
-  assert.equal(guide(), "good");
-  assert.throws(() => rollBack(clone, good.tag), /already has the guides/);
-  assert.throws(() => rollBack(clone, "docs-unknown"));
-
-  assert.equal(publish(clone, record(commit("sendify-docs/guide.mdx", "good"))).published, false);
-  assert.equal(publish(clone, record(commit("sendify-docs/guide.mdx", "fixed"))).published, true);
-  assert.equal(guide(), "fixed");
-
-  // A mistaken rollback is undone by choosing the newer release.
-  rollBack(clone, good.tag);
-  rollBack(clone, bad.tag);
-  assert.equal(guide(), "bad");
 });

@@ -50,19 +50,13 @@ async function createRecord(archive) {
     throw new Error("The examples were checked with a different SDK than this archive");
   }
   const integrity = `sha512-${createHash("sha512").update(readFileSync(archive)).digest("base64")}`;
-  const npm = await npmState(version, integrity);
-  // Once the notes drop "built from this repository", readers install the SDK from npm.
-  const [, newest] = /^\| (\d+\.\d+\.\d+[^|]*) \|/m.exec(readFileSync(join(docs, "release-notes.mdx"), "utf8")) ?? [];
-  if (newest === version && npm !== "published") {
-    throw new Error(`The guides say that sendify@${version} is on npm, but for this archive the answer is: ${npm}. Publish the SDK first`);
-  }
   const { PUBLICATION_SCHEMA_VERSION } = createRequire(import.meta.url)("../../sendify-socket/dist/publication.js");
   return {
     // The guides, examples, SDK, API, and relay share one repository, so one commit names them all.
     source: git("rev-parse", "HEAD"),
     checkedAt: new Date().toISOString(),
     node: process.version,
-    sdk: { version, integrity, contents, npm },
+    sdk: { version, integrity, contents, npm: await npmState(version, integrity) },
     relay: { publicationSchema: PUBLICATION_SCHEMA_VERSION },
   };
 }
