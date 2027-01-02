@@ -47,6 +47,27 @@ function checkExample({ path, prose }, root) {
   return found;
 }
 
+/** Every address that was ever published opens a guide, either directly or through one redirect. */
+function checkAddresses(pages, redirects, anchors) {
+  const found = [];
+  const published = JSON.parse(readFileSync(join(docs, "scripts/published-pages.json"), "utf8"));
+  const sources = redirects.map(({ source }) => source);
+  for (const page of pages) {
+    if (!published.includes(page)) found.push(`scripts/published-pages.json does not list ${page}`);
+  }
+  for (const page of published) {
+    if (!pages.includes(page) && !sources.includes(`/${page}`)) found.push(`/${page} was published and no longer opens. Add a redirect to docs.json`);
+  }
+  redirects.forEach(({ source, destination }, index) => {
+    const [target, anchor] = destination.slice(1).split("#");
+    if (pages.includes(source.slice(1))) found.push(`docs.json redirects ${source}, which is a guide`);
+    if (sources.indexOf(source) !== index) found.push(`docs.json redirects ${source} more than once`);
+    if (!anchors.has(target)) found.push(`docs.json redirects ${source} to ${destination}, which is not a guide`);
+    else if (anchor && !anchors.get(target).has(anchor)) found.push(`docs.json redirects ${source} to a missing section: ${destination}`);
+  });
+  return found;
+}
+
 function checkImages({ path, prose }, root) {
   const name = relative(root, path);
   const found = [];
@@ -133,6 +154,7 @@ export async function checkStructure(root = docs) {
     const source = sources.get(join(root, `${page}.mdx`));
     return [page, new Set(outline(source?.prose ?? "").map(({ id }) => id))];
   }));
+  problems.push(...checkAddresses(pages, config.redirects ?? [], anchors));
   const linked = new Set();
   for (const source of sources.values()) {
     problems.push(...checkImages(source, root), ...checkLinks(source, anchors, linked, root), ...await checkMdx(source, root));

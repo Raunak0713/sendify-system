@@ -14,7 +14,26 @@ const edit = (file, from, to) => (root) => {
   if (!text.includes(from)) throw new Error(`${file} no longer contains ${from}`);
   writeFileSync(path, text.replace(from, () => to));
 };
+const redirect = (...redirects) => (root) => {
+  const path = join(root, "docs.json");
+  const config = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...config, redirects: [...config.redirects ?? [], ...redirects] }));
+};
+// Renames the theme guide and every link to it, the way a maintainer would.
+const rename = (root) => {
+  cpSync(join(root, "theme.mdx"), join(root, "appearance.mdx"));
+  rmSync(join(root, "theme.mdx"));
+  for (const file of ["docs.json", ...pages.filter((page) => page !== "theme").map((page) => `${page}.mdx`)]) {
+    const path = join(root, file);
+    writeFileSync(path, readFileSync(path, "utf8").replaceAll(/(?<=["(]\/?)theme(?=["#)])/g, "appearance"));
+  }
+};
 const append = (file, text) => (root) => appendFileSync(join(root, file), `\n${text}\n`);
+const copyGuides = (directory) => {
+  for (const entry of ["docs.json", "favicon.svg", "images", "logo", "snippets", ...pages.map((page) => `${page}.mdx`)]) {
+    cpSync(join(docs, entry), join(directory, entry), { recursive: true });
+  }
+};
 const mistakes = [
   [(root) => rmSync(join(root, "theme.mdx")), "docs.json lists theme, which does not exist"],
   [edit("docs.json", '"theme",', ""), "docs.json does not list theme.mdx"],
@@ -29,6 +48,12 @@ const mistakes = [
   [append("theme.mdx", "## Use it in your app"), 'theme.mdx repeats the heading "Use it in your app"'],
   [(root) => writeFileSync(join(root, "images/old.png"), ""), "images/old.png is not used by docs.json or any page"],
   [edit("example-1.mdx", "**Runnable example.**", "**Note.**"), "example-1.mdx doesn't say whether the example is runnable or illustrative"],
+  [rename, "/theme was published and no longer opens"],
+  [rename, "scripts/published-pages.json does not list appearance"],
+  [(root) => { rmSync(join(root, "theme.mdx")); redirect({ source: "/theme", destination: "/appearance" })(root); }, "docs.json redirects /theme to /appearance, which is not a guide"],
+  [redirect({ source: "/old", destination: "/testing#missing" }), "docs.json redirects /old to a missing section: /testing#missing"],
+  [redirect({ source: "/theme", destination: "/testing" }), "docs.json redirects /theme, which is a guide"],
+  [redirect({ source: "/old", destination: "/testing" }, { source: "/old", destination: "/theme" }), "docs.json redirects /old more than once"],
   [append("theme.mdx", "<Card>"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "{1 +}"), /^theme\.mdx:\d+ is not valid MDX/],
   [append("theme.mdx", "```ts"), /^theme\.mdx:\d+ opens a code block that never closes/],
@@ -44,9 +69,7 @@ const mistakes = [
 for (const [make, expected] of mistakes) {
   const directory = mkdtempSync(join(tmpdir(), "sendify-docs-"));
   try {
-    for (const entry of ["docs.json", "favicon.svg", "images", "logo", "snippets", ...pages.map((page) => `${page}.mdx`)]) {
-      cpSync(join(docs, entry), join(directory, entry), { recursive: true });
-    }
+    copyGuides(directory);
     make(directory);
     const found = (await checkStructure(directory)).problems;
     const caught = found.some((problem) => typeof expected === "string" ? problem.startsWith(expected) : expected.test(problem));
@@ -54,6 +77,20 @@ for (const [make, expected] of mistakes) {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+// A rename with a redirect leaves only the new address to record.
+const renamed = mkdtempSync(join(tmpdir(), "sendify-docs-"));
+try {
+  copyGuides(renamed);
+  rename(renamed);
+  redirect({ source: "/theme", destination: "/appearance" })(renamed);
+  const found = (await checkStructure(renamed)).problems;
+  if (found.length !== 1 || !found[0].startsWith("scripts/published-pages.json does not list appearance")) {
+    problems.push(`A correct rename was rejected:\n${found.join("\n")}`);
+  }
+} finally {
+  rmSync(renamed, { recursive: true, force: true });
 }
 
 if (problems.length > 0) {
