@@ -16,6 +16,10 @@ Code that appears on more than one page lives in `snippets/` and is imported by 
 
 Give every TypeScript example a file name after the language, such as `ts lib/sendify.ts`. The check writes each example to that path in `fixtures/app` and compiles it there.
 
+## Link to another page
+
+Link to a guide by its path, such as `/installation`, so the link stays inside a preview. Every other address must be listed in `scripts/destinations.mjs` with the dashboard page that serves it. The check fails for an unlisted address and for a dashboard page that was moved or removed. Previews link to the production dashboard, because it is the only hosted one. Keep links to Mintlify's own dashboard in this file.
+
 ## Check the guides
 
 From the repository root, install the fixture and the SDK once. Repeat the last three commands after an SDK change.
@@ -95,7 +99,7 @@ Mintlify has to be connected to that source once. Until it is, the public site k
    node sendify-docs/scripts/check-live.mjs
    ```
 
-   The check lists each guide that is missing or has different text. Styles and images aren't compared.
+   The check lists each guide that is missing or has different text. Styles and images aren't compared. It also opens each dashboard address that the guides link to.
 
 ### If a publish fails or is wrong
 

@@ -1,6 +1,8 @@
-// Reports which guides in this checkout a docs site is not serving yet.
+// Reports which guides in this checkout a docs site is not serving yet, and
+// any dashboard address in them that does not open.
 // Usage: node sendify-docs/scripts/check-live.mjs [origin]
 import { join } from "node:path";
+import { destinations } from "./destinations.mjs";
 import { docs, navigationPages, readSource } from "./docs.mjs";
 
 const origin = new URL(process.argv[2] ?? "https://docs.sendify.100xbuild.com").origin;
@@ -23,6 +25,16 @@ const results = await Promise.all(navigationPages().map(async (page) => {
   const missing = expectedLines(readSource(join(docs, `${page}.mdx`))).filter((line) => !served.includes(line));
   return missing.length > 0 ? `${page}: ${missing.length} lines differ, starting with "${missing[0].slice(0, 80)}"` : null;
 }));
+
+const unopened = (await Promise.all([...destinations.keys()].map(async (target) => {
+  const response = await fetch(target, { redirect: "manual", signal: AbortSignal.timeout(20_000) })
+    .catch((error) => ({ ok: false, status: error.message }));
+  return response.ok ? null : `${target} (${response.status})`;
+}))).filter(Boolean);
+if (unopened.length > 0) {
+  console.error(`The guides link to addresses that do not open:\n${unopened.map((line) => `- ${line}`).join("\n")}`);
+  process.exitCode = 1;
+}
 
 const behind = results.filter(Boolean);
 if (behind.length > 0) {

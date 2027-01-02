@@ -3,6 +3,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { dashboard, destinations } from "./destinations.mjs";
 import { app, collectSources, docs, locateDiagnostics, readSource, writeExamples } from "./docs.mjs";
 
 if (!existsSync(join(app, "node_modules/sendify/dist/client.d.ts"))) {
@@ -16,6 +17,7 @@ const anchors = new Map(pages.map((page) => {
   const source = sources.get(join(docs, `${page}.mdx`));
   return [page, new Set([...(source?.prose ?? "").matchAll(/^#{2,4} (.+)$/gm)].map(([, heading]) => slug(heading)))];
 }));
+const linked = new Set();
 function checkLinks({ path, prose }) {
   const found = [];
   for (const [, target] of prose.matchAll(/(?:\]\(|href=")(\/[^)\s"]*)[)"]/g)) {
@@ -25,8 +27,11 @@ function checkLinks({ path, prose }) {
   }
   // A full address takes readers out of the version or preview they opened.
   for (const [, target] of prose.matchAll(/(?:\]\(|href=")(https?:\/\/[^)\s"]*)[)"]/g)) {
+    linked.add(target);
     if (/^(?:docs\.sendify\.100xbuild\.com|(?:www\.)?sendify\.com)$/.test(new URL(target).hostname)) {
       found.push(`${relative(docs, path)} links to ${target}. Use a path such as /installation for a guide`);
+    } else if (!destinations.has(target)) {
+      found.push(`${relative(docs, path)} links to ${target}, which is not in scripts/destinations.mjs`);
     }
   }
   return found;
@@ -35,6 +40,15 @@ for (const source of sources.values()) {
   problems.push(...checkLinks(source));
   if (/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/i.test([source.prose, ...source.fences.map(({ code }) => code)].join("\n"))) {
     problems.push(`${relative(docs, source.path)} contains an email address. Examples use opaque account IDs`);
+  }
+}
+const { href } = JSON.parse(readFileSync(join(docs, "docs.json"), "utf8")).navbar.primary;
+linked.add(href);
+if (!destinations.has(href)) problems.push(`docs.json's header button opens ${href}, which is not in scripts/destinations.mjs`);
+for (const [target, files] of destinations) {
+  if (!linked.has(target)) problems.push(`scripts/destinations.mjs lists ${target}, which no guide uses`);
+  for (const file of files) {
+    if (!existsSync(join(docs, "..", file))) problems.push(`${target} has no dashboard page at ${file}`);
   }
 }
 for (const file of readdirSync(join(docs, "snippets"))) {
@@ -127,6 +141,9 @@ const badLinks = checkLinks(readSource(join(docs, "fixtures/malformed/links.mdx"
 expectProblem(badLinks, "fixtures/malformed/links.mdx links to /missing-page,");
 expectProblem(badLinks, "fixtures/malformed/links.mdx links to a missing section: /testing#missing-section");
 expectProblem(badLinks, "fixtures/malformed/links.mdx links to https://docs.sendify.100xbuild.com/theme.");
+for (const target of ["https://dashboard.mintlify.com/", `${dashboard}/projects`]) {
+  expectProblem(badLinks, `fixtures/malformed/links.mdx links to ${target}, which is not in`);
+}
 
 problems.push(...typecheck([...sources.values()]));
 
