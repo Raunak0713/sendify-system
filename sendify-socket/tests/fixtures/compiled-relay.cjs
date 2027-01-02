@@ -40,7 +40,7 @@ function sessionToken(projectId, developerUserId) {
   return `${projectId}_${developerUserId}_`.padEnd(43, "x")
 }
 
-async function startCompiledRelay(convexOrigin, nodeArgs = [], entry = require.resolve("../../dist/server")) {
+async function startCompiledRelay(convexOrigin, nodeArgs = [], entry = require.resolve("../../dist/server"), env = {}) {
   const relay = spawn(process.execPath, [...nodeArgs, entry], {
     cwd: __dirname,
     env: {
@@ -49,6 +49,7 @@ async function startCompiledRelay(convexOrigin, nodeArgs = [], entry = require.r
       SOCKET_PUBLISHER_TOKEN: publisherToken,
       FRONTEND_URL: "http://127.0.0.1:3000",
       PORT: "0",
+      ...env,
     },
     stdio: ["ignore", "pipe", "pipe", "ipc"],
   })

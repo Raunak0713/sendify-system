@@ -180,7 +180,14 @@ relays spread connections and delivery work, not publication volume.
 | A relay's host vanishes without closing its connections | Other recipients still get live events. Publications return `RELAY_UNAVAILABLE` after 1 second, because one relay doesn't answer. | Ends when Redis drops the dead connection. |
 
 `tests/redis-interruption.test.cjs` covers a closed and a silent Redis connection, and a
-start without Redis.
+start without Redis. `tests/rolling-restart.test.cjs` is the release gate for several
+relays. It replaces two compiled relays one at a time behind a load balancer while
+notifications are sent, and crashes one. The **Dashboard send contract** workflow runs
+both with a real Redis server. To do the same locally:
+
+```sh
+REDIS_TEST_URL=redis://127.0.0.1:6379 npm test
+```
 
 ## Publication budget
 
