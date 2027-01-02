@@ -77,3 +77,12 @@ test("deletes expired text, retry keys, and sessions, and keeps newer visitors' 
   context.mock.timers.tick(retention);
   assert.deepEqual(sandbox.counts(), { notifications: 0, sends: 0, sessions: 0 });
 });
+
+test("stops one copy without affecting another", async (context) => {
+  const [retired, kept] = [await startSandbox({}), await startSandbox({})];
+  context.after(kept.close);
+  for (const { origin } of [retired, kept]) await client(origin).send("reader", `Sent to ${origin}`);
+  await retired.close();
+  await assert.rejects(fetch(retired.origin));
+  assert.deepEqual(await (await client(kept.origin).open("reader")).read(), [`Sent to ${kept.origin}`]);
+});

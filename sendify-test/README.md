@@ -34,12 +34,22 @@ The real API and relay live in [`../sendify-dashboard`](../sendify-dashboard) an
 
 The example is tested with Next.js 15.5.31, React 19, and the SDK, API, and relay from the same commit.
 
-## How long data is kept
+## Keep it on your computer
+
+This example isn't meant to be hosted. The sandbox listens only on this computer, and `SENDIFY_SANDBOX_URL` accepts only an address on this computer. There is no production or preview environment, so there is nothing to roll back.
 
 | Item | Value |
 | --- | --- |
+| Owner | The repository owner, who approves changes here. |
+| Services it depends on | The sandbox that `npm run dev` starts. Installing packages also uses the npm registry. |
+| Accounts, keys, and hosted data | None. The project ID and send key in `sandbox/config.mjs` are made up. |
+| Visitor cookie | `example-visitor`, until the browser closes. |
 | Notification text and retry keys | In memory. Deleted an hour after the send, or when the sandbox stops. Dismissing a notification deletes its text immediately. |
 | Inbox sessions | In memory. Deleted within a minute of expiring, one hour after they are issued. |
+
+To retire a copy, stop `npm run dev` and delete the folder. Another copy on other ports isn't affected.
+
+If you want a hosted demo, build it from the guides with its own project and accounts, and name its owner first.
 
 ## Check a change
 
