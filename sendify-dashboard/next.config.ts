@@ -25,6 +25,13 @@ const nextConfig: NextConfig = {
       { source: "/project/:id", destination: "/dashboard/projects/:id", permanent: true },
       { source: "/bil", destination: "/dashboard/billing", permanent: true },
       { source: "/biling", destination: "/dashboard/billing", permanent: true },
+      // Recipients were a tab on the project page before they had their own page.
+      {
+        source: "/dashboard/projects/:projectId",
+        has: [{ type: "query", key: "tab", value: "members" }],
+        destination: "/dashboard/projects/:projectId/recipients",
+        permanent: false,
+      },
       { source: "/sing-in", destination: "/sign-in", permanent: true },
       { source: "/sing-up", destination: "/sign-up", permanent: true },
     ];

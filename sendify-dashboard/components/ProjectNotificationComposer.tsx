@@ -1,12 +1,15 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent } from "react"
+import { X } from "lucide-react"
 import { toast } from "sonner"
 import { toastStyles } from "../lib/toast"
 import { MAX_SEND_RECIPIENTS, sendNotificationSchema, type SendNotificationInput } from "../lib/validations"
 import { ApiError, notificationApi } from "../services/notification-service"
+import { Badge } from "./ui/badge"
 import { Button } from "./ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog"
+import { Card, CardTitle } from "./ui/card"
+import { FieldError, FieldLabel } from "./ui/field"
 import { Input } from "./ui/input"
 import { Textarea } from "./ui/textarea"
 
@@ -16,31 +19,30 @@ export type ComposerTarget =
 
 type Draft = Required<SendNotificationInput>
 const emptyDraft: Draft = { content: "", buttonText: "", buttonUrl: "" }
-const fieldClassName = "bg-[#0F0F11] border-white/10 text-white rounded-xl min-h-11 text-base"
 
 interface Props {
   projectId: string
-  projectName: string
+  /** The form is closed while there is no target. */
   target: ComposerTarget | null
   memberIds: string[]
+  /** Held by the page, which stops the target from changing during a send. */
+  isSending: boolean
+  onSendingChange: (isSending: boolean) => void
   onClose: () => void
   restoreFocus: () => void
   onBulkAccepted: (recipientCount: number) => void
 }
 
 export function ProjectNotificationComposer({
-  projectId, projectName, target, memberIds, onClose, restoreFocus, onBulkAccepted,
+  projectId, target, memberIds, isSending, onSendingChange, onClose, restoreFocus, onBulkAccepted,
 }: Props) {
   const id = useId()
-  const dialogRef = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [showValidation, setShowValidation] = useState(false)
   const [sendError, setSendError] = useState("")
-  const [isSending, setIsSending] = useState(false)
   const [review, setReview] = useState<{ userIds: string[]; message: SendNotificationInput } | null>(null)
-  const reviewHeading = useRef<HTMLHeadingElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const messageInput = useRef<HTMLTextAreaElement>(null)
-  const [dialogPosition, setDialogPosition] = useState<CSSProperties>()
   const pending = useRef(false)
   const intents = useRef(new Map<string, { payload: string; key: string }>())
   const draftId = target?.kind === "individual" ? target.memberId : "__bulk"
@@ -50,30 +52,21 @@ export function ProjectNotificationComposer({
   const audienceChanged = review && (review.userIds.length !== userIds.length ||
     review.userIds.some((userId, index) => userId !== userIds[index]))
   const audienceError = isBulk ? bulkAudienceError(userIds.length) : ""
-  const open = target !== null
   const validation = sendNotificationSchema.safeParse(draft)
   const errors = showValidation && !validation.success ? validation.error.flatten().fieldErrors : {}
 
-  useEffect(() => {
-    const viewport = window.visualViewport
-    if (!open || !viewport) return
-
-    const fitDialog = () => setDialogPosition({
-      top: viewport.offsetTop + viewport.height / 2,
-      maxHeight: Math.max(0, viewport.height - 16),
-    })
-    fitDialog()
-    viewport.addEventListener("resize", fitDialog)
-    viewport.addEventListener("scroll", fitDialog)
-    return () => {
-      viewport.removeEventListener("resize", fitDialog)
-      viewport.removeEventListener("scroll", fitDialog)
-    }
-  }, [open])
+  // Errors and the review belong to one target. Drafts stay until they are sent.
+  const [shownDraftId, setShownDraftId] = useState(draftId)
+  if (shownDraftId !== draftId) {
+    setShownDraftId(draftId)
+    setShowValidation(false)
+    setSendError("")
+    setReview(null)
+  }
 
   useEffect(() => {
-    if (review) reviewHeading.current?.focus()
-  }, [review])
+    if (target) heading.current?.focus()
+  }, [target, review])
 
   const updateDraft = (field: keyof Draft, value: string) => {
     setDrafts((current) => ({
@@ -90,6 +83,7 @@ export function ProjectNotificationComposer({
     setSendError("")
     setReview(null)
     onClose()
+    restoreFocus()
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -115,6 +109,7 @@ export function ProjectNotificationComposer({
   const editDraft = () => {
     setSendError("")
     setReview(null)
+    // The form returns first, and the heading takes focus with it.
     requestAnimationFrame(() => messageInput.current?.focus())
   }
 
@@ -136,7 +131,7 @@ export function ProjectNotificationComposer({
     }
 
     pending.current = true
-    setIsSending(true)
+    onSendingChange(true)
     setSendError("")
     try {
       await notificationApi.send(payload, intent.key)
@@ -150,156 +145,152 @@ export function ProjectNotificationComposer({
       setReview(null)
       if (isBulk) onBulkAccepted(recipients.length)
       onClose()
+      restoreFocus()
       toast.success("Notification accepted", toastStyles.success)
     } catch (error) {
       setSendError(sendFailureMessage(error))
     } finally {
       pending.current = false
-      setIsSending(false)
+      onSendingChange(false)
     }
   }
 
+  if (!target) return null
+
+  const recipientCount = review?.userIds.length ?? userIds.length
+  const errorText = "font-semibold text-danger"
+
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && close()}>
-      <DialogContent
-        ref={dialogRef}
-        className="max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain bg-[#1A1A1D] border-white/10 text-white sm:max-w-md"
-        style={dialogPosition}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          dialogRef.current?.focus()
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          restoreFocus()
-        }}
-        onInteractOutside={(event) => event.preventDefault()}
-      >
-        <DialogHeader className="pr-6 text-left">
-          <DialogTitle ref={reviewHeading} tabIndex={-1} className="focus:outline-none">
-            {review ? "Review bulk send" : isBulk ? "Send to All" : "Send Notification"}
-          </DialogTitle>
-          <DialogDescription className="[overflow-wrap:anywhere] text-[#B2B2B2]">
-            {isBulk
-              ? `Project: ${projectName}. Recipients: ${review?.userIds.length ?? userIds.length}.`
-              : `Recipient: ${target?.userId ?? ""}`}
-          </DialogDescription>
-        </DialogHeader>
-        {review ? (
-          <div className="space-y-4">
-            <dl className="grid grid-cols-2 gap-4 rounded-xl bg-black/20 p-3 text-sm">
+    <Card
+      as="section"
+      tone="sky"
+      raised
+      aria-labelledby={`${id}-heading`}
+      aria-describedby={`${id}-to`}
+      className="p-6 max-xl:order-first sm:p-7 xl:sticky xl:top-7"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return
+        event.stopPropagation()
+        close()
+      }}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <CardTitle id={`${id}-heading`} ref={heading} tabIndex={-1} className="pt-1">
+          {review ? "Review bulk send" : isBulk ? "Send to all" : "Send"}
+        </CardTitle>
+        <Button type="button" variant="outline" size="icon" aria-label="Close send form" disabled={isSending} onClick={close}>
+          <X aria-hidden="true" />
+        </Button>
+      </div>
+
+      <p id={`${id}-to`} className="mt-5">
+        <span className="mb-2 block font-semibold">To</span>{" "}
+        <Badge outlined className="break-all">
+          {target.kind === "bulk" ? `${recipientCount} ${recipientCount === 1 ? "recipient" : "recipients"}` : target.userId}
+        </Badge>
+      </p>
+
+      {review ? (
+        <div className="mt-6 space-y-5">
+          <dl className="space-y-4 rounded-box border-2 bg-cream p-5 text-lg [&_dd]:font-semibold [&_dt]:text-base [&_dt]:text-soft">
+            <div>
+              <dt>Uses from your allocation</dt>
+              <dd>{review.userIds.length} {review.userIds.length === 1 ? "notification" : "notifications"}</dd>
+            </div>
+            <div>
+              <dt>Message</dt>
+              <dd className="whitespace-pre-wrap wrap-anywhere">{review.message.content}</dd>
+            </div>
+            {review.message.buttonText && (
               <div>
-                <dt className="text-[#B2B2B2]">Audience</dt>
-                <dd>{review.userIds.length} project {review.userIds.length === 1 ? "member" : "members"}</dd>
+                <dt>Button text</dt>
+                <dd className="wrap-anywhere">{review.message.buttonText}</dd>
               </div>
-              <div>
-                <dt className="text-[#B2B2B2]">Estimated quota debit</dt>
-                <dd>{review.userIds.length} {review.userIds.length === 1 ? "notification" : "notifications"}</dd>
-              </div>
-              <div className="col-span-2 min-w-0">
-                <dt className="text-[#B2B2B2]">Message</dt>
-                <dd className="whitespace-pre-wrap break-words">{review.message.content}</dd>
-              </div>
-              {review.message.buttonText && (
-                <div className="col-span-2 min-w-0">
-                  <dt className="text-[#B2B2B2]">Button text</dt>
-                  <dd className="break-words">{review.message.buttonText}</dd>
-                </div>
-              )}
-              {review.message.buttonUrl && (
-                <div className="col-span-2 min-w-0">
-                  <dt className="text-[#B2B2B2]">Button URL</dt>
-                  <dd className="break-all">{review.message.buttonUrl}</dd>
-                </div>
-              )}
-            </dl>
-            {audienceChanged && (
-              <p role="alert" className="text-sm text-red-400">Membership changed. Return to the draft to review the current audience.</p>
             )}
-            {sendError && <p role="alert" className="text-sm text-red-400">{sendError}</p>}
-            <p className="text-sm text-[#B2B2B2]">Cancel keeps this draft while you stay on this project page.</p>
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" className="min-h-11" disabled={isSending} onClick={close}>Cancel</Button>
-              <Button type="button" variant="outline" className="min-h-11" disabled={isSending} onClick={editDraft}>Back to draft</Button>
-              <Button
-                type="button"
-                className="min-h-11"
-                disabled={isSending || !!audienceChanged}
-                onClick={() => void send(review.userIds, review.message)}
-              >
-                {isSending ? "Sending…" : `Send to ${review.userIds.length}`}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <form noValidate onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor={`${id}-content`} className="text-sm">Message</label>
-                <span id={`${id}-counter`} className="text-sm text-[#B2B2B2]">{draft.content.length}/280 characters</span>
+            {review.message.buttonUrl && (
+              <div>
+                <dt>Button URL</dt>
+                <dd className="break-all">{review.message.buttonUrl}</dd>
               </div>
-              <Textarea
-                ref={messageInput}
-                id={`${id}-content`}
-                name="content"
-                required
-                disabled={isSending}
-                aria-invalid={errors.content ? true : undefined}
-                aria-describedby={errors.content ? `${id}-content-error ${id}-counter` : `${id}-counter`}
-                maxLength={280}
-                value={draft.content}
-                onChange={(event) => updateDraft("content", event.target.value)}
-                placeholder="Type your message..."
-                className={fieldClassName}
-              />
-              {errors.content && <p id={`${id}-content-error`} role="alert" className="text-sm text-red-400">{errors.content[0]}</p>}
+            )}
+          </dl>
+          {audienceChanged && (
+            <p role="alert" className={errorText}>The recipients changed. Return to the draft to review the current list.</p>
+          )}
+          {sendError && <p role="alert" className={errorText}>{sendError}</p>}
+          <Button
+            type="button"
+            size="lg"
+            className="w-full"
+            disabled={isSending || !!audienceChanged}
+            onClick={() => void send(review.userIds, review.message)}
+          >
+            {isSending ? "Sending…" : `Send to ${review.userIds.length}`}
+          </Button>
+          <Button type="button" variant="outline" className="h-12 w-full" disabled={isSending} onClick={editDraft}>Back to draft</Button>
+        </div>
+      ) : (
+        <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-5">
+          <div>
+            <div className="flex items-baseline justify-between gap-2">
+              <FieldLabel htmlFor={`${id}-content`}>Message</FieldLabel>
+              <span id={`${id}-counter`} className="text-[0.9375rem]">{draft.content.length}/280<span className="sr-only"> characters</span></span>
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor={`${id}-button-text`} className="text-sm">Button text (optional)</label>
-              <Input
-                id={`${id}-button-text`}
-                name="buttonText"
-                value={draft.buttonText}
-                maxLength={64}
-                disabled={isSending}
-                onChange={(event) => updateDraft("buttonText", event.target.value)}
-                aria-invalid={errors.buttonText ? true : undefined}
-                aria-describedby={errors.buttonText ? `${id}-button-text-error` : undefined}
-                placeholder="View details"
-                className={fieldClassName}
-              />
-              {errors.buttonText && <p id={`${id}-button-text-error`} role="alert" className="text-sm text-red-400">{errors.buttonText[0]}</p>}
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor={`${id}-button-url`} className="text-sm">Button URL (optional)</label>
-              <Input
-                id={`${id}-button-url`}
-                type="url"
-                name="buttonUrl"
-                value={draft.buttonUrl}
-                maxLength={512}
-                disabled={isSending}
-                onChange={(event) => updateDraft("buttonUrl", event.target.value)}
-                aria-invalid={errors.buttonUrl ? true : undefined}
-                aria-describedby={errors.buttonUrl ? `${id}-button-url-error` : undefined}
-                placeholder="https://example.com"
-                className={fieldClassName}
-              />
-              {errors.buttonUrl && <p id={`${id}-button-url-error`} role="alert" className="text-sm text-red-400">{errors.buttonUrl[0]}</p>}
-            </div>
-            {audienceError && <p role="alert" className="text-sm text-red-400">{audienceError}</p>}
-            {sendError && <p role="alert" className="text-sm text-red-400">{sendError}</p>}
-            <p className="text-sm text-[#B2B2B2]">Closing keeps this draft while you stay on this project page.</p>
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button type="button" variant="ghost" className="min-h-11" disabled={isSending} onClick={close}>Cancel</Button>
-              <Button type="submit" className="min-h-11" disabled={isSending || !!audienceError}>
-                {isSending ? "Sending…" : isBulk ? "Review send" : "Send Notification"}
-              </Button>
-            </div>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+            <Textarea
+              ref={messageInput}
+              id={`${id}-content`}
+              name="content"
+              required
+              disabled={isSending}
+              aria-invalid={errors.content ? true : undefined}
+              aria-describedby={errors.content ? `${id}-content-error ${id}-counter` : `${id}-counter`}
+              maxLength={280}
+              value={draft.content}
+              onChange={(event) => updateDraft("content", event.target.value)}
+              placeholder="Your order is ready to ship."
+            />
+            {errors.content && <FieldError id={`${id}-content-error`} role="alert">{errors.content[0]}</FieldError>}
+          </div>
+          <div>
+            <FieldLabel htmlFor={`${id}-button-text`} optional>Button text</FieldLabel>
+            <Input
+              id={`${id}-button-text`}
+              name="buttonText"
+              value={draft.buttonText}
+              maxLength={64}
+              disabled={isSending}
+              onChange={(event) => updateDraft("buttonText", event.target.value)}
+              aria-invalid={errors.buttonText ? true : undefined}
+              aria-describedby={errors.buttonText ? `${id}-button-text-error` : undefined}
+              placeholder="Track order"
+            />
+            {errors.buttonText && <FieldError id={`${id}-button-text-error`} role="alert">{errors.buttonText[0]}</FieldError>}
+          </div>
+          <div>
+            <FieldLabel htmlFor={`${id}-button-url`} optional>Button URL</FieldLabel>
+            <Input
+              id={`${id}-button-url`}
+              type="url"
+              name="buttonUrl"
+              value={draft.buttonUrl}
+              maxLength={512}
+              disabled={isSending}
+              onChange={(event) => updateDraft("buttonUrl", event.target.value)}
+              aria-invalid={errors.buttonUrl ? true : undefined}
+              aria-describedby={errors.buttonUrl ? `${id}-button-url-error` : undefined}
+              placeholder="https://example.com/orders"
+            />
+            {errors.buttonUrl && <FieldError id={`${id}-button-url-error`} role="alert">{errors.buttonUrl[0]}</FieldError>}
+          </div>
+          {audienceError && <p role="alert" className={errorText}>{audienceError}</p>}
+          {sendError && <p role="alert" className={errorText}>{sendError}</p>}
+          <Button type="submit" size="lg" className="w-full" disabled={isSending || !!audienceError}>
+            {isSending ? "Sending…" : isBulk ? "Review send" : "Send notification"}
+          </Button>
+          <p className="text-[0.9375rem]">Closing keeps this draft while you stay on this page.</p>
+        </form>
+      )}
+    </Card>
   )
 }
 
@@ -316,7 +307,7 @@ function sendFailureMessage(error: unknown) {
 }
 
 function bulkAudienceError(count: number) {
-  if (count === 0) return "No members are available to receive this send."
+  if (count === 0) return "No recipients are available to receive this send."
   if (count > MAX_SEND_RECIPIENTS) {
     return `Bulk sends support up to ${MAX_SEND_RECIPIENTS} recipients. Use individual sends or send to a smaller audience through your server integration.`
   }

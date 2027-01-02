@@ -14,6 +14,7 @@ import { NextRequest } from "next/server"
 import { toast } from "sonner"
 import { afterEach, expect, it, vi } from "vitest"
 import ProjectPage from "../app/(main)/dashboard/projects/[projectId]/page"
+import RecipientsPage from "../app/(main)/dashboard/projects/[projectId]/recipients/page"
 import ProjectsPage from "../app/(main)/dashboard/projects/page"
 import OnboardingPage from "../app/(main)/onboarding/page"
 import { POST as recipientHistory } from "../app/api/v1/get-notifications/route"
@@ -37,6 +38,11 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }))
 vi.mock("../../sendify/src/hooks/useNotificationSocket", () => ({ useNotificationSocket: () => () => {} }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+/** The project's totals and account balance, which these tests leave loading. */
+function isFigureQuery(reference: Parameters<typeof getFunctionName>[0]) {
+  return [api.project.getProjectStats, api.owner.checkExisting].some((query) => getFunctionName(query) === getFunctionName(reference))
+}
 
 const modules = import.meta.glob("../convex/**/*.ts")
 const relayUrl = "https://relay.project-details.example.test"
@@ -78,9 +84,9 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
   vi.mocked(useQuery).mockReturnValue(projects)
   const user = userEvent.setup()
   const list = render(<ProjectsPage />)
-  await user.click(screen.getByRole("button", { name: "Create Your First Project" }))
+  await user.click(screen.getByRole("button", { name: "Create your first project" }))
   await user.type(screen.getByPlaceholderText("My awesome app"), "Setup fixture project")
-  await user.click(screen.getByRole("button", { name: "Create Project" }))
+  await user.click(screen.getByRole("button", { name: "Create project" }))
   await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1))
   const [created] = await owner.query(api.project.getAllProjects, {})
   const projectId = created!._id
@@ -97,7 +103,7 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
   vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams(setupUrl.search))
   vi.mocked(useQuery).mockImplementation((reference, args = {}) => {
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) return project
-    if (args === "skip") return undefined
+    if (args === "skip" || isFigureQuery(reference)) return undefined
     expect(getFunctionName(reference)).toBe(getFunctionName(api.notification.getPlaygroundNotifications))
     expect(args).toEqual(previewArgs)
     return preview
@@ -147,8 +153,8 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
 
   const details = render(<ProjectPage />)
   expect(screen.getByRole("heading", { name: created!.name })).toBeVisible()
-  expect(screen.getByRole("tab", { name: "Setup" })).toHaveAttribute("aria-selected", "true")
-  expect(screen.getByRole("button", { name: "Create send key" })).toBeVisible()
+  expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
+  expect(screen.getByRole("button", { name: "Create a send key" })).toBeVisible()
   expect(screen.getByText("No test notifications yet.")).toBeVisible()
   await user.click(screen.getByRole("button", { name: "Send test notification" }))
   expect(await screen.findByRole("alert")).toHaveTextContent("Failed to accept notification")
@@ -166,7 +172,7 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
   })).resolves.toEqual([])
   details.rerender(<ProjectPage />)
   expect(screen.getByText("Test notification appeared in the preview.")).toHaveAttribute("role", "status")
-  expect(screen.getByRole("listitem")).toHaveTextContent(content)
+  expect(within(screen.getByRole("region", { name: "Test inbox" })).getByRole("listitem")).toHaveTextContent(content)
   expect(await backend.run(({ db }) => db.get(ownerId))).toMatchObject({ notificationSent: 1 })
   const realMember = `${developerUserId}-other`
   await backend.run(({ db }) => db.insert("members", { projectId, developerUserId: realMember }))
@@ -178,10 +184,10 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
   details.unmount()
   render(<ProjectPage />)
   expect(screen.getByRole("heading", { name: created!.name })).toBeVisible()
-  expect(screen.getByRole("tab", { name: "Setup" })).toHaveAttribute("aria-selected", "true")
-  expect(screen.getByRole("listitem")).toHaveTextContent(content)
-  await user.click(screen.getByRole("tab", { name: "General" }))
-  expect(replace).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=general`, { scroll: false })
+  expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
+  expect(within(screen.getByRole("region", { name: "Test inbox" })).getByRole("listitem")).toHaveTextContent(content)
+  await user.click(screen.getByRole("tab", { name: "Settings" }))
+  expect(replace).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=settings`, { scroll: false })
   // Mount the recipient SDK in its own React root and exercise its authenticated history request.
   const getRecipientSession = async () => {
     const response = await issueSession(new Request(`${dashboardOrigin}/api/v1/recipient-session`, {
@@ -201,9 +207,9 @@ it("onboards an owner, opens project setup, and receives a retried test in a sep
 }, 15_000)
 
 it.each([
-  { kind: "individual", open: /Send notification to /, submit: "Send Notification", recipientCount: 1 },
-  { kind: "bulk", open: "Send to All", submit: "Send to 50", recipientCount: 50 },
-])("uses durable acceptance and reuses a lost $kind send from the project details page", async ({
+  { kind: "individual", open: /Send notification to /, submit: "Send notification", recipientCount: 1 },
+  { kind: "bulk", open: "Send to all", submit: "Send to 50", recipientCount: 50 },
+])("uses durable acceptance and reuses a lost $kind send from the recipients page", async ({
   kind, open, submit, recipientCount,
 }) => {
   const backend = convexTest(schema, modules)
@@ -231,7 +237,7 @@ it.each([
   let history = await owner.query(api.notification.getNotificationsByProject, { projectId })
   vi.mocked(useParams).mockReturnValue({ projectId })
   vi.mocked(useQuery).mockImplementation((reference, args = {}) => {
-    if (args === "skip") return undefined
+    if (args === "skip" || isFigureQuery(reference)) return undefined
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectById)) return project
     if (getFunctionName(reference) === getFunctionName(api.project.getProjectBulkAudience)) return bulkAudience
     throw new Error("Unexpected project page query")
@@ -274,32 +280,36 @@ it.each([
   })
 
   const user = userEvent.setup()
-  const { rerender } = render(<ProjectPage />)
+  const { rerender, unmount } = render(<RecipientsPage />)
   const controls = kind === "individual"
     ? within(screen.getByRole("row", { name: new RegExp(member.developerUserId) }))
     : screen
   await user.click(controls.getByRole("button", { name: open }))
-  let composer = within(screen.getByRole("dialog"))
+  const openName = kind === "bulk" ? "Send to all" : "Send"
+  let composer = within(screen.getByRole("region", { name: openName }))
   fireEvent.change(composer.getByRole("textbox", { name: "Message" }), { target: { value: content } })
   if (kind === "bulk") {
     await user.click(composer.getByRole("button", { name: "Review send" }))
-    expect(screen.getByRole("dialog", { name: "Review bulk send" })).toHaveAccessibleDescription("Project: Project details fixture. Recipients: 50.")
-    expect(composer.getByText("50 project members")).toBeVisible()
+    composer = within(screen.getByRole("region", { name: "Review bulk send" }))
+    expect(screen.getByRole("heading", { name: "Review bulk send" })).toHaveFocus()
+    expect(screen.getByRole("region", { name: "Review bulk send" })).toHaveAccessibleDescription("To 50 recipients")
     expect(composer.getByText("50 notifications")).toBeVisible()
     expect(composer.getByText(content)).toBeVisible()
     expect(requestKeys).toHaveLength(0)
     const audience = bulkAudience
     bulkAudience = audience.filter((userId) => userId !== recipients[1])
-    rerender(<ProjectPage />)
-    expect(composer.getByRole("alert")).toHaveTextContent("Membership changed")
+    rerender(<RecipientsPage />)
+    expect(composer.getByRole("alert")).toHaveTextContent("The recipients changed")
     expect(composer.getByRole("button", { name: submit })).toBeDisabled()
     bulkAudience = audience
-    rerender(<ProjectPage />)
-    await user.click(composer.getByRole("button", { name: "Cancel" }))
+    rerender(<RecipientsPage />)
+    await user.click(composer.getByRole("button", { name: "Close send form" }))
+    expect(screen.getByRole("button", { name: open })).toHaveFocus()
     await user.click(screen.getByRole("button", { name: open }))
-    composer = within(screen.getByRole("dialog"))
+    composer = within(screen.getByRole("region", { name: openName }))
     expect(composer.getByRole("textbox", { name: "Message" })).toHaveValue(content)
     await user.click(composer.getByRole("button", { name: "Review send" }))
+    composer = within(screen.getByRole("region", { name: "Review bulk send" }))
     expect(requestKeys).toHaveLength(0)
   }
   await user.click(composer.getByRole("button", { name: submit }))
@@ -308,7 +318,7 @@ it.each([
     expect(composer.getByText(content)).toBeVisible()
     members = [...members].reverse()
     bulkAudience = [...bulkAudience].reverse()
-    rerender(<ProjectPage />)
+    rerender(<RecipientsPage />)
   } else {
     expect(composer.getByRole("textbox", { name: "Message" })).toHaveValue(content)
   }
@@ -334,12 +344,12 @@ it.each([
   expect(await backend.run(({ db }) => db.get(ownerId))).toMatchObject({ notificationSent: recipientCount })
 
   if (kind === "bulk") {
-    expect(screen.getByText(/Notification accepted and queued for 50 members\./).closest("[role=status]")).toBeVisible()
+    expect(screen.getByText(/Notification accepted and queued for 50 recipients\./).closest("[role=status]")).toBeVisible()
   }
-  await user.click(screen.getByRole("tab", { name: "History" }))
-  expect(replace).toHaveBeenCalledWith(`/dashboard/projects/${projectId}?tab=history`, { scroll: false })
-  vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams("tab=history"))
-  rerender(<ProjectPage />)
+  expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument()
+  unmount()
+  vi.mocked(useSearchParams).mockReturnValue(new ReadonlyURLSearchParams("tab=activity"))
+  render(<ProjectPage />)
   expect(screen.getAllByText(content)).toHaveLength(1)
 }, 15_000)
 
@@ -363,6 +373,9 @@ it("recovers a project history query without losing its filter and opens the sam
     switch (getFunctionName(reference)) {
       case "project:getProjectById":
         return project
+      case "project:getProjectStats":
+      case "owner:checkExisting":
+        return undefined
       case "notification:getPlaygroundNotifications":
         expect(args).toMatchObject({ projectId, developerUserId: "sendify-setup-test-history-project" })
         return []
@@ -390,8 +403,8 @@ it("recovers a project history query without losing its filter and opens the sam
   expect(screen.getByRole("searchbox", { name: "Notification reference" })).toHaveValue("known-reference")
   expect(screen.getByRole("region", { name: "History results" })).toHaveFocus()
   expect(screen.getByText("Matching notification")).toBeVisible()
-  await user.click(screen.getByText("Details", { selector: "summary" }))
-  expect(screen.getByText("Accepted", { selector: "dd" })).toBeVisible()
+  expect(screen.getByText("Accepted")).toBeVisible()
+  await user.click(screen.getByText("Matching notification"))
   await user.click(screen.getByRole("button", { name: "Copy support reference" }))
   await expect(navigator.clipboard.readText()).resolves.toBe("00000000-0000-4000-8000-000000000000")
   expect(screen.getByText("Live update unavailable")).toBeVisible()
@@ -405,6 +418,6 @@ it("recovers a project history query without losing its filter and opens the sam
   expect(replace).toHaveBeenCalledWith("/dashboard/projects/history-project?tab=setup", { scroll: false })
   tab = "setup"
   view.rerender(<ProjectPage />)
-  expect(screen.getByRole("tab", { name: "Setup" })).toHaveAttribute("aria-selected", "true")
+  expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   expect(screen.getByRole("heading", { name: "Send a test notification" })).toHaveFocus()
 })

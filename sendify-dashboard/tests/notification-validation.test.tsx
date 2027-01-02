@@ -73,7 +73,7 @@ const acceptedDrafts = [
 ]
 
 const audiences = [
-  { name: "zero recipients", userIds: [], error: "No members are available" },
+  { name: "zero recipients", userIds: [], error: "No recipients are available" },
   { name: "too many recipients", userIds: [...limitRecipients, "extra"], error: "up to 100 recipients" },
 ]
 
@@ -87,9 +87,10 @@ function mountComposer(memberIds?: string[]) {
   const onClose = vi.fn()
   render(<ProjectNotificationComposer
     projectId="fixture-project"
-    projectName="Fixture project"
     target={memberIds ? { kind: "bulk" } : { kind: "individual", memberId: "fixture-member", userId: recipient }}
     memberIds={memberIds ?? [recipient]}
+    isSending={false}
+    onSendingChange={vi.fn()}
     onClose={onClose}
     restoreFocus={vi.fn()}
     onBulkAccepted={vi.fn()}
@@ -112,7 +113,7 @@ it.each(rejectedDrafts)("marks the relevant composer field and keeps the $name d
   vi.stubGlobal("fetch", fetch)
   const onClose = mountComposer()
   enterDraft(draft)
-  fireEvent.click(screen.getByRole("button", { name: "Send Notification" }))
+  fireEvent.click(screen.getByRole("button", { name: "Send notification" }))
 
   const control = screen.getByLabelText(field)
   expect(control).toHaveAttribute("aria-invalid", "true")
@@ -129,7 +130,7 @@ it.each(acceptedDrafts)("submits the normalized composer payload for $name", asy
   vi.stubGlobal("fetch", fetch)
   const onClose = mountComposer()
   enterDraft(draft)
-  fireEvent.click(screen.getByRole("button", { name: "Send Notification" }))
+  fireEvent.click(screen.getByRole("button", { name: "Send notification" }))
 
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   expect(fetch).toHaveBeenCalledOnce()
@@ -145,7 +146,7 @@ it.each([
   vi.stubGlobal("fetch", vi.fn(unconfirmedResponse))
   const onClose = mountComposer()
   enterDraft({ content: message })
-  fireEvent.click(screen.getByRole("button", { name: "Send Notification" }))
+  fireEvent.click(screen.getByRole("button", { name: "Send notification" }))
 
   expect(await screen.findByRole("alert")).toHaveTextContent("We could not confirm acceptance")
   expect(screen.getByRole("textbox", { name: /message/i })).toHaveValue(message)
