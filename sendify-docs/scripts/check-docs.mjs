@@ -108,6 +108,16 @@ for (const page of ["versions", "installation"]) {
     problems.push(`${page}.mdx must say that the guides cover ${manifest.version}`);
   }
 }
+// The newest release note must cover this SDK, and a breaking release needs upgrade steps.
+const notes = sources.get(join(docs, "release-notes.mdx"));
+const releases = [...notes.prose.matchAll(/^\| (\d+\.\d+\.\d+[^|]*) \| ([^|]+) \| (Yes|No|Not recorded) \| ([^|]+) \|$/gm)];
+if (releases[0]?.[1] !== `${manifest.version} built from this repository` && releases[0]?.[1] !== manifest.version) {
+  problems.push(`release-notes.mdx must start its table with ${manifest.version}`);
+}
+if (releases[0] && !notes.prose.includes(`\n## ${releases[0][1]}\n`)) problems.push(`release-notes.mdx has no section for ${releases[0][1]}`);
+for (const [, version, , breaking, steps] of releases) {
+  if (breaking === "Yes" && !steps.includes("](/versions#")) problems.push(`release-notes.mdx gives no upgrade steps for ${version}`);
+}
 const nextVersion = JSON.parse(readFileSync(join(app, "node_modules/next/package.json"), "utf8")).version.split(".").slice(0, 2).join(".");
 if (!versions.prose.includes(`| ${nextVersion} with the App Router |`)) problems.push(`versions.mdx must name Next.js ${nextVersion}, which the examples use`);
 // Readers use this command to tell the two builds with one version number apart.

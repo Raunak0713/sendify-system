@@ -61,4 +61,12 @@ The constructor and the first four arguments of `sendNotifications` stay the sam
 5. Build your app, and confirm that the send key isn't in the browser files.
 6. Run the [Testing](/testing) checks in a sandbox project before you release.
 
-When a later version changes an import, prop, argument, or error, its steps are added here and the earlier steps stay.
+## Move from an earlier npm version
+
+These steps move 1.20.57 to npm 1.20.58. To use these guides, continue with the steps above.
+
+1. Run `npm install sendify@1.20.58 framer-motion lucide-react@0.477.0`.
+2. Check the length of your messages and button text. They are no longer shortened before they are sent.
+3. Send a notification to a test account, and confirm that it is accepted.
+
+When a later version changes an import, prop, argument, or error, its steps are added here and the earlier steps stay. [Release notes](/release-notes) lists what each version changes.

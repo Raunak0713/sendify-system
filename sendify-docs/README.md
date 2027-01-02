@@ -20,6 +20,10 @@ Give every TypeScript example a file name after the language, such as `ts lib/se
 
 Link to a guide by its path, such as `/installation`, so the link stays inside a preview. Every other address must be listed in `scripts/destinations.mjs` with the dashboard page that serves it. The check fails for an unlisted address and for a dashboard page that was moved or removed. Previews link to the production dashboard, because it is the only hosted one. Keep links to Mintlify's own dashboard in this file.
 
+## Record a release
+
+Before an SDK version is published, add it to the top of the table in `release-notes.mdx` with its date, what can break, and its known limitations. If it can break an app, add the steps to `versions.mdx` and link to them. The check fails if the SDK's version isn't first in the table or a breaking version has no steps.
+
 ## Check the guides
 
 From the repository root, install the fixture and the SDK once. Repeat the last three commands after an SDK change.
