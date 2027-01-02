@@ -3,6 +3,7 @@ const { once } = require("node:events")
 const { test } = require("node:test")
 const { io } = require("socket.io-client")
 const { version } = require("../package.json")
+const { until, within } = require("./fixtures/bounded.cjs")
 const { sessionToken, startCompiledRelay, startConvexStub } = require("./fixtures/compiled-relay.cjs")
 
 const requestId = "3f1f5a50-0d7c-4e5b-9a51-5f3f6c1f7a10"
@@ -14,14 +15,6 @@ const publication = {
   notificationId: "smoke-notification",
   userIds: ["smokereader", "offlinereader"],
   content: "Private synthetic smoke text",
-}
-
-function within(promise, stage) {
-  let timer
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Timed out: ${stage}`)), 5_000) }),
-  ]).finally(() => clearTimeout(timer))
 }
 
 test("the compiled relay becomes ready, publishes with a traceable log, and exits cleanly on SIGTERM", async () => {
@@ -89,9 +82,7 @@ test("draining drops readiness, refuses new work, and lets an admitted publicati
     await within(authorizing, "publication admission")
     relay.process.kill("SIGTERM")
 
-    await within((async () => {
-      while ((await fetch(`${relay.origin}/readyz`)).status !== 503) await new Promise((resolve) => setTimeout(resolve, 10))
-    })(), "readiness drop")
+    await until(async () => (await fetch(`${relay.origin}/readyz`)).status === 503, "readiness drop")
     assert.equal((await fetch(`${relay.origin}/livez`)).status, 200)
     const refused = await relay.publish({ ...publication, notificationId: "late-notification" })
     assert.equal(refused.status, 503)

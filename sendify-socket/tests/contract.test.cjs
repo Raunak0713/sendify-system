@@ -4,6 +4,7 @@ const { once } = require("node:events")
 const { test } = require("node:test")
 const { io } = require("socket.io-client")
 const { createRelay } = require("../dist/relay")
+const { within } = require("./fixtures/bounded.cjs")
 const contract = require("./fixtures/contract.json")
 const { sessionToken, startCompiledRelay, startConvexStub } = require("./fixtures/compiled-relay.cjs")
 
@@ -85,7 +86,7 @@ test("the relay returns every documented error and no other", async () => {
     const admitted = new Promise((resolve) => { started = resolve })
     authorize = () => new Promise((resolve) => { release = resolve; started() })
     const first = publish(publication)
-    await admitted
+    await within(admitted, "publication admission")
     await publish({ ...publication, projectId: "another-project" })
     release(true)
     assert.equal(await first, 200)

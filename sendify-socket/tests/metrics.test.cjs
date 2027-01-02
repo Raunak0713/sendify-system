@@ -6,9 +6,11 @@ const { test } = require("node:test")
 const { io } = require("socket.io-client")
 const { alertThresholds } = require("../dist/metrics")
 const { createRelay } = require("../dist/relay")
+const { until, within } = require("./fixtures/bounded.cjs")
 const { sessionToken, startCompiledRelay, startConvexStub } = require("./fixtures/compiled-relay.cjs")
 
 const publisherToken = "synthetic-publisher"
+const sampleEventLoop = () => new Promise((resolve) => setTimeout(resolve, 50))
 
 async function startRelay(t, { authorizePublication = async () => true, resolveRecipient } = {}) {
   t.mock.method(console, "info", () => {})
@@ -43,6 +45,7 @@ async function startRelay(t, { authorizePublication = async () => true, resolveR
       const id = `notification${published++}`
       const response = await fetch(`${origin}/send-notification`, {
         method: "POST",
+        signal: AbortSignal.timeout(5_000),
         headers: { Authorization: `Bearer ${publisherToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({ outboxId: id, attempt: 1, projectId: "project", notificationId: id, userIds, content: "Private text" }),
       })
@@ -54,7 +57,7 @@ async function startRelay(t, { authorizePublication = async () => true, resolveR
 
 test("normal traffic is counted without an alert, and each report starts a new window", async (t) => {
   const { relay, subscribe, publish } = await startRelay(t)
-  await once(subscribe("reader"), "connect")
+  await within(once(subscribe("reader"), "connect"), "recipient connection")
   for (let index = 0; index < 6; index++) assert.equal(await publish(["reader", "offline"]), 200)
 
   const report = relay.reportMetrics()
@@ -76,7 +79,7 @@ test("an authorization outage is distinguishable from an overloaded process", as
   await t.test("outage", async (t) => {
     const unavailable = async () => { throw new Error("Synthetic Convex outage") }
     const { relay, subscribe, publish } = await startRelay(t, { authorizePublication: unavailable, resolveRecipient: unavailable })
-    await once(subscribe("reader"), "connect_error")
+    await within(once(subscribe("reader"), "connect_error"), "refused connection")
     for (let index = 0; index < alertThresholds.minimumPublications; index++) assert.equal(await publish(["reader"]), 503)
     const report = relay.reportMetrics()
     assert.deepEqual(report.publications.outcomes, { RELAY_UNAVAILABLE: alertThresholds.minimumPublications })
@@ -86,10 +89,11 @@ test("an authorization outage is distinguishable from an overloaded process", as
 
   await t.test("blocked event loop", async (t) => {
     const { relay, publish } = await startRelay(t)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    const until = performance.now() + 600
-    while (performance.now() < until);
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    // The monitor needs real samples on both sides of the block.
+    await sampleEventLoop()
+    const unblockedAt = performance.now() + 600
+    while (performance.now() < unblockedAt);
+    await sampleEventLoop()
     assert.equal(await publish(["reader"]), 200)
     const report = relay.reportMetrics()
     assert.ok(report.eventLoopDelayMs.p99 > alertThresholds.eventLoopP99Ms, JSON.stringify(report.eventLoopDelayMs))
@@ -101,10 +105,10 @@ test("an authorization outage is distinguishable from an overloaded process", as
 test("mass disconnection raises the churn alert", async (t) => {
   const { relay, subscribe } = await startRelay(t)
   const sockets = Array.from({ length: alertThresholds.minimumClosedConnections }, (_, index) => subscribe(`reader${index}`))
-  await Promise.all(sockets.map((socket) => once(socket, "connect")))
+  await within(Promise.all(sockets.map((socket) => once(socket, "connect"))), "recipient connections")
   assert.deepEqual(relay.reportMetrics().alerts, [])
   for (const socket of sockets) socket.disconnect()
-  while (relay.io.sockets.sockets.size > 0) await new Promise((resolve) => setTimeout(resolve, 5))
+  await until(() => relay.io.sockets.sockets.size === 0, "recipient disconnections")
   const report = relay.reportMetrics()
   assert.equal(report.connections.active, 0)
   assert.deepEqual(report.alerts, ["connection_churn"])
@@ -119,7 +123,7 @@ test("the compiled relay logs its metrics as one JSON line", async () => {
       outboxId: "outbox", attempt: 1, projectId: "project", notificationId: "notification", userIds: ["offline"], content: "Private text",
     })).status, 200)
     relay.process.kill("SIGTERM")
-    await relay.exited
+    await within(relay.exited, "clean shutdown")
     const line = relay.output().split("\n").find((entry) => entry.includes("notification-relay-metrics"))
     const report = JSON.parse(line)
     assert.deepEqual(report.publications.outcomes, { processed: 1 })

@@ -3,9 +3,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID, timingSafeEqual } from "node:crypto"
 import { Server, type Socket } from "socket.io"
 import { readBrowserOrigins } from "./browser-origins"
+import { createActiveWork } from "./active-work"
 import { createRelayMetrics } from "./metrics"
 import { parsePublication, toNotificationEvent, type Publication } from "./publication"
 import { createPublicationBudget, type PublicationBudgetOptions } from "./publication-budget"
+import { watchSession } from "./session"
 
 export type { Publication } from "./publication"
 
@@ -14,8 +16,6 @@ export type RecipientScope = {
   developerUserId: string
   expiresAt: number
 }
-
-const sessionRecheckMs = 30_000
 
 // Live events one connection may have waiting for its network before the relay closes it.
 export const MAX_PENDING_EVENTS = 64
@@ -123,8 +123,7 @@ export function createRelay({
   app.locals.serviceVersion = serviceVersion
   const server = createServer(app)
   let draining = false
-  let activePublications = 0
-  let publicationsDrained: (() => void) | undefined
+  const publications = createActiveWork()
   const io = new Server(server, {
     cors: {
       origin: (origin, callback) => callback(null, origin !== undefined && browserOrigins.has(origin)),
@@ -169,45 +168,25 @@ export function createRelay({
   })
 
   io.on("connection", (socket) => {
-    const scope: RecipientScope = socket.data.scope
     const { recipientSession } = socket.handshake.auth
-    const endSession = () => {
-      socket.emit("recipient-session-expired")
-      socket.disconnect()
-    }
-    const expiry = setTimeout(endSession, Math.min(2_147_483_647, Math.max(0, scope.expiresAt - Date.now())))
-    let recheck: ReturnType<typeof setTimeout> | undefined
-    metrics.connectionOpened()
-    socket.once("disconnect", () => {
-      metrics.connectionClosed()
-      clearTimeout(expiry)
-      clearTimeout(recheck)
-    })
-
-    function scheduleRecheck(checkedAt: number) {
-      const nextCheck = checkedAt + sessionRecheckMs
-      if (nextCheck < scope.expiresAt) recheck = setTimeout(revalidate, Math.max(0, nextCheck - Date.now()))
-    }
-
-    async function revalidate() {
-      const checkedAt = Date.now()
-      try {
-        const active = await resolveRecipient(recipientSession)
-        if (!socket.connected) return
-        if (!active || active.projectId !== scope.projectId || active.developerUserId !== scope.developerUserId ||
-            active.expiresAt !== scope.expiresAt || scope.expiresAt <= Date.now()) {
-          endSession()
-          return
-        }
-        scheduleRecheck(checkedAt)
-      } catch {
+    const stopWatching = watchSession({
+      scope: socket.data.scope,
+      resolve: () => resolveRecipient(recipientSession),
+      onEnded() {
+        socket.emit("recipient-session-expired")
+        socket.disconnect()
+      },
+      onUnavailable() {
         metrics.subscriptionUnavailable()
         // Stop live offers while authorization is unavailable. A reconnect must authorize again.
         socket.disconnect()
-      }
-    }
-
-    scheduleRecheck(Date.now())
+      },
+    })
+    metrics.connectionOpened()
+    socket.once("disconnect", () => {
+      metrics.connectionClosed()
+      stopWatching()
+    })
   })
 
   app.get("/livez", (_req, res) => {
@@ -232,11 +211,8 @@ export function createRelay({
         publicationError(res, 401, "PUBLISHER_UNAUTHORIZED", "Unauthorized")
         return
       }
-      activePublications++
-      res.once("close", () => {
-        activePublications--
-        if (activePublications === 0) publicationsDrained?.()
-      })
+      publications.started()
+      res.once("close", () => publications.finished())
       res.once("finish", () => {
         const routing: RoutingSummary | undefined = res.locals.routing
         const durationMs = performance.now() - startedAt
@@ -362,14 +338,7 @@ export function createRelay({
   // sockets at the transport so clients reconnect with their usual backoff.
   async function drain(deadlineMs = 5_000) {
     draining = true
-    if (activePublications > 0) {
-      let deadline: ReturnType<typeof setTimeout> | undefined
-      await new Promise<void>((resolve) => {
-        publicationsDrained = resolve
-        deadline = setTimeout(resolve, deadlineMs)
-      })
-      clearTimeout(deadline)
-    }
+    await publications.idle(deadlineMs)
     const closed = close()
     server.closeAllConnections()
     await closed

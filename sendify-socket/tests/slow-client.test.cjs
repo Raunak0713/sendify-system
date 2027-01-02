@@ -2,10 +2,10 @@ const assert = require("node:assert/strict")
 const { once } = require("node:events")
 const { test } = require("node:test")
 const { io } = require("socket.io-client")
+const { until, within } = require("./fixtures/bounded.cjs")
 const { createRelay, MAX_PENDING_EVENTS } = require("../dist/relay")
 
 const publisherToken = "synthetic-publisher"
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 test("a stalled client is closed at the pending limit while another keeps receiving", { timeout: 60_000 }, async (t) => {
   t.mock.method(console, "info", () => {})
@@ -26,7 +26,7 @@ test("a stalled client is closed at the pending limit while another keeps receiv
       auth: { recipientSession: name.padEnd(43, "x") }, forceNew: true, transports: ["websocket"], reconnectionDelay: 50,
     })
     sockets.push(socket)
-    await once(socket, "connect")
+    await within(once(socket, "connect"), `${name} connection`)
     return socket
   }
   const sentAt = new Map()
@@ -34,6 +34,7 @@ test("a stalled client is closed at the pending limit while another keeps receiv
     sentAt.set(notificationId, performance.now())
     const response = await fetch(`${origin}/send-notification`, {
       method: "POST",
+      signal: AbortSignal.timeout(5_000),
       headers: { Authorization: `Bearer ${publisherToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         outboxId: notificationId, attempt: 1, projectId: "project", notificationId, userIds: ["fast", "slow"],
@@ -71,7 +72,7 @@ test("a stalled client is closed at the pending limit while another keeps receiv
     assert.deepEqual(await publish("after-close"), { offeredRecipientCount: 1, offlineRecipientCount: 1 })
     assert.equal(relay.io.sockets.sockets.size, 1)
 
-    for (let attempt = 0; delays.size <= published && attempt < 200; attempt++) await wait(10)
+    await until(() => delays.size > published, "delivery to the other client")
     assert.equal(delays.size, published + 1)
     const sorted = [...delays.values()].sort((a, b) => a - b)
     const p95 = sorted[Math.floor(sorted.length * 0.95)]
@@ -81,12 +82,12 @@ test("a stalled client is closed at the pending limit while another keeps receiv
     // Once the network returns, the client reconnects without help. The SDK then reloads history.
     const reconnected = once(slow, "connect")
     tcp.resume()
-    await reconnected
+    await within(reconnected, "stalled client reconnection")
     const received = new Promise((resolve) => slow.on("new-notification", ({ notificationId }) => {
       if (notificationId === "after-recovery") resolve()
     }))
     assert.deepEqual(await publish("after-recovery"), { offeredRecipientCount: 2, offlineRecipientCount: 0 })
-    await received
+    await within(received, "delivery after reconnection")
   } finally {
     for (const socket of sockets) socket.disconnect()
     await relay.close()

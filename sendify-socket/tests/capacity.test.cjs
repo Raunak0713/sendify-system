@@ -2,6 +2,7 @@ const assert = require("node:assert/strict")
 const { once } = require("node:events")
 const { test } = require("node:test")
 const { io } = require("socket.io-client")
+const { until, within } = require("./fixtures/bounded.cjs")
 const { sessionToken, startCompiledRelay, startConvexStub } = require("./fixtures/compiled-relay.cjs")
 
 // The declared batch: 4 projects, each with 100 recipients on two connections,
@@ -35,10 +36,10 @@ test("the largest declared burst stays within the relay's latency targets and ex
       sockets.push(socket)
       socket.on("new-notification", () => { received++ })
       const startedAt = performance.now()
-      await new Promise((resolve, reject) => {
+      await within(new Promise((resolve, reject) => {
         socket.once("connect", resolve)
         socket.once("connect_error", reject)
-      })
+      }), "recipient connection")
       return performance.now() - startedAt
     }
 
@@ -60,17 +61,16 @@ test("the largest declared burst stays within the relay's latency targets and ex
     }
 
     relay.process.send("start")
-    await once(relay.process, "message")
+    await within(once(relay.process, "message"), "event-loop monitor")
     const registering = Promise.all(Array.from({ length: registrationsDuringBurst }, (_, index) =>
       register("registrations", `newcomer${index}`)))
     const published = await Promise.all(Array.from({ length: projects * publicationsPerProject }, (_, index) =>
       publish(`project${index % projects}`, Math.floor(index / projects))))
     const registrations = await registering
     const expected = projects * publicationsPerProject * recipients * connectionsPerRecipient
-    const deadline = Date.now() + 5_000
-    while (received < expected && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10))
+    await until(() => received >= expected, "delivery of the burst")
     relay.process.send("stop")
-    const [eventLoop] = await once(relay.process, "message")
+    const [eventLoop] = await within(once(relay.process, "message"), "event-loop monitor")
 
     for (const { response, body } of published) {
       assert.equal(response.status, 200)
@@ -91,12 +91,12 @@ test("the largest declared burst stays within the relay's latency targets and ex
 
     // A cohort leaves and returns while every other subscription stays connected.
     relay.process.send("start")
-    await once(relay.process, "message")
+    await within(once(relay.process, "message"), "event-loop monitor")
     const cohort = sockets.slice(0, registrationsDuringBurst)
     for (const socket of cohort) socket.disconnect()
     const returned = await Promise.all(cohort.map((_, index) => register("returning", `reader${index}`)))
     relay.process.send("stop")
-    const [churn] = await once(relay.process, "message")
+    const [churn] = await within(once(relay.process, "message"), "event-loop monitor")
     const reconnectP95 = percentile(returned, 0.95)
     t.diagnostic(`${cohort.length} of ${sockets.length} reconnected: ${Math.round(reconnectP95)} ms p95, ${Math.round(churn.p99)} ms event-loop p99`)
     assert.ok(reconnectP95 <= targets.registrationP95)
