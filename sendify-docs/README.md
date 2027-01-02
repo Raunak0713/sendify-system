@@ -175,4 +175,4 @@ Fill in this record in the pull request for step 4:
 | The `docs-live` commit isn't under **Publishes** | Check the repository, branch, and folder in Git settings, and that the GitHub App can read this repository. Then select **Manual update**. |
 | The publish failed or partially failed | Open its details, fix the page it names, and merge the fix. |
 | The publish succeeded, but the check lists differences | Confirm that you checked out the commit that `docs-live` names. Wait a few minutes and run it again. |
-| A wrong page is public | In **Publishes**, open the last good publish and select **Roll back**. Then revert the change on `main`, and select **Undo rollback** once the revert has published. |
+| A wrong page is public | Follow [Undo a docs release](RUNBOOK.md). |

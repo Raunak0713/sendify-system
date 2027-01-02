@@ -70,6 +70,8 @@ jobs:
         run: node sendify-docs/scripts/smoke-react.mjs
       - name: Render every guide with the pinned preview
         run: npm --prefix sendify-docs run check:preview
+      - name: Practice a rollback on an isolated site
+        run: node sendify-docs/scripts/drill-rollback.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Follow the quickstart in Chrome
         run: |
           npm --prefix sendify-socket run build

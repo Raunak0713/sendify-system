@@ -1,0 +1,30 @@
+name: Documentation rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The docs tag to go back to, such as docs-2027-01-02-a9a3275"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  roll-back:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: docs-live
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-docs/.node-version
+      - name: Publish the earlier guides again
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node sendify-docs/scripts/publish.mjs --roll-back "$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
