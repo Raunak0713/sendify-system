@@ -1,0 +1,64 @@
+---
+title: "Versions and upgrades"
+description: "Check whether these guides cover your SDK version, and move from an older one."
+---
+
+import PackSdk from "/snippets/pack-sdk.mdx";
+import InstallSdk from "/snippets/install-sdk.mdx";
+
+## Which SDK these guides cover
+
+| SDK | Covered | Entry points |
+| --- | --- | --- |
+| 1.20.58 built from this repository | Yes. The repository's tests compile every example against it. | `sendify/server` and `sendify/client` |
+| 1.20.58 and earlier from npm | No. See [Move from the npm version](#move-from-the-npm-version). | `sendify` only |
+
+Both builds have the same version number, so check which one your app has. Run this in your app's folder.
+
+```bash
+node -p "'./server' in (require('sendify/package.json').exports ?? {})"
+```
+
+`true` means these guides cover it. `false` means you have the npm version. Don't copy the examples until you have upgraded.
+
+`npm install sendify` installs the npm version. Use the tested installation below until a release that includes both entry points is on npm.
+
+## Tested installation
+
+<PackSdk />
+
+<InstallSdk />
+
+## Supported versions
+
+| Package | Accepted range | Tested with |
+| --- | --- | --- |
+| Node.js | `^22.12.0 \|\| ^24.0.0 \|\| ^26.0.0` | 22.12, 24, and 26 |
+| `react` | `^18.0.0 \|\| ^19.0.0` | 18 and 19 |
+| `framer-motion` | `^11.0.0 \|\| ^12.0.0` | 11 and 12 |
+| `lucide-react` | `^0.477.0` | 0.477.0 |
+| `next` | Not enforced by the package | 15.5 with the App Router |
+
+The Sendify API and relay must come from the same repository revision as the SDK if you [host them yourself](/self-hosting).
+
+## Move from the npm version
+
+| Change | npm version | This version |
+| --- | --- | --- |
+| Sender import | `import { Sendify } from "sendify"` | `import { Sendify } from "sendify/server"`, in server code only |
+| Feed import | `import { NotificationFeed } from "sendify"` | `import { NotificationFeed } from "sendify/client"` |
+| Feed access | `userId` alone | `userId`, `projectId`, and `getRecipientSession`. Without a session, the feed shows nothing. |
+| Send result | `{ success }` | `notificationId`, `requestId`, and `delivery` too |
+| Send errors | `Error` with the HTTP status in its message | `SendifySendError` with `code`, `outcome`, and `retry` |
+| Retries | No protection from a duplicate | `idempotencyKey`, as a fifth argument |
+
+The constructor and the first four arguments of `sendNotifications` stay the same.
+
+1. On a branch, install this version as shown above, and run the check. It prints `true`.
+2. Move the sender to a server-only file. [Create the sender](/installation#create-the-sender)
+3. Add a route that issues recipient sessions, then pass the new props to the feed. [Notification feed](/component)
+4. Handle `SendifySendError`, and add an idempotency key to each send. [Send Notifications](/send-notification)
+5. Build your app, and confirm that the send key isn't in the browser files.
+6. Run the [Testing](/testing) checks in a sandbox project before you release.
+
+When a later version changes an import, prop, argument, or error, its steps are added here and the earlier steps stay.

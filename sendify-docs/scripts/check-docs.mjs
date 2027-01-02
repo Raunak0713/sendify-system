@@ -79,6 +79,28 @@ if (installed.version !== manifest.version || archives.length === 0 ||
   problems.push(`The install guides must name sendify-${manifest.version}.tgz, and the fixture must use that version`);
 }
 
+// The published ranges must be the ones that the package declares.
+const versions = sources.get(join(docs, "versions.mdx"));
+const ranges = { "Node.js": manifest.engines.node, ...manifest.peerDependencies };
+for (const [name, range] of Object.entries(ranges)) {
+  const label = name === "Node.js" ? name : `\`${name}\``;
+  if (!versions.prose.includes(`| ${label} | \`${range.replaceAll("|", "\\|")}\` |`)) {
+    problems.push(`versions.mdx must give ${name} the range ${range}`);
+  }
+}
+for (const page of ["versions", "installation"]) {
+  const stated = [...sources.get(join(docs, `${page}.mdx`)).prose.matchAll(/(\d+\.\d+\.\d+) built from this repository/g)];
+  if (stated.length === 0 || stated.some(([, version]) => version !== manifest.version)) {
+    problems.push(`${page}.mdx must say that the guides cover ${manifest.version}`);
+  }
+}
+const nextVersion = JSON.parse(readFileSync(join(app, "node_modules/next/package.json"), "utf8")).version.split(".").slice(0, 2).join(".");
+if (!versions.prose.includes(`| ${nextVersion} with the App Router |`)) problems.push(`versions.mdx must name Next.js ${nextVersion}, which the examples use`);
+// Readers use this command to tell the two builds with one version number apart.
+const identify = versions.fences.map(({ code }) => /^node -p "(.+)"$/.exec(code)?.[1]).find(Boolean);
+const identified = identify && spawnSync(process.execPath, ["-p", identify], { cwd: app, encoding: "utf8" }).stdout.trim();
+if (identified !== "true") problems.push("The command in versions.mdx does not recognize the SDK that the guides cover");
+
 function typecheck(examples) {
   const { origins, problems: layout } = writeExamples(examples);
   const result = spawnSync(process.execPath, [join(app, "node_modules/typescript/bin/tsc"), "--noEmit", "--incremental", "false", "--pretty", "false"], {
