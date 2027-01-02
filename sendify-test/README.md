@@ -1,13 +1,24 @@
 # Sendify example
 
-One page with a send button and the SDK's notification feed. It needs no accounts or keys.
+One page with a send button and the SDK's notification feed. Use it to see how the pieces fit together before you follow the [integration guides](../sendify-docs). It needs no accounts or keys.
+
+## Run it
+
+You need the Node.js version in `.node-version` (22.12 or later, 24, and 26 also work) and npm 10 or 11. From this folder:
 
 ```bash
 npm run setup
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). `npm run dev` also starts the sandbox, a stand-in for the Sendify API and relay that keeps everything in memory on this computer.
+1. Open [http://localhost:3000](http://localhost:3000).
+2. Select **Send notification**. The page shows **Sent. Open the bell to read it.**
+3. Open the bell. It shows **Live updates on** and your message.
+4. Press Ctrl+C in the terminal to stop the app and its sandbox.
+
+`setup` installs the locked packages and this repository's SDK. It doesn't change a lockfile. Run it again after you change the SDK. A plain `npm ci` installs the SDK from npm, which has the same version number but lacks the entry points this example imports.
+
+To use other ports, set `PORT` for the app and `SENDIFY_SANDBOX_URL` for the sandbox, such as `PORT=3100 SENDIFY_SANDBOX_URL=http://127.0.0.1:4110 npm run dev`.
 
 ## What is example code and what is the product
 
@@ -29,3 +40,13 @@ The example is tested with Next.js 15.5.31, React 19, and the SDK, API, and rela
 | --- | --- |
 | Notification text and retry keys | In memory. Deleted an hour after the send, or when the sandbox stops. Dismissing a notification deletes its text immediately. |
 | Inbox sessions | In memory. Deleted within a minute of expiring, one hour after they are issued. |
+
+## Check a change
+
+```bash
+npm run verify
+```
+
+This lints, type-checks, tests the sandbox, builds the app with other computers blocked, and runs the built app in Chrome. CI runs the same command. Set `SDK_CHROMIUM_EXECUTABLE_PATH` to use a browser other than the installed Chrome.
+
+Automated checks can't judge how a screen reader sounds. After a visible change, also send and dismiss a notification with VoiceOver or NVDA, and repeat it at 200% browser zoom.

@@ -26,21 +26,21 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: "24"
+          node-version-file: sendify-test/.node-version
           cache: npm
           cache-dependency-path: |
             sendify/package-lock.json
             sendify-test/package-lock.json
       - run: npm ci --legacy-peer-deps
         working-directory: sendify
-      - run: npm ci --legacy-peer-deps
+      - run: npm ci
         working-directory: sendify-test
       - name: Select and verify the exact artifact
         run: |
           artifact_dir="$(mktemp -d "$RUNNER_TEMP/demo-sdk.XXXXXX")"
           if [[ "$ARTIFACT" == "candidate" ]]; then
             archive="$(cd sendify && npm run build >&2 && npm pack --ignore-scripts --silent --pack-destination "$artifact_dir")"
-            npm --prefix sendify-test install --no-save --package-lock=false --legacy-peer-deps "$artifact_dir/$archive"
+            npm --prefix sendify-test install --no-save --package-lock=false "$artifact_dir/$archive"
           else
             url="$(node -p 'require("./sendify-test/package-lock.json").packages["node_modules/sendify"].resolved')"
             integrity="$(node -p 'require("./sendify-test/package-lock.json").packages["node_modules/sendify"].integrity')"
@@ -64,3 +64,26 @@ jobs:
         run: |
           npm run test:sdk-server
           node scripts/smoke-sdk-client.mjs "$ARTIFACT"
+
+  setup:
+    name: Documented example setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sendify-test/.node-version
+          cache: npm
+          cache-dependency-path: |
+            sendify/package-lock.json
+            sendify-test/package-lock.json
+      - name: Follow the README from a clean checkout to a received notification
+        working-directory: sendify-test
+        run: |
+          npm run setup
+          node tests/readme.mjs
+      - name: Confirm that setup changed no tracked file
+        run: git diff --exit-code
