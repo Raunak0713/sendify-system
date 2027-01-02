@@ -8,6 +8,7 @@ test("explains itself to a new visitor, sends a sample, and shows it in the SDK'
 
   assert.equal(await page.title(), "Sendify example");
   assert.equal(await page.getByRole("heading", { level: 1 }).textContent(), "Sendify example");
+  assert.equal(await page.getByRole("banner").getByRole("heading", { level: 1 }).count(), 1);
   assert.match(await page.getByRole("main").textContent(), /Send yourself a sample notification, then open the bell to read it\./);
 
   await send.click();

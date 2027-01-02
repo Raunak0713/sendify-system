@@ -12,8 +12,18 @@ test("works from the keyboard at wide and narrow widths", async (context) => {
     const press = (key) => page.keyboard.press(key);
     await page.getByRole("button", { name: "Notifications (0 notifications)" }).waitFor();
 
+    const skip = page.getByRole("link", { name: "Skip to main content" });
     await press("Tab");
-    assert.ok(await focused(bell), `${name}: Tab didn't reach the bell first`);
+    assert.ok(await focused(skip), `${name}: Tab didn't reach the skip link first`);
+    const box = await skip.boundingBox();
+    assert.ok(box.x >= 0 && box.y >= 0 && box.height >= 24 && box.x + box.width <= viewport.width, `${name}: the focused skip link is hidden`);
+    await press("Enter");
+    assert.ok(await focused(page.getByRole("main")), `${name}: the skip link didn't move focus to the main content`);
+    await press("Tab");
+    assert.ok(await focused(message), `${name}: Tab didn't continue from the main content`);
+
+    await press("Shift+Tab");
+    assert.ok(await focused(bell), `${name}: Shift+Tab didn't return to the bell`);
     await press("Enter");
     await panel.getByText("No notifications yet").waitFor();
     await press("Escape");
