@@ -41,6 +41,16 @@ try {
   console.log(`Verifying ${basename(archive)} (${target}, SHA-256 ${digest})`)
 
   cpSync(join(sdk, "fixtures", "package-consumer"), consumer, { recursive: true })
+  // The README's examples have to compile against the same installed package.
+  const readme = readFileSync(join(sdk, "README.md"), "utf8")
+  const example = (heading, language) => {
+    const [, code] = new RegExp(`### ${heading}\n[^]*?\`\`\`${language}\n([^]*?)\`\`\``).exec(readme) ?? []
+    if (!code) throw new Error(`The README has no ${language} example under "${heading}"`)
+    return code
+  }
+  writeFileSync(join(consumer, "readme-feed.tsx"), example("Client-side: Displaying notifications", "tsx") + "\nexport { App }\n")
+  writeFileSync(join(consumer, "node", "readme-sender.mts"), example("Server-side: Sending notifications", "ts"))
+
   const manifestPath = join(consumer, "package.json")
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
   manifest.dependencies.sendify = `file:${archive}`

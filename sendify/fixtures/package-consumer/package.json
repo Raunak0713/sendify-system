@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit && tsc --noEmit --strict --module NodeNext --target ES2022 node/entries.cts node/entries.mts",
+    "typecheck": "tsc --noEmit && tsc --noEmit --strict --module NodeNext --target ES2022 node/entries.cts node/entries.mts node/readme-sender.mts",
     "verify:resolution": "node node/resolution.mjs",
     "verify:bundle-budgets": "node node/bundle-budgets.mjs",
     "build:next": "next build",

@@ -5,12 +5,34 @@ A real-time notification library for React and Next.js applications.
 ## Installation
 
 ```bash
-npm install sendify framer-motion lucide-react
+npm install sendify framer-motion@12 lucide-react@0.477.0
 ```
 
-`framer-motion` and `lucide-react` are peer dependencies and must be installed separately.
+`framer-motion` and `lucide-react` are peer dependencies. Keep their versions in the command, because their newest releases are outside the range that Sendify is tested with.
 
-## Supported runtimes
+Version 1.20.58 on npm has no `sendify/client` or `sendify/server`. Until a newer version is on npm, [build the package](#development) and install the tarball in place of `sendify`:
+
+```bash
+npm install /tmp/sendify-1.20.58.tgz framer-motion@12 lucide-react@0.477.0
+```
+
+| Import from | Contains | Use it in |
+| --- | --- | --- |
+| `sendify/server` | The sender and its types | Server code only |
+| `sendify/client` | The feed and its types | React client components |
+| `sendify` | Both. React Server Components get only the sender. | Existing code. Prefer the two above. |
+
+## Supported versions
+
+| Package | Accepted range |
+| --- | --- |
+| Node.js | `^22.12.0 \|\| ^24.0.0 \|\| ^26.0.0` |
+| `react` and `react-dom` | `^18.0.0 \|\| ^19.0.0` |
+| `framer-motion` | `^11.0.0 \|\| ^12.0.0` |
+| `lucide-react` | `^0.477.0` |
+| `next` | 15.5 with the App Router is tested. The package doesn't enforce it. |
+
+[Development](#development) lists the exact combinations that the package is tested with.
 
 Use Node.js 22.12.0 or later on the 22 line, or Node.js 24 or 26 for the server sender. It uses Node's native `fetch`. Run `npm run verify:runtime -- /path/to/sendify.tgz` to exercise the installed sender in ESM and CommonJS against a synthetic loopback HTTP endpoint. The runtime CI job checks the minimum Node version and the current 24 and 26 releases. See the [Node.js release schedule](https://github.com/nodejs/Release/blob/main/schedule.json).
 
@@ -230,12 +252,17 @@ Self-hosting needs both endpoints: supplying only `baseUrl` or only `socketUrl` 
 
 ## Development
 
+Use a supported Node.js version. From this folder, install the locked tools, check your change, and pack it:
+
 ```bash
-npm install
-npm run dev     # watch mode
-npm run build   # production build
-npm test        # run tests
+npm ci --legacy-peer-deps
+npm run typecheck
+npm test
+npm run build
+npm pack --ignore-scripts --pack-destination /tmp
 ```
+
+Keep `--legacy-peer-deps`, because the workflows install with it. `npm run dev` rebuilds while you edit. Tests run in a random order. To repeat an order, pass the seed that a failed run printed: `npm test -- --sequence.seed=<seed>`.
 
 Watch mode and release builds share `tsup.config.ts`, so `npm run dev` writes the same files that a release packs. It rebuilds when a file in `src` changes and never publishes. `npm run verify:watch` checks both from a clean copy.
 
@@ -254,7 +281,7 @@ The SDK package gate installs a fresh tarball and opens the widget in Chromium. 
 
 Motion 11.0.0 declares React 18 peers. Motion 11.18.2 declares React 19 peer support. A fresh install of Motion 12.0.0 can select a newer `motion-dom` through its transitive range and fail to bundle because `isBezierDefinition` is missing. The two Motion 12.0.0 fixtures pin `motion-dom` and `motion-utils` to 12.0.0. The current profiles test the newest versions pinned for each major without overrides. The Next.js fixture uses Motion 12.40.0 without overrides.
 
-To run a profile locally, set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable and run `npm run verify:consumer -- react react18-motion11` from this directory. Run `npm run verify:consumer -- next` for the App Router fixture.
+To run a profile locally, set `SDK_CHROMIUM_EXECUTABLE_PATH` to a local Chromium executable and run `npm run verify:consumer -- react react18-motion11` from this directory. Run `npm run verify:consumer -- next` for the App Router fixture. Both also compile the sending and display examples in this file against the installed package.
 
 The package gate shares one checked tarball across its installed consumers. It accepts only the manifest's compiled targets and required package metadata. The standalone React fixtures report and enforce separate gzip budgets for the sender and feed. The feed budget includes animation, icons, and Socket.IO, with React and React DOM supplied by the host. Review intentional budget increases alongside the measured change.
 
