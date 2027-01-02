@@ -18,7 +18,7 @@ export function StatCard({ label, value, max, icon: Icon, gradient, index = 0 }:
   return (
     <div
       className="relative group bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/5 hover:border-white/10 transition-all"
-      style={{ animation: `fade-in-up 0.5s ease-out ${index * 0.1}s forwards`, opacity: 0 }}
+      style={{ animation: `fade-in-up 0.5s ease-out ${index * 0.1}s both` }}
     >
       <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${gradient} p-2.5 mb-4`}>
         <Icon className="w-5 h-5 text-black" />

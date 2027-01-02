@@ -101,12 +101,11 @@ export default function ProjectsPage() {
           </div>
         ) : projects.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in-up delay-200">
-            {projects.map((project, i) => (
+            {projects.map((project) => (
               <Link
                 key={project._id}
                 href={`/dashboard/projects/${project._id}`}
-                className="group relative bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] hover:border-[#FF4D00]/20 transition-all hover:-translate-y-1"
-                style={{ animation: `fade-in-up 0.4s ease-out ${i * 0.08}s forwards`, opacity: 0 }}
+                className="group relative bg-[#1A1A1D]/80 backdrop-blur-sm rounded-2xl p-6 border border-white/[0.06] hover:border-[#FF4D00]/20 focus-visible:border-[#FF4D00]/20 transition-all hover:-translate-y-1 focus-visible:-translate-y-1"
               >
                 <div className="flex items-start justify-between mb-4">
                   <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#FF4D00]/15 to-[#FFC700]/15 flex items-center justify-center">
@@ -116,11 +115,14 @@ export default function ProjectsPage() {
                     Project
                   </span>
                 </div>
-                <h2 className="text-lg font-semibold text-white mb-1">
+                <h2 className="text-lg font-semibold text-white mb-1 wrap-anywhere">
                   {project.name}
                 </h2>
-                <p className="text-sm text-[#9A9A9A]">{project._id.slice(0, 12)}...</p>
-                <ArrowRight className="absolute bottom-5 right-5 w-4 h-4 text-[#9A9A9A] opacity-0 group-hover:opacity-100 group-hover:text-[#FFC700] group-hover:translate-x-0.5 transition-all" />
+                <p className="pr-8 text-sm text-[#9A9A9A]">{project._id.slice(0, 12)}...</p>
+                <ArrowRight
+                  aria-hidden="true"
+                  className="absolute bottom-6 right-5 w-4 h-4 text-[#9A9A9A] group-hover:text-[#FFC700] group-hover:translate-x-0.5 group-focus-visible:text-[#FFC700] group-focus-visible:translate-x-0.5 transition-all"
+                />
               </Link>
             ))}
           </div>
