@@ -1,0 +1,50 @@
+---
+title: "Example 2 - Event Management"
+description: "Notify interested users when a MongoDB-backed event goes live."
+---
+
+Install `mongodb` in your Next.js app and set `MONGO_URI` in the server environment alongside the [Sendify settings](/installation). Call this helper only after your server has authorized event creation. The `users` collection stores the opaque Sendify routing ID as `accountId` and category subscriptions as an `interests` string array.
+
+```ts lib/createEvent.ts
+import { MongoClient } from "mongodb";
+import { sendify } from "@/lib/sendify";
+import { sendWithRetry } from "@/lib/sendWithRetry";
+
+const mongoUri = process.env.MONGO_URI?.trim();
+if (!mongoUri) throw new Error("Set MONGO_URI in the server environment.");
+
+const appOrigin = process.env.APP_ORIGIN ?? "https://yourapp.example";
+
+const db = new MongoClient(mongoUri).db("eventDB");
+
+export async function createEvent(title: string, category: string) {
+  const event = await db.collection("events").insertOne({ title, category });
+  const interestedUsers = await db.collection<{ accountId: string; interests: string[] }>("users")
+    .find({ interests: category })
+    .toArray();
+
+  const eventId = event.insertedId.toHexString();
+  if (interestedUsers.length > 0) {
+    try {
+      await sendWithRetry(() => sendify.sendNotifications(
+        interestedUsers.map(({ accountId }) => accountId),
+        `New event: ${title}!`,
+        "Join now",
+        new URL(`/events/${eventId}`, appOrigin).href,
+        { idempotencyKey: `event-live:${eventId}` },
+      ));
+    } catch (error) {
+      // The event is saved. Retry only the notification later, with the same key.
+      console.error("Event notification was not confirmed", { eventId, error });
+    }
+  }
+
+  return event.insertedId;
+}
+```
+
+`sendWithRetry` comes from [Send Notifications](/send-notification#recover-from-an-uncertain-result). The event ID keeps every retry tied to one event and one notification.
+
+The sender reports missing `SENDIFY_API_KEY` or `SENDIFY_PROJECT_ID` during module setup. The recipe also checks `MONGO_URI` before creating the MongoDB client. Recipients can view the result through the [authenticated feed setup](/component).
+
+Before you use this recipe with real users, work through [Before you go live](/production).

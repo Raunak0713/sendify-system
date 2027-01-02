@@ -1,0 +1,59 @@
+---
+title: "Stored data and retention"
+description: "What Sendify stores, who can see it, how long it is kept, and how to delete it."
+---
+
+This page describes the code in this repository, and its tests check every period and deletion below. If you use the hosted service, [ask support](https://sendify.100xbuild.com/contact) to confirm that it runs this version before you send personal or sensitive data.
+
+## What is stored and for how long
+
+| Data | Kept for | Delete it sooner |
+| --- | --- | --- |
+| Notification text, button text, and link | 90 days after the send is accepted | Delete the project |
+| A recipient's inbox entry | Until it is dismissed, or the recipient ID or the text is deleted | Dismiss the notification |
+| Recipient ID | 30 days after the last notification sent to that recipient | Remove the recipient from the project |
+| Recipient IDs waiting for live delivery | Until live delivery finishes or its retries end | Delete the project |
+| Recipient session | 1 hour. Only a hash of the session is stored. | [Revoke it](/credentials#if-a-recipient-session-leaks) |
+| Delivery record: times, attempt and recipient counts, support reference, and your idempotency key | Until the project is deleted | Delete the project |
+| Usage record: the number of notifications charged | Kept with the account after the project is deleted. It contains no text or recipient IDs. | Not available |
+
+Cleanup runs every minute in batches, so a large backlog can take longer to clear.
+
+The relay keeps notification text and recipient IDs in memory while it delivers them and doesn't write them to disk. The feed doesn't save notifications in the browser.
+
+## Who can see it
+
+| Who | What they can see |
+| --- | --- |
+| A recipient with a valid session | Their own inbox in one project |
+| The project owner, signed in to the dashboard | Every notification in the project, and its recipient IDs |
+| Someone with only the send key | Nothing. The key can send but not read. |
+| Whoever operates the deployment | The database, its backups, and the logs |
+
+For the hosted service, Sendify operates the deployment. If you [host it yourself](/self-hosting), you do.
+
+## What dismissing does
+
+Dismissing a notification permanently removes it from one recipient's inbox. Other recipients keep it, and its text stays in the project's history until the 90 days end. Dismissal is not a way to erase content.
+
+## Delete data
+
+Only the project owner can do these, in the dashboard.
+
+- **Remove a recipient.** This deletes their recipient ID and inbox entries. The text of notifications sent to them stays in project history. Sending to the same ID again creates the recipient again, so stop your sends first.
+- **Delete the project.** This deletes its notifications, recipients, sessions, and delivery records. Access to history and new sends end immediately, and removal continues in the background.
+
+You can't delete one notification's text, change the retention periods, or export a project.
+
+## Logs and backups
+
+Sendify's own log lines contain request references, counts, timings, and error codes. They leave out notification text, recipient IDs, sessions, and keys.
+
+The hosting providers decide how long logs and database backups are kept, so deleted data can remain in a backup for a time. Sendify doesn't publish a period for the hosted service. If you host it yourself, set these periods in your Convex, dashboard, and relay hosting accounts.
+
+## Send less
+
+- Write text that is safe on a shared screen, such as "You have a new message", and link to a page that checks the signed-in user.
+- Use [opaque account IDs](/component#choose-the-project-and-identify-the-recipient), not email addresses or names.
+- Keep access tokens, one-time codes, and health, payment, or other sensitive details out of text, links, and idempotency keys.
+- Use synthetic recipients and text in test projects.

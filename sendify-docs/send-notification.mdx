@@ -1,0 +1,64 @@
+---
+title: "Send Notifications"
+description: "Send notifications from a trusted server operation."
+---
+
+After [configuring the sender](/installation), call it from your trusted server operation. Authenticate and authorize the action in your application before calling the helper. Resolve recipients from your application's records using their opaque account IDs in the configured project.
+
+```ts lib/notifyAuction.ts
+import { sendify } from "@/lib/sendify";
+
+// Your application's own HTTPS origin. Set it per environment.
+const appOrigin = process.env.APP_ORIGIN ?? "https://yourapp.example";
+
+export async function notifyAuction(recipientIds: string[], auctionId: string) {
+  if (recipientIds.length === 0) return;
+
+  return sendify.sendNotifications(
+    recipientIds,
+    "A new auction just went live!",
+    "Check it out",
+    new URL(`/auctions/${encodeURIComponent(auctionId)}`, appOrigin).href,
+    { idempotencyKey: `auction-live:${auctionId}` },
+  );
+}
+```
+
+For a notification without a button, omit the button text and URL.
+
+A send returns a notification ID with `delivery: "queued"` after the notification and its dispatch work are stored. Recipients can read it from history even if live delivery is unavailable. The text is stored for 90 days, so check [what to leave out](/data#send-less). See [what each stage means](/reference#delivery-stages).
+
+To display notifications for a signed-in account, follow the [authenticated feed setup](/component). The account ID routes notifications within the project. A verified recipient session authorizes history, dismissal, and live subscriptions.
+
+## Recover from an uncertain result
+
+A timeout can happen after Sendify stored the notification. Save your business record first, derive the idempotency key from it, and retry only the send.
+
+```ts lib/sendWithRetry.ts
+import { SendifySendError, type SendNotificationResult } from "sendify/server";
+
+// Pass a send that uses the same recipients, content, and idempotency key every time.
+export async function sendWithRetry(
+  send: () => Promise<SendNotificationResult | undefined>,
+  attempts = 3,
+  delayMs = 1_000,
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      const canRetry = error instanceof SendifySendError &&
+        (error.retry === "same_idempotency_key" || error.retry === "after_cooldown");
+      if (!canRetry || attempt >= attempts) throw error;
+      const waitMs = (error.retryAfterSeconds ?? 0) * 1_000 || delayMs * 2 ** (attempt - 1);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+```
+
+For example, `await sendWithRetry(() => notifyAuction(recipientIds, auction.id))` never creates a second auction or a second notification. If every attempt fails, keep the auction and retry the send later with the same key. See [Retry a send](/reference#retry-a-send) for each error.
+
+## Limits and links
+
+A send accepts up to 100 recipients and 280 characters of text. The [reference](/reference#send-fields) lists every field, limit, and link rule.

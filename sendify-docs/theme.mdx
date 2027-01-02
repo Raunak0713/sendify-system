@@ -1,0 +1,41 @@
+---
+title: "Themes"
+description: "Match the notification feed to your app's light or dark mode."
+---
+
+The feed is dark unless you pass `theme="light"`. It doesn't read the visitor's system setting, so your app decides. Pass the value from your own theme switch.
+
+This browser component starts with the system setting and lets the reader change it. It takes the same properties as the feed, so connect it to the session callback and IDs from the [feed setup](/component).
+
+```tsx components/themed-feed.tsx
+"use client";
+
+import { type ComponentProps, useState, useSyncExternalStore } from "react";
+import { NotificationFeed } from "sendify/client";
+
+const darkMode = "(prefers-color-scheme: dark)";
+
+function subscribe(onChange: () => void) {
+  const query = window.matchMedia(darkMode);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+export function ThemedFeed(props: Omit<ComponentProps<typeof NotificationFeed>, "theme">) {
+  const systemIsDark = useSyncExternalStore(subscribe, () => window.matchMedia(darkMode).matches, () => true);
+  const [choice, setChoice] = useState<"light" | "dark" | null>(null);
+  const theme = choice ?? (systemIsDark ? "dark" : "light");
+  const other = theme === "dark" ? "light" : "dark";
+
+  return (
+    <>
+      <button type="button" onClick={() => setChoice(other)}>Use {other} theme</button>
+      <NotificationFeed {...props} theme={theme} />
+    </>
+  );
+}
+```
+
+The server renders the dark theme, and the browser applies the system setting after hydration, so both renders match. Changing the theme keeps the feed's notifications and connection.
+
+Use the component wherever you would render `NotificationFeed`. `userId` is your opaque account ID, as in every other guide. Don't use an email address.

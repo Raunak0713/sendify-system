@@ -1,0 +1,13 @@
+---
+title: "Unsupported imports"
+---
+
+The check must report lines 9 and 10 of this file.
+
+```ts lib/unsupported.ts
+// Neither of these exists.
+import { sendify } from "sendify/server";
+import { helper } from "@/lib/missing-helper";
+
+export { helper, sendify };
+```

@@ -1,0 +1,59 @@
+---
+title: "Self-hosting"
+description: "Connect the API, relay, and Convex deployment, and allow your app's origin."
+---
+
+The hosted service uses `https://sendify.100xbuild.com` for the API and `https://sendify-socket.onrender.com` for the relay. The SDK uses both when you set neither URL. For your own deployment, set both. The feed stops with an error if you set only one while live updates are on.
+
+Links to the dashboard in these guides open the hosted service. On your own deployment, open the same path on your dashboard, such as `/dashboard/projects`.
+
+## Services
+
+| Service | Who connects | Protocol |
+| --- | --- | --- |
+| Dashboard and API | Your server sends. Browsers read and dismiss. | HTTPS |
+| Relay | Browsers subscribe. Convex publishes. | HTTPS and secure WebSocket |
+| Convex | The dashboard and the relay | HTTPS |
+| Clerk | Dashboard sign-in | HTTPS |
+
+Use one Clerk instance, one Convex deployment, and one relay for each environment.
+
+## Configure the services
+
+| Setting | Set it on | Value |
+| --- | --- | --- |
+| `CLERK_JWT_ISSUER_DOMAIN` | Dashboard and Convex | Issuer of the Clerk instance's `convex` JWT template |
+| `NEXT_PUBLIC_CONVEX_URL` | Dashboard, before building | Convex deployment origin |
+| `SENDIFY_EMBED_ORIGINS` | Dashboard | Comma-separated origins of the apps that show the feed |
+| `NEXT_PUBLIC_SOCKET_SERVER_URL` | Dashboard, before building | Public relay origin |
+| `SOCKET_SERVER_URL` | Convex | The same relay origin |
+| `SOCKET_PUBLISHER_TOKEN` | Convex and relay | One random secret shared by both, server only |
+| `CONVEX_URL` | Relay | The same Convex deployment origin |
+| `FRONTEND_URL` | Relay | Comma-separated origins of the dashboard and the apps that show the feed |
+| `NODE_ENV` | Relay | `production` when deployed |
+| `PORT` | Relay | The port your host assigns |
+
+Write origins with their scheme and any nondefault port, such as `https://app.example.com`. Paths and wildcards are rejected. Deploy the Convex functions, then the relay, then the dashboard. The relay stops at startup and names the setting if one is missing or malformed. Use `GET /readyz` on the relay as its readiness check.
+
+Plain HTTP works only between loopback addresses during local development. Serve everything else over HTTPS, and terminate TLS in front of the relay with WebSocket upgrades enabled and an idle timeout over 30 seconds.
+
+## Point your app at the deployment
+
+- **Sender:** set `SENDIFY_BASE_URL` to the dashboard origin.
+- **Feed:** pass that origin as `baseUrl` and the relay origin as `socketUrl`. For history without live updates, pass `realtime={false}`.
+
+## Sessions and reconnection
+
+- A recipient session lasts one hour and covers one recipient in one project.
+- The feed asks your `getRecipientSession` callback for a session when it mounts, when the session expires, and when the relay connection returns.
+- The relay rechecks open connections about every 30 seconds and closes those whose session has ended.
+- If your callback returns `null`, the feed clears its notifications and asks the user to sign in.
+- When the relay restarts, the feed reconnects with increasing delays and loads anything it missed from history.
+
+## Verify the deployment
+
+1. `GET /readyz` on the relay returns `200`.
+2. The [Quickstart](/quickstart) test notification appears without a reload.
+3. In the browser's Network panel, every request goes to your dashboard and relay origins.
+4. Restart the relay. The feed returns to **Live updates on** without a reload.
+5. Open the app from an origin you didn't allow. History and live updates are refused.

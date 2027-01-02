@@ -1,0 +1,26 @@
+```tsx app/testing/page.tsx
+import { Inbox } from "@/components/inbox";
+import { SendTestButton } from "@/components/send-test-button";
+import { getFixtureSession } from "@/lib/sendify-fixture";
+
+export default async function TestingPage() {
+  const fixture = await getFixtureSession();
+  if (!fixture) return <p>Sign in as the configured fixture account.</p>;
+
+  const baseUrl = process.env.SENDIFY_BASE_URL;
+  const socketUrl = process.env.SENDIFY_SOCKET_URL;
+  if (!baseUrl || !socketUrl) return <p>Configure the fixture dashboard and relay URLs.</p>;
+
+  return (
+    <>
+      <Inbox
+        projectId={fixture.projectId}
+        recipientId={fixture.recipientId}
+        baseUrl={baseUrl}
+        socketUrl={socketUrl}
+      />
+      <SendTestButton />
+    </>
+  );
+}
+```

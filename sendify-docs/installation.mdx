@@ -1,0 +1,69 @@
+---
+title: "Installation"
+description: "Choose a setup, install Sendify, and configure a server-only sender."
+---
+
+import EnvFiles from "/snippets/env-files.mdx";
+import InstallSdk from "/snippets/install-sdk.mdx";
+import PackSdk from "/snippets/pack-sdk.mdx";
+import Sender from "/snippets/sender.mdx";
+
+These guides cover SDK 1.20.58 built from this repository. If your app already has Sendify, [check whether they cover your version](/versions) before you copy an example.
+
+Sendify has two parts. The sender runs on your server with a secret key. The feed is a React component that runs in the browser.
+
+## Choose your setup
+
+| | Next.js | React with a separate server |
+| --- | --- | --- |
+| Use it when | One Next.js app renders the pages and runs the server code. | A React app, such as one built with Vite, calls its own Node.js API. |
+| Tested with | Next.js 15.5 with the App Router, React 19 | Vite 7 with React 18 or 19, Express 5 |
+| Node.js | 22.12 or later on the 22 line, 24, or 26 | The same, for the server and the build |
+| Also install | Framer Motion 11 or 12, `lucide-react` 0.477, `server-only` | Framer Motion 11 or 12, `lucide-react` 0.477 |
+| Secret settings | `.env.local`, with no prefix | The server's `.env`, with no prefix |
+| Settings the browser can read | Names that start with `NEXT_PUBLIC_`, or values a server component passes as props | Names that start with `VITE_`, in the React app's `.env` |
+| Guide | This page, or the [Quickstart](/quickstart) for an empty app | [React with a separate server](/react) |
+
+The versions listed are the ones the repository builds and tests. The Next.js Pages Router and sending from an edge or browser runtime aren't tested.
+
+The rest of this page adds the sender to an existing Next.js app.
+
+## Install the SDK
+
+<PackSdk />
+
+<InstallSdk />
+
+## Configure your project
+
+In the [dashboard](https://sendify.100xbuild.com/dashboard/projects), open **Project Credentials**, copy the project ID, and select **Create send key**.
+
+<EnvFiles />
+
+| Setting | Purpose | Where it may appear |
+| --- | --- | --- |
+| `SENDIFY_API_KEY` | Authorizes sends for one project. | Server only. |
+| `SENDIFY_PROJECT_ID` | Selects the project. It grants no access by itself. | Server, and the browser as the feed's `projectId`. |
+| `SENDIFY_BASE_URL` | Selects the Sendify API the sender calls. | Server, and the browser as the feed's `baseUrl`. |
+
+### Use one project per environment
+
+A recipient is identified by the project ID and your account ID together. The same account ID in two projects has two separate inboxes, and a send key works only for its own project.
+
+| Environment | Project and key | API and relay |
+| --- | --- | --- |
+| Local and automated tests | A sandbox project with synthetic recipients | The sandbox deployment, or the hosted service |
+| Preview | A preview project, never the production key | The same pair for the sender and the feed |
+| Production | The production project | The production pair |
+
+Change the project ID, send key, and URLs together. A key from one environment with another environment's project ID is rejected with `UNAUTHORIZED`. To change or revoke a key, see [Rotate or revoke credentials](/credentials).
+
+## Create the sender
+
+Save this on the server as `lib/sendify.ts`. With the default Next.js TypeScript alias, server modules can import it as `@/lib/sendify`. If you use a `src` directory, place it in `src/lib` and point the alias at `src`.
+
+<Sender />
+
+The `server-only` import makes the build fail if a browser component imports this file. A missing setting stops the module with an error that names it.
+
+Continue with [Send Notifications](/send-notification) and the [Notification feed](/component).

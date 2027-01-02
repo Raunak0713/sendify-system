@@ -1,0 +1,26 @@
+---
+title: "Testing"
+description: "Check sends, live updates, and recovery before you release."
+---
+
+import Sandbox from "/snippets/sandbox.mdx";
+
+<Sandbox />
+
+The [Quickstart](/quickstart) provides the test page they use. Keep that page and its routes out of your production app.
+
+## Check the whole path
+
+1. Open the inbox and send a test notification. It should appear without a reload.
+2. Reload. The notification should still be there.
+3. Sign in as a second synthetic recipient. Their inbox should stay empty.
+4. In the browser's Network panel, confirm that history and relay requests carry a recipient session and that the send key appears nowhere.
+
+## Check recovery
+
+1. Stop the relay and send another notification. The send should still be accepted, and the feed should show that live updates are offline.
+2. Start the relay. The feed should reconnect and load the notification from history once.
+3. Repeat a send with the same [idempotency key](/reference#retry-a-send). The result should carry the same `notificationId`, and the inbox should show one row.
+4. Dismiss one of two notifications and reload. The other should remain.
+
+If a check fails, use the [error and recovery tables](/reference). If a key was lost or exposed, [replace it](/credentials).

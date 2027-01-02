@@ -1,0 +1,10 @@
+# Generated from the guides by scripts/check-docs.mjs.
+/app/
+/client/
+/components/
+/lib/
+/middleware.ts
+/server/
+/.next/
+/next-env.d.ts
+/node_modules/

@@ -1,0 +1,70 @@
+---
+title: "Release notes"
+description: "What changed in each SDK version, what can break, and how to upgrade."
+---
+
+Check this page before you change your Sendify version. To see which version your app has, use the command in [Versions and upgrades](/versions#which-sdk-these-guides-cover).
+
+| Version | Released | Can break your app | Upgrade steps |
+| --- | --- | --- | --- |
+| 1.20.58 built from this repository | Not on npm yet | Yes | [Move from the npm version](/versions#move-from-the-npm-version) |
+| 1.20.58 from npm | June 4, 2026 | Yes | [Move from an earlier npm version](/versions#move-from-an-earlier-npm-version) |
+| 1.20.57 from npm | March 13, 2025 | Not recorded | None |
+
+Versions before 1.20.57 have no notes.
+
+## 1.20.58 built from this repository
+
+**Who is affected:** every app that uses a version from npm.
+
+**What can break**
+
+- **Imports.** The sender moves to `sendify/server` and the feed to `sendify/client`.
+- **Feed access.** The feed needs a `projectId` and a recipient session from your server. With `userId` alone it shows nothing.
+- **Send errors.** A failed send throws `SendifySendError` in place of a plain `Error`.
+
+**What is new**
+
+- Idempotency keys make a repeated send safe. [Retry a send](/reference#retry-a-send)
+- A send returns its `notificationId` and a support reference.
+- The feed shows its connection state, loads older notifications, and recovers missed ones after a disconnection.
+
+**Older versions with this API**
+
+An API and relay built from this repository treat npm versions like this:
+
+| Part | npm 1.20.58 | npm 1.20.57 |
+| --- | --- | --- |
+| Sending | Works with the project's current send key | Refused, because it doesn't send the key |
+| Showing, dismissing, and live updates | Refused, because the old feed has no recipient session | Refused, for the same reason |
+
+If you [host Sendify yourself](/self-hosting), upgrade the feed in your apps before you deploy this API and relay.
+
+**Known limitations**
+
+- It has the same version number as the npm release, so compare the entry points, not the number.
+- Until it is on npm, install it from a [local build](/versions#tested-installation).
+
+**Check your upgrade:** follow the [upgrade steps](/versions#move-from-the-npm-version), then the [Testing](/testing) checks.
+
+## 1.20.58 from npm
+
+**What can break**
+
+- Messages are sent at full length. Version 1.20.57 cut them to 30 characters.
+- Button text is sent as written. Version 1.20.57 kept the first two words.
+- You install `framer-motion` and `lucide-react` yourself.
+
+**What is new**
+
+- Each send includes your send key.
+- The sender and the feed accept `baseUrl`, and the feed accepts `socketUrl`, for a self-hosted deployment.
+- The package exports the `SendifyConfig` and `NotificationPayload` types.
+
+## Deprecated options
+
+None. A deprecated option is listed here with its replacement and the version that removes it.
+
+## Instructions for an older version
+
+These guides cover only the version named at the top of the table. The npm package for 1.20.58 and each later version includes its own instructions. Open `node_modules/sendify/README.md` in your app. Version 1.20.57 has none.

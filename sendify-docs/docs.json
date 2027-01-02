@@ -1,0 +1,52 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "linden",
+  "name": "Sendify",
+  "colors": {
+    "primary": "#EA580C",  
+    "light": "#FB923C",    
+    "dark": "#C2410C"      
+},
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guides",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation",
+              "react",
+              "component",
+              "send-notification",
+              "testing",
+              "production",
+              "example-1",
+              "example-2",
+              "theme",
+              "credentials",
+              "data",
+              "self-hosting",
+              "versions",
+              "release-notes",
+              "reference"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "logo": {
+    "light": "/favicon_light.svg",
+    "dark": "/favicon_dark.svg"
+  },
+  "navbar": {
+    "primary": {
+      "type": "button",
+      "label": "Open Sendify dashboard",
+      "href": "https://sendify.100xbuild.com/sign-in?redirect_url=%2Fonboarding"
+    }
+  }
+}

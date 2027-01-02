@@ -1,0 +1,35 @@
+---
+title: "Example 1 - Auction System"
+description: "Notify interested users when an auction goes live."
+---
+
+Use the [configured sender](/installation) from a trusted Next.js server operation that has already checked the caller's permission to create an auction. Pass your generated Prisma client as `db`. This example expects an `Auction` with a string ID and a `User` with a string ID and an `interests` string array.
+
+```ts lib/createAuction.ts
+import type { PrismaClient } from "@prisma/client";
+import { notifyAuction } from "@/lib/notifyAuction";
+import { sendWithRetry } from "@/lib/sendWithRetry";
+
+export async function createAuction(db: PrismaClient, title: string, category: string) {
+  const auction = await db.auction.create({ data: { title, category } });
+  const interestedUsers = await db.user.findMany({
+    where: { interests: { has: category } },
+    select: { id: true },
+  });
+
+  try {
+    await sendWithRetry(() => notifyAuction(interestedUsers.map(({ id }) => id), auction.id));
+  } catch (error) {
+    // The auction is saved. Retry only the notification later, with the same auction ID.
+    console.error("Auction notification was not confirmed", { auctionId: auction.id, error });
+  }
+
+  return auction;
+}
+```
+
+This recipe reuses `notifyAuction` and `sendWithRetry` from [Send Notifications](/send-notification). The link comes from your configured app origin, and the idempotency key comes from the auction ID. A timeout can therefore be retried without creating another auction or notification. For more than 100 interested users, [send in batches](/reference#send-fields).
+
+Set `SENDIFY_API_KEY` and `SENDIFY_PROJECT_ID` as shown in [Installation](/installation). The sender reports which setting is missing before the operation can run. To receive the notification, use the [authenticated feed setup](/component) with the same opaque account ID.
+
+Before you use this recipe with real users, work through [Before you go live](/production).
