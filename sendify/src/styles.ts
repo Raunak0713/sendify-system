@@ -161,6 +161,26 @@ function themeStyles(theme: Theme) {
       borderRadius: t.radius.card,
       boxShadow: `6px 6px 0 ${c.shadow}`,
     },
+    // On phones the card fills the width and rises from the bottom edge.
+    sheet: {
+      borderWidth: "2px 0 0",
+      borderRadius: `${t.radius.card} ${t.radius.card} 0 0`,
+      boxShadow: "none",
+      paddingBottom: "env(safe-area-inset-bottom)",
+    },
+    handle: {
+      flexShrink: 0,
+      padding: `${t.spacing.sm} 0 0`,
+      cursor: "grab",
+      touchAction: "none",
+    },
+    handleBar: {
+      width: "52px",
+      height: "5px",
+      margin: "0 auto",
+      borderRadius: "5px",
+      background: c.soft,
+    },
     pointer: {
       position: "absolute",
       display: "none",

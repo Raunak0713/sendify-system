@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useMemo, useCallback, useEffect, useId, useLayoutEffect, useRef } from "react"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence, useDragControls } from "framer-motion"
 import { X } from "lucide-react"
 import { useNotifications } from "./hooks/useNotifications"
 import { useNotificationSocket, type LiveStatus } from "./hooks/useNotificationSocket"
@@ -59,6 +59,16 @@ const panelHeight = 400
 const viewportInset = 8
 const anchorGap = 12
 const minimumSideHeight = 220
+const sheetMargin = 16
+const sheetHeight = 455
+const sheetCloseDistance = 80
+const sheetCloseVelocity = 500
+
+/** Pages too narrow for the panel and its margins show a sheet. The layout width ignores pinch zoom. */
+function usesSheet(ownerDocument: Document | undefined) {
+  const width = ownerDocument?.documentElement.clientWidth || ownerDocument?.defaultView?.innerWidth
+  return width !== undefined && width < panelWidth + 2 * sheetMargin
+}
 
 function positionPanel(panel: HTMLDivElement, anchor: HTMLDivElement, align: Align) {
   const viewportWindow = panel.ownerDocument.defaultView
@@ -75,6 +85,16 @@ function positionPanel(panel: HTMLDivElement, anchor: HTMLDivElement, align: Ali
   const maxBottom = viewportTop + viewportHeight - viewportInset
 
   const pointer = panel.querySelector<HTMLElement>("[data-sendify-pointer]")
+  if (usesSheet(panel.ownerDocument)) {
+    const height = Math.min(sheetHeight, viewportHeight - viewportInset)
+    panel.style.left = `${viewportLeft}px`
+    panel.style.top = `${viewportTop + viewportHeight - height}px`
+    panel.style.width = `${viewportWidth}px`
+    panel.style.height = `${height}px`
+    if (pointer) pointer.style.display = "none"
+    return
+  }
+
   const anchorRect = anchor.getBoundingClientRect()
   const width = Math.max(0, Math.min(panelWidth, maxRight - minLeft))
   const rtl = viewportWindow.getComputedStyle(anchor).direction === "rtl"
@@ -128,6 +148,8 @@ function NotificationFeed({
   }
   const messages = useMemo(() => resolveMessages(hostMessages), [hostMessages])
   const [isCardOpen, setIsCardOpen] = useState(false)
+  const [isSheet, setIsSheet] = useState(false)
+  const sheetDrag = useDragControls()
   const panelId = useId()
   const anchorRef = useRef<HTMLDivElement>(null)
   const bellRef = useRef<HTMLButtonElement>(null)
@@ -264,6 +286,7 @@ function NotificationFeed({
 
   const toggleCard = useCallback(() => {
     bellRef.current?.focus({ preventScroll: true })
+    setIsSheet(usesSheet(bellRef.current?.ownerDocument))
     setIsCardOpen((prev) => !prev)
   }, [])
 
@@ -300,7 +323,9 @@ function NotificationFeed({
     if (!anchor || !panel || !viewportWindow) return
 
     function updatePosition() {
-      if (panel && anchor) positionPanel(panel, anchor, align)
+      if (!panel || !anchor) return
+      setIsSheet(usesSheet(panel.ownerDocument))
+      positionPanel(panel, anchor, align)
     }
 
     updatePosition()
@@ -324,7 +349,7 @@ function NotificationFeed({
       viewportWindow.visualViewport?.removeEventListener("resize", updatePosition)
       viewportWindow.visualViewport?.removeEventListener("scroll", updatePosition)
     }
-  }, [align, isCardOpen])
+  }, [align, isCardOpen, isSheet])
 
   // Closing the panel marks what it showed as seen.
   const wasCardOpen = useRef(false)
@@ -421,22 +446,39 @@ function NotificationFeed({
           <AnimatePresence onExitComplete={hideExitedPanel}>
             {isCardOpen && (
               <motion.div
-                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
+                initial={prefersReducedMotion ? false : isSheet ? { y: "100%" } : { opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={prefersReducedMotion
                   ? { opacity: 0, transition: { duration: 0 } }
-                  : { opacity: 0, scale: 0.95 }}
+                  : isSheet
+                    ? { y: "100%", transition: { duration: 0.2, ease: "easeIn" } }
+                    : { opacity: 0, scale: 0.95 }}
                 transition={prefersReducedMotion
                   ? { duration: 0 }
-                  : {
-                    duration: 0.4,
-                    type: "spring",
-                    stiffness: 300,
-                    damping: 25,
-                  }}
-                style={styles.card}
+                  : isSheet
+                    ? { duration: 0.28, ease: "easeOut" }
+                    : {
+                      duration: 0.4,
+                      type: "spring",
+                      stiffness: 300,
+                      damping: 25,
+                    }}
+                drag={isSheet ? "y" : false}
+                dragControls={sheetDrag}
+                dragListener={false}
+                dragConstraints={{ top: 0, bottom: 0 }}
+                dragElastic={{ top: 0, bottom: 1 }}
+                onDragEnd={(_event, { offset, velocity }) => {
+                  if (offset.y > sheetCloseDistance || velocity.y > sheetCloseVelocity) closeAndFocusBell()
+                }}
+                style={isSheet ? { ...styles.card, ...styles.sheet } : styles.card}
               >
                 <span data-sendify-pointer aria-hidden="true" style={styles.pointer} />
+                {isSheet && (
+                  <div aria-hidden="true" style={styles.handle} onPointerDown={(event) => sheetDrag.start(event)}>
+                    <div style={styles.handleBar} />
+                  </div>
+                )}
                 <div style={styles.header}>
                   <h2 ref={headingRef} tabIndex={-1} style={styles.title}>{messages.title}</h2>
                   <button
