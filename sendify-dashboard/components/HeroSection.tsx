@@ -14,7 +14,7 @@ const features = [
 
 export default function HeroSection() {
   return (
-    <section className="relative min-h-screen flex flex-col items-center justify-center px-6 pt-52 pb-20 overflow-hidden">
+    <section className="relative flex flex-col items-center px-6 pt-28 pb-20 overflow-hidden sm:pt-36 lg:pt-44">
       {/* Background — subtle, like billing page's minimal vibe */}
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute top-1/4 -left-32 w-[500px] h-[500px] bg-gradient-to-r from-[#FF4D00]/8 to-transparent rounded-full blur-[120px]" />
@@ -22,29 +22,19 @@ export default function HeroSection() {
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-gradient-to-br from-[#FF4D00]/3 via-transparent to-[#FFC700]/3 rounded-full blur-[150px]" />
       </div>
 
-      <div className="max-w-5xl mx-auto text-center relative z-10 space-y-10">
-        {/* Badge — understated */}
-        <div className="animate-fade-in">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/[0.06] bg-[#0d0d0f] text-[#9A9A9A] text-xs md:text-sm font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-white/30" />
-            Real-time notifications for Next.js & React
-          </div>
-        </div>
+      <div className="max-w-5xl mx-auto text-center relative z-10 space-y-5 sm:space-y-8">
+        {/* The purpose and primary action show immediately, without an entrance animation. */}
+        <h1 className="text-3xl sm:text-5xl lg:text-7xl font-bold tracking-tight">
+          Elevate User Experience with <span className="gradient-text">Sendify</span>
+        </h1>
 
-        {/* Heading */}
-        <div className="animate-fade-in-up delay-75">
-          <h1 className="text-4xl md:text-6xl lg:text-7xl font-bold tracking-tight">
-            Elevate User Experience with <span className="gradient-text">Sendify</span>
-          </h1>
-        </div>
-
-        <p className="text-lg md:text-xl text-[#9A9A9A] max-w-3xl mx-auto leading-relaxed animate-fade-in-up delay-150">
+        <p className="text-base sm:text-xl text-[#9A9A9A] max-w-3xl mx-auto leading-relaxed">
           A lightweight, customizable notification library that seamlessly integrates with React and Next.js
           applications.
         </p>
 
         {/* CTA */}
-        <div className="flex flex-wrap items-center justify-center gap-4 animate-fade-in-up delay-225">
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
           <Link
             href="/onboarding"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-r from-[#FF4D00] to-[#FFC700] text-black font-semibold hover:shadow-lg hover:shadow-[#FF4D00]/30 hover:scale-[1.02] active:scale-[0.98] transition-all"
@@ -63,7 +53,7 @@ export default function HeroSection() {
       </div>
 
       {/* Features — billing page style */}
-      <div className="w-full mt-36 max-w-6xl mx-auto px-6 relative z-10 space-y-10">
+      <div className="w-full mt-20 max-w-6xl mx-auto sm:mt-28 relative z-10 space-y-10">
         <div className="animate-fade-in-up delay-300">
           <h2 className="text-sm font-medium text-white/50 uppercase tracking-widest text-center">
             Everything you need

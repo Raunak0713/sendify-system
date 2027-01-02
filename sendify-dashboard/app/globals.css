@@ -57,6 +57,8 @@
 
 @layer base {
   * { @apply border-white/10; }
+  /* Keep focused links and anchor targets clear of the landing page's fixed header. */
+  html { scroll-padding-top: 6rem; }
   body { @apply bg-[#0d0d0f] text-white antialiased; }
 
   /* Focus ring for keyboard navigation */
