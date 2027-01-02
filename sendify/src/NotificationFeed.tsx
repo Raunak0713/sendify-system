@@ -11,8 +11,9 @@ import { NotificationAnnouncements } from "./components/NotificationAnnouncement
 import { NotificationList } from "./components/NotificationList"
 import { EmptyState } from "./components/EmptyState"
 import { ErrorState } from "./components/ErrorState"
-import { LoadingState, loadingNotificationsMessage } from "./components/LoadingState"
+import { LoadingState } from "./components/LoadingState"
 import { FeedFooter } from "./components/FeedFooter"
+import { MessagesContext, resolveMessages, type NotificationFeedMessages } from "./messages"
 import { createStyles, forcedColorTextFallback, tokens, visuallyHidden, type Theme } from "./styles"
 import { createRecipientSessionSource, sessionUnavailable, type RecipientSessionProvider } from "./recipientSession"
 
@@ -35,15 +36,17 @@ interface NotificationFeedProps {
   enabled?: boolean
   /** HTTPS origins allowed for notification action links. Defaults to any HTTPS origin. */
   allowedActionOrigins?: string[]
+  /** Replaces any of the feed's English text. Keep this object stable between renders. */
+  messages?: Partial<NotificationFeedMessages>
 }
 
-const liveStatusLabels: Record<LiveStatus, string> = {
-  connecting: "Connecting to live updates",
-  synchronizing: "Syncing live updates",
-  live: "Live updates on",
-  offline: "Live updates temporarily offline",
-  expired: "Notification session expired or unavailable. Sign in to reconnect.",
-}
+const liveStatusMessages = {
+  connecting: "liveConnecting",
+  synchronizing: "liveSynchronizing",
+  live: "liveOn",
+  offline: "liveOffline",
+  expired: "liveExpired",
+} as const satisfies Record<LiveStatus, keyof NotificationFeedMessages>
 
 const panelWidth = 420
 const panelHeight = 400
@@ -100,10 +103,12 @@ function NotificationFeed({
   realtime = true,
   enabled = true,
   allowedActionOrigins,
+  messages: hostMessages,
 }: NotificationFeedProps) {
   if (realtime && (baseUrl === undefined) !== (socketUrl === undefined)) {
     throw new Error("Sendify: self-hosting needs both baseUrl and socketUrl. Pass realtime={false} for a history-only feed")
   }
+  const messages = useMemo(() => resolveMessages(hostMessages), [hostMessages])
   const [isCardOpen, setIsCardOpen] = useState(false)
   const panelId = useId()
   const anchorRef = useRef<HTMLDivElement>(null)
@@ -159,7 +164,7 @@ function NotificationFeed({
     ? error === sessionUnavailable ? "expired" : socketStatus
     : null
   const liveAnnouncement = isCardOpen && (liveStatus === "offline" || liveStatus === "expired")
-    ? liveStatusLabels[liveStatus]
+    ? messages[liveStatusMessages[liveStatus]]
     : null
 
   const reconnect = useNotificationSocket({
@@ -177,7 +182,7 @@ function NotificationFeed({
   }, [reconnect, refetch])
 
   const returnToNewest = useCallback(() => {
-    const region = panelRef.current?.querySelector<HTMLElement>('[aria-label="Notifications list"]')
+    const region = panelRef.current?.querySelector<HTMLElement>("[data-sendify-list]")
     if (region) {
       region.focus({ preventScroll: true })
       region.scrollTop = 0
@@ -315,7 +320,7 @@ function NotificationFeed({
   if (isLoading && !hasLoadedHistory) {
     cardContent = <LoadingState theme={currentTheme} />
   } else if (error && (error === sessionUnavailable || notifications.length === 0)) {
-    cardContent = <ErrorState theme={currentTheme} message={error} onRetry={retry} />
+    cardContent = <ErrorState theme={currentTheme} message={messages[error]} onRetry={retry} />
   } else if (notifications.length === 0 && !nextCursor) {
     cardContent = <EmptyState theme={currentTheme} />
   } else {
@@ -341,160 +346,162 @@ function NotificationFeed({
     ? { ...styles.title, ...forcedColorTextFallback, margin: 0, textAlign: "start" as const, overflowWrap: "anywhere" as const }
     : { ...styles.title, margin: 0, textAlign: "start" as const, overflowWrap: "anywhere" as const }
 
-  const initialLoadStatus = isLoading ? loadingNotificationsMessage : error
+  const initialLoadStatus = isLoading ? messages.loading : error && messages[error]
   const loadingStatus = isCardOpen && !hasLoadedHistory ? initialLoadStatus : null
 
   return (
-    <div
-      ref={anchorRef}
-      style={{ position: "relative", display: "inline-block" }}
-      onKeyDown={(event) => {
-        if (!isCardOpen || event.key !== "Escape" || event.defaultPrevented) return
-        event.preventDefault()
-        event.stopPropagation()
-        closeAndFocusBell()
-      }}
-    >
-      <span role="status" style={visuallyHidden}>{loadingStatus}</span>
-      <span role="status" aria-label="Live notification connection" style={visuallyHidden}>
-        {liveAnnouncement}
-      </span>
-
-      <BellIcon
-        count={notifications.length}
-        theme={currentTheme}
-        expanded={isCardOpen}
-        panelId={panelId}
-        buttonRef={bellRef}
-        onClick={toggleCard}
-      />
-
+    <MessagesContext.Provider value={messages}>
       <div
-        ref={panelRef}
-        id={panelId}
-        role="dialog"
-        aria-label="Notifications"
-        aria-hidden={!isCardOpen}
-        popover="manual"
-        style={{
-          position: "fixed",
-          inset: "auto",
-          zIndex: 1000,
-          margin: 0,
-          padding: 0,
-          border: 0,
-          overflow: "visible",
-          background: "transparent",
-          color: "inherit",
-          pointerEvents: isCardOpen ? "auto" : "none",
+        ref={anchorRef}
+        style={{ position: "relative", display: "inline-block" }}
+        onKeyDown={(event) => {
+          if (!isCardOpen || event.key !== "Escape" || event.defaultPrevented) return
+          event.preventDefault()
+          event.stopPropagation()
+          closeAndFocusBell()
         }}
       >
-        <AnimatePresence onExitComplete={hideExitedPanel}>
-          {isCardOpen && (
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={prefersReducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.95 }}
-              transition={prefersReducedMotion
-                ? { duration: 0 }
-                : {
-                  duration: 0.4,
-                  type: "spring",
-                  stiffness: 300,
-                  damping: 25,
-                }}
-              style={{
-                boxSizing: "border-box",
-                width: "100%",
-                height: "100%",
-                background: styles.card.background,
-                borderRadius: styles.card.borderRadius,
-                boxShadow: styles.card.boxShadow,
-                padding: tokens.spacing.xl,
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                border: styles.card.border,
-                backdropFilter: "blur(12px)",
-                WebkitBackdropFilter: "blur(12px)",
-              }}
-            >
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.sm, marginBottom: tokens.spacing.md }}>
-                <h2 ref={headingRef} tabIndex={-1} style={titleStyle}>Notifications</h2>
-                <button
-                  type="button"
-                  aria-label="Close notifications"
-                  onClick={closeAndFocusBell}
-                  onFocus={(event) => {
-                    event.currentTarget.style.outline = forcedColors ? "2px solid Highlight" : styles.focusRing.outline
-                    event.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
-                  }}
-                  onBlur={(event) => {
-                    event.currentTarget.style.outline = ""
-                    event.currentTarget.style.outlineOffset = ""
-                  }}
-                  style={{
-                    display: "grid",
-                    placeItems: "center",
-                    flexShrink: 0,
-                    width: "32px",
-                    height: "32px",
-                    border: styles.card.border,
-                    borderRadius: tokens.radius.button,
-                    background: styles.bellIcon.background,
-                    color: styles.notificationText.color,
-                    cursor: "pointer",
-                  }}
-                >
-                  <X size={16} aria-hidden="true" />
-                </button>
-              </div>
-              {liveStatus && (
-                <div style={styles.syncNotice}>
-                  <span style={{ overflowWrap: "anywhere" }}>{liveStatusLabels[liveStatus]}</span>
-                  {(liveStatus === "offline" || liveStatus === "expired") && !error && (
-                    <button type="button" onClick={reconnect} style={styles.syncRetryButton}>
-                      Reconnect live updates
-                    </button>
-                  )}
-                </div>
-              )}
-              {dismissalError && <p role="alert" style={{ color: styles.errorMessage.color }}>{dismissalError}</p>}
+        <span role="status" style={visuallyHidden}>{loadingStatus}</span>
+        <span role="status" aria-label={messages.connectionRegion} style={visuallyHidden}>
+          {liveAnnouncement}
+        </span>
 
-              <div
-                aria-busy={isLoading}
+        <BellIcon
+          count={notifications.length}
+          theme={currentTheme}
+          expanded={isCardOpen}
+          panelId={panelId}
+          buttonRef={bellRef}
+          onClick={toggleCard}
+        />
+
+        <div
+          ref={panelRef}
+          id={panelId}
+          role="dialog"
+          aria-label={messages.title}
+          aria-hidden={!isCardOpen}
+          popover="manual"
+          style={{
+            position: "fixed",
+            inset: "auto",
+            zIndex: 1000,
+            margin: 0,
+            padding: 0,
+            border: 0,
+            overflow: "visible",
+            background: "transparent",
+            color: "inherit",
+            pointerEvents: isCardOpen ? "auto" : "none",
+          }}
+        >
+          <AnimatePresence onExitComplete={hideExitedPanel}>
+            {isCardOpen && (
+              <motion.div
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.95 }}
+                transition={prefersReducedMotion
+                  ? { duration: 0 }
+                  : {
+                    duration: 0.4,
+                    type: "spring",
+                    stiffness: 300,
+                    damping: 25,
+                  }}
                 style={{
+                  boxSizing: "border-box",
+                  width: "100%",
+                  height: "100%",
+                  background: styles.card.background,
+                  borderRadius: styles.card.borderRadius,
+                  boxShadow: styles.card.boxShadow,
+                  padding: tokens.spacing.xl,
                   display: "flex",
                   flexDirection: "column",
-                  flex: "1 1 0",
-                  minHeight: 0,
-                  overflow: "hidden",
-                  position: "relative",
+                  justifyContent: "space-between",
+                  border: styles.card.border,
+                  backdropFilter: "blur(12px)",
+                  WebkitBackdropFilter: "blur(12px)",
                 }}
               >
-                {syncFailed && (
-                  <div role="status" style={styles.syncNotice}>
-                    <span style={{ overflowWrap: "anywhere" }}>{error}</span>
-                    <button type="button" aria-label="Retry loading notifications" onClick={retry} style={styles.syncRetryButton}>
-                      Retry
-                    </button>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: tokens.spacing.sm, marginBottom: tokens.spacing.md }}>
+                  <h2 ref={headingRef} tabIndex={-1} style={titleStyle}>{messages.title}</h2>
+                  <button
+                    type="button"
+                    aria-label={messages.close}
+                    onClick={closeAndFocusBell}
+                    onFocus={(event) => {
+                      event.currentTarget.style.outline = forcedColors ? "2px solid Highlight" : styles.focusRing.outline
+                      event.currentTarget.style.outlineOffset = styles.focusRing.outlineOffset
+                    }}
+                    onBlur={(event) => {
+                      event.currentTarget.style.outline = ""
+                      event.currentTarget.style.outlineOffset = ""
+                    }}
+                    style={{
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                      width: "32px",
+                      height: "32px",
+                      border: styles.card.border,
+                      borderRadius: tokens.radius.button,
+                      background: styles.bellIcon.background,
+                      color: styles.notificationText.color,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                {liveStatus && (
+                  <div style={styles.syncNotice}>
+                    <span style={{ overflowWrap: "anywhere" }}>{messages[liveStatusMessages[liveStatus]]}</span>
+                    {(liveStatus === "offline" || liveStatus === "expired") && !error && (
+                      <button type="button" onClick={reconnect} style={styles.syncRetryButton}>
+                        {messages.reconnect}
+                      </button>
+                    )}
                   </div>
                 )}
-                {cardContent}
-              </div>
+                {dismissalError && <p role="alert" style={{ color: styles.errorMessage.color }}>{messages[dismissalError]}</p>}
 
-              <FeedFooter theme={currentTheme} />
-            </motion.div>
-          )}
-        </AnimatePresence>
+                <div
+                  aria-busy={isLoading}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    flex: "1 1 0",
+                    minHeight: 0,
+                    overflow: "hidden",
+                    position: "relative",
+                  }}
+                >
+                  {syncFailed && error && (
+                    <div role="status" style={styles.syncNotice}>
+                      <span style={{ overflowWrap: "anywhere" }}>{messages[error]}</span>
+                      <button type="button" aria-label={messages.retryLabel} onClick={retry} style={styles.syncRetryButton}>
+                        {messages.retry}
+                      </button>
+                    </div>
+                  )}
+                  {cardContent}
+                </div>
+
+                <FeedFooter theme={currentTheme} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <NotificationAnnouncements
+          source={source}
+          liveArrivalCount={liveArrivalCount}
+          enabled={source.enabled && error !== sessionUnavailable}
+        />
       </div>
-
-      <NotificationAnnouncements
-        source={source}
-        liveArrivalCount={liveArrivalCount}
-        enabled={source.enabled && error !== sessionUnavailable}
-      />
-    </div>
+    </MessagesContext.Provider>
   )
 }
 

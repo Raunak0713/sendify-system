@@ -190,3 +190,35 @@ for (const { theme, reducedMotion, titleColor } of narrowScenarios) {
     await expect(submissions).toHaveText("1")
   })
 }
+
+test("the packed feed shows host translations in a right-to-left page", async ({ page }) => {
+  await page.route("**/api/v1/get-notifications", (route) => route.fulfill({
+    json: {
+      success: true,
+      notifications: [1, 2, 3].map((id) => ({
+        _id: `row-${id}`,
+        content: `تم شحن الطلب ${id}`,
+        buttonText: "عرض",
+        buttonUrl: "https://example.test/orders",
+      })),
+    },
+  }))
+  await page.goto("/")
+  await page.getByRole("button", { name: "Switch to Arabic" }).click()
+  const bell = page.getByRole("button", { name: "الإشعارات (3 إشعارات)" })
+  await bell.click()
+
+  const dialog = page.getByRole("dialog", { name: "الإشعارات" })
+  await expect(dialog).toBeInViewport({ ratio: fullViewportRatio })
+  await expect(dialog.getByRole("link", { name: "عرض: تم شحن الطلب 2 (يفتح في علامة تبويب جديدة)" })).toBeVisible()
+  const row = dialog.getByRole("listitem").filter({ hasText: "تم شحن الطلب 1" })
+  const dismiss = row.getByRole("button", { name: "إخفاء الإشعار: تم شحن الطلب 1" })
+  const text = row.getByText("تم شحن الطلب 1", { exact: true })
+  await expect(row).toHaveCSS("border-right-width", "3px")
+  expect((await dismiss.boundingBox()).x).toBeLessThan((await text.boundingBox()).x)
+  const badge = await bell.getByText("3").boundingBox()
+  const bellBox = await bell.boundingBox()
+  expect(badge.x).toBeLessThan(bellBox.x)
+  // Messages the host leaves out keep their English default.
+  await expect(dialog.getByRole("button", { name: "Close notifications" })).toBeVisible()
+})

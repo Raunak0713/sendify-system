@@ -3,6 +3,7 @@
 import { BellIcon } from "lucide-react"
 import { motion } from "framer-motion"
 import { usePrefersReducedMotion } from "../hooks/useMediaPreference"
+import { useMessages } from "../messages"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 
@@ -12,6 +13,7 @@ type EmptyStateProps = {
 
 export function EmptyState({ theme }: EmptyStateProps) {
   const styles = createStyles(theme)
+  const messages = useMessages()
   const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
@@ -82,10 +84,10 @@ export function EmptyState({ theme }: EmptyStateProps) {
       </div>
 
       <p style={{ ...styles.emptyTitle, margin: 0 }}>
-        No notifications yet
+        {messages.emptyTitle}
       </p>
       <p style={{ ...styles.emptySubtitle, margin: 0 }}>
-        We&apos;ll notify you when something magical happens
+        {messages.emptyDescription}
       </p>
     </div>
   )

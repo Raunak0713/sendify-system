@@ -3,6 +3,7 @@
 import { Component, createRef, type FocusEvent, type HTMLAttributes } from "react"
 import { AnimatePresence } from "framer-motion"
 import { NotificationItem } from "./NotificationItem"
+import { useMessages, type FeedError } from "../messages"
 import { createStyles, tokens, type Theme } from "../styles"
 import type { NotificationPayload } from "../types"
 
@@ -69,7 +70,7 @@ type NotificationListProps = {
   returnToNewest?: () => void
   reducedMotion: boolean
   isLoadingMore: boolean
-  historyPageError: string | null
+  historyPageError: FeedError | null
 }
 
 export function NotificationList({
@@ -84,6 +85,7 @@ export function NotificationList({
   isLoadingMore,
   historyPageError,
 }: NotificationListProps) {
+  const messages = useMessages()
   const { footer, retryButton } = createStyles(theme)
   const animateRows = !reducedMotion && notifications.length <= animatedRowLimit
   const pageButton = {
@@ -97,7 +99,8 @@ export function NotificationList({
     <ScrollAnchoredRegion
       notifications={notifications}
       role="region"
-      aria-label="Notifications list"
+      data-sendify-list
+      aria-label={messages.listRegion}
       tabIndex={0}
       onFocus={keepFocusedControlVisible}
       style={{
@@ -117,12 +120,12 @@ export function NotificationList({
     >
       {returnToNewest && (
         <button type="button" onClick={returnToNewest} style={pageButton}>
-          Back to newest notifications
+          {messages.backToNewest}
         </button>
       )}
       <ul
         role="list"
-        aria-label="Notifications"
+        aria-label={messages.title}
         style={{
           display: "flex",
           flexDirection: "column",
@@ -146,7 +149,7 @@ export function NotificationList({
           ))}
         </AnimatePresence>
       </ul>
-      {historyPageError && <p role="alert">{historyPageError}</p>}
+      {historyPageError && <p role="alert">{messages[historyPageError]}</p>}
       {loadOlder && (
         <button
           type="button"
@@ -154,7 +157,7 @@ export function NotificationList({
           onClick={loadOlder}
           style={pageButton}
         >
-          {isLoadingMore ? "Loading older notifications…" : "Load older notifications"}
+          {isLoadingMore ? messages.loadingOlder : messages.loadOlder}
         </button>
       )}
     </ScrollAnchoredRegion>

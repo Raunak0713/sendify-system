@@ -8,7 +8,7 @@ export type RecipientSession = {
 
 export type RecipientSessionProvider = () => Promise<RecipientSession | null>
 
-export const sessionUnavailable = "Your notification session is unavailable or expired."
+export const sessionUnavailable = "sessionUnavailable"
 
 export function createRecipientSessionSource(
   provider?: RecipientSessionProvider,

@@ -3,6 +3,7 @@
 import { ExternalLink, XIcon } from "lucide-react"
 import { memo } from "react"
 import { motion } from "framer-motion"
+import { useMessages } from "../messages"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 import type { NotificationPayload } from "../types"
@@ -68,6 +69,7 @@ export const NotificationItem = memo(function NotificationItem({
   allowedActionOrigins,
 }: NotificationItemProps) {
   const styles = createStyles(theme)
+  const messages = useMessages()
   const action = getNotificationAction(notification, allowedActionOrigins)
   const context = rowContext(notification.content)
 
@@ -104,7 +106,7 @@ export const NotificationItem = memo(function NotificationItem({
         flexDirection: "column",
         gap: tokens.spacing.sm,
         border: styles.notificationItem.border,
-        borderLeft: "3px solid #FF4D00",
+        borderInlineStart: "3px solid #FF4D00",
       }}
     >
       <div
@@ -131,7 +133,7 @@ export const NotificationItem = memo(function NotificationItem({
         </p>
         <motion.button
           type="button"
-          aria-label={`Dismiss notification: ${context}`}
+          aria-label={messages.dismiss({ content: context })}
           aria-busy={dismissing}
           data-sendify-dismiss={notification.notificationId}
           style={{
@@ -175,7 +177,7 @@ export const NotificationItem = memo(function NotificationItem({
           href={action.href}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`${action.label}: ${context} (opens in a new tab)`}
+          aria-label={messages.openAction({ label: action.label, content: context })}
           style={{
             display: "inline-block",
             padding: `${tokens.spacing.sm} ${tokens.spacing.lg}`,

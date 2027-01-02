@@ -3,6 +3,7 @@
 import { useState, useEffect, type Ref } from "react"
 import { BellIcon as Bell } from "lucide-react"
 import { motion } from "framer-motion"
+import { useMessages } from "../messages"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 
@@ -15,11 +16,9 @@ type BellIconProps = {
   onClick: () => void
 }
 
-const countFormat = new Intl.NumberFormat("en")
-const countPlural = new Intl.PluralRules("en")
-
 export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }: BellIconProps) {
   const styles = createStyles(theme)
+  const messages = useMessages()
   const [prevCount, setPrevCount] = useState(count)
 
   useEffect(() => {
@@ -27,13 +26,12 @@ export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }
   }, [count])
 
   const justIncreased = count > prevCount
-  const countNoun = countPlural.select(count) === "one" ? "notification" : "notifications"
 
   return (
     <motion.button
       ref={buttonRef}
       type="button"
-      aria-label={`Notifications (${countFormat.format(count)} ${countNoun})`}
+      aria-label={messages.bell(count)}
       aria-expanded={expanded}
       aria-controls={panelId}
       onKeyDown={(event) => {
@@ -90,8 +88,10 @@ export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }
           style={{
             position: "absolute",
             top: "-5px",
-            right: "-5px",
-            width: "20px",
+            insetInlineEnd: "-5px",
+            boxSizing: "border-box",
+            minWidth: "20px",
+            padding: "0 2px",
             height: "20px",
             background: styles.badge.background,
             borderRadius: tokens.radius.pill,
@@ -105,7 +105,7 @@ export function BellIcon({ count, theme, expanded, panelId, buttonRef, onClick }
             boxShadow: styles.badge.boxShadow,
           }}
         >
-          {count > 9 ? "9+" : count}
+          {messages.badge(count)}
         </motion.span>
       )}
     </motion.button>

@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion"
 import { usePrefersReducedMotion } from "../hooks/useMediaPreference"
+import { useMessages } from "../messages"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 
@@ -9,12 +10,11 @@ type LoadingStateProps = {
   theme: Theme
 }
 
-export const loadingNotificationsMessage = "Loading notifications…"
-
 const skeletonWidths = ["75%", "90%", "60%"]
 
 export function LoadingState({ theme }: LoadingStateProps) {
   const styles = createStyles(theme)
+  const messages = useMessages()
   const prefersReducedMotion = usePrefersReducedMotion()
 
   return (
@@ -51,7 +51,7 @@ export function LoadingState({ theme }: LoadingStateProps) {
         }}
       />
 
-      <p style={{ ...styles.emptyTitle, margin: 0 }}>{loadingNotificationsMessage}</p>
+      <p style={{ ...styles.emptyTitle, margin: 0 }}>{messages.loading}</p>
 
       {/* Skeleton bars */}
       <div

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useMessages } from "../messages"
 import type { RecipientSessionSource } from "../recipientSession"
 import { visuallyHidden } from "../styles"
 
@@ -13,6 +14,7 @@ type Props = {
 }
 
 export function NotificationAnnouncements({ source, enabled, liveArrivalCount }: Props) {
+  const messages = useMessages()
   const batch = useMemo(() => ({
     announcedThrough: 0,
     receivedThrough: 0,
@@ -41,10 +43,10 @@ export function NotificationAnnouncements({ source, enabled, liveArrivalCount }:
   }, [batch, enabled, liveArrivalCount])
 
   return (
-    <div role="status" aria-label="Incoming notifications" aria-atomic="true" style={visuallyHidden}>
+    <div role="status" aria-label={messages.arrivalsRegion} aria-atomic="true" style={visuallyHidden}>
       {announcement?.batch === batch && (
         <span key={announcement.receivedThrough}>
-          {announcement.count === 1 ? "New notification" : `${announcement.count} new notifications`}
+          {messages.arrivals(announcement.count)}
         </span>
       )}
     </div>

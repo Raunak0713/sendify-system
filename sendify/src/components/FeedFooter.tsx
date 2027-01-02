@@ -1,6 +1,7 @@
 "use client"
 
 import { useForcedColors } from "../hooks/useMediaPreference"
+import { useMessages } from "../messages"
 import type { Theme } from "../styles"
 import { createStyles, forcedColorTextFallback, tokens } from "../styles"
 
@@ -10,6 +11,7 @@ type FeedFooterProps = {
 
 export function FeedFooter({ theme }: FeedFooterProps) {
   const styles = createStyles(theme)
+  const [before, after] = useMessages().footer.split("{brand}", 2)
   const forcedColors = useForcedColors()
 
   return (
@@ -24,10 +26,11 @@ export function FeedFooter({ theme }: FeedFooterProps) {
         flexShrink: 0,
       }}
     >
-      Powered with{" "}
+      {before}
       <span style={forcedColors ? { ...styles.footerHighlight, ...forcedColorTextFallback } : styles.footerHighlight}>
         Sendify
       </span>
+      {after}
     </div>
   )
 }

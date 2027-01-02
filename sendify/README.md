@@ -152,6 +152,43 @@ For cross-origin self-hosting, allow your application's origin and the `Authoriz
 | `realtime` | `boolean` | `true` | Set `false` for a history-only feed with no relay connection |
 | `enabled` | `boolean` | `true` | Set `false` to suspend history and relay traffic until the host is ready |
 | `allowedActionOrigins` | `string[]` | any HTTPS origin | Restrict notification action links to the listed HTTPS origins |
+| `messages` | `Partial<NotificationFeedMessages>` | English text | Replaces any of the feed's visible and screen reader text |
+
+### Translating the feed
+
+Pass `messages` to replace the feed's English text. Any message you leave out keeps its English default, so cover every key before you ship a language.
+
+```tsx
+import { NotificationFeed, type NotificationFeedMessages } from "sendify/client"
+
+// Keep this outside the component so the feed doesn't rebuild its text on every render.
+const plurals = new Intl.PluralRules("pl")
+const nouns = { zero: "powiadomień", one: "powiadomienie", two: "powiadomienia", few: "powiadomienia", many: "powiadomień", other: "powiadomienia" }
+
+const polish: Partial<NotificationFeedMessages> = {
+  title: "Powiadomienia",
+  bell: (count) => `Powiadomienia (${count} ${nouns[plurals.select(count)]})`,
+  dismiss: ({ content }) => `Odrzuć powiadomienie: ${content}`,
+  openAction: ({ label, content }) => `${label}: ${content} (otwiera się w nowej karcie)`,
+}
+
+<NotificationFeed messages={polish} /* … */ />
+```
+
+| Messages | Where they appear |
+|---|---|
+| `title`, `bell(count)`, `badge(count)`, `close`, `listRegion` | Bell and panel |
+| `loading`, `emptyTitle`, `emptyDescription`, `errorTitle`, `retry`, `retryLabel` | Loading, empty, and error states |
+| `dismiss({ content })`, `openAction({ label, content })` | Accessible names of row controls. Start `openAction` with `label`, which is the visible text |
+| `loadOlder`, `loadingOlder`, `backToNewest` | History controls |
+| `arrivals(count)`, `arrivalsRegion`, `connectionRegion` | Screen reader announcements |
+| `liveConnecting`, `liveSynchronizing`, `liveOn`, `liveOffline`, `liveExpired`, `reconnect` | Live connection status |
+| `sessionUnavailable`, `historyFailed`, `historyTimedOut`, `olderHistoryFailed`, `olderHistoryTimedOut`, `dismissalFailed`, `dismissalTimedOut` | Errors |
+| `footer` | Footer text, with `{brand}` where the Sendify name goes |
+
+Messages that take a `count` are functions, so use `Intl.PluralRules` for languages with more than two plural forms. The defaults use one form for 1 and another for every other number. The badge shows `9+` above 9 by default.
+
+The feed follows the text direction of the element around it. In a `dir="rtl"` page, `align="start"` lines the panel up with the bell's right edge, and the badge and row controls switch sides. Notification text and action labels come from your sends, so translate those before sending.
 
 ### Destinations and data
 

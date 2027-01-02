@@ -2,6 +2,7 @@
 
 import { AlertCircle } from "lucide-react"
 import { motion } from "framer-motion"
+import { useMessages } from "../messages"
 import type { Theme } from "../styles"
 import { createStyles, tokens } from "../styles"
 
@@ -13,6 +14,7 @@ type ErrorStateProps = {
 
 export function ErrorState({ theme, message, onRetry }: ErrorStateProps) {
   const styles = createStyles(theme)
+  const messages = useMessages()
 
   return (
     <motion.div
@@ -46,14 +48,14 @@ export function ErrorState({ theme, message, onRetry }: ErrorStateProps) {
       </motion.div>
 
       <p style={{ ...styles.errorTitle, margin: 0 }}>
-        Failed to load notifications
+        {messages.errorTitle}
       </p>
 
       <p style={{ ...styles.errorMessage, margin: 0 }}>{message}</p>
 
       <motion.button
         type="button"
-        aria-label="Retry loading notifications"
+        aria-label={messages.retryLabel}
         onClick={onRetry}
         style={{
           padding: `${tokens.spacing.sm} ${tokens.spacing.xl}`,
@@ -76,7 +78,7 @@ export function ErrorState({ theme, message, onRetry }: ErrorStateProps) {
           e.currentTarget.style.outlineOffset = ""
         }}
       >
-        Retry
+        {messages.retry}
       </motion.button>
     </motion.div>
   )

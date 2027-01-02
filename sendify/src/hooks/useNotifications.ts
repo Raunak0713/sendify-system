@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react"
 import { compareNotifications, parseHistoryPage, type OrderedNotification } from "../payloads"
+import type { FeedError } from "../messages"
 import { sessionUnavailable, type RecipientSessionSource } from "../recipientSession"
 import { RequestInterrupted, withRequestDeadline } from "../requestDeadline"
 
@@ -19,9 +20,9 @@ type FeedState = {
   historyOrder: string[]
   browsingOlder: boolean
   isLoadingMore: boolean
-  historyPageError: string | null
-  error: string | null
-  dismissalError: string | null
+  historyPageError: FeedError | null
+  error: FeedError | null
+  dismissalError: FeedError | null
   dismissing: string[]
 }
 
@@ -289,11 +290,11 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
         const timedOut = error instanceof RequestInterrupted && error.kind === "timeout"
         update((previous) => loadingOlder
           ? { ...previous, isLoadingMore: false, historyPageError: timedOut
-            ? "Loading older notifications timed out. Please try again."
-            : "Unable to load older notifications. Please try again." }
+            ? "olderHistoryTimedOut"
+            : "olderHistoryFailed" }
           : { ...previous, isLoading: false, error: timedOut
-            ? "Loading notifications timed out. Please try again."
-            : "Unable to load notifications. Please try again." })
+            ? "historyTimedOut"
+            : "historyFailed" })
       }
     } finally {
       if (network.history === request) {
@@ -398,8 +399,8 @@ export function useNotifications(source: RecipientSessionSource, apiBase: string
           ...previous,
           dismissing: previous.dismissing.filter((id) => id !== notificationId),
           dismissalError: timedOut
-            ? "Confirmation timed out. Try dismissing again or reload to check."
-            : "Unable to dismiss the notification. Please try again.",
+            ? "dismissalTimedOut"
+            : "dismissalFailed",
         }))
       }
       return false
