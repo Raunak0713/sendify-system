@@ -14,14 +14,16 @@ While history loads, the panel shows **Loading notifications…** and placeholde
 
 ## No notifications
 
-A new account sees **No notifications yet**. **Live updates on** means that the next notification appears without a reload.
+A new account sees **No notifications yet**. While the feed is connected, the next notification appears without a reload. The feed shows a connection message only when live updates stop.
 
 <img className="block dark:hidden" src="/images/feed/empty-light.png" alt="The open panel with a message that there are no notifications yet." width="452" />
 <img className="hidden dark:block" src="/images/feed/empty-dark.png" alt="The open panel with a message that there are no notifications yet." width="452" />
 
 ## With notifications
 
-The newest notification comes first. Each one has a dismiss button, and a notification with a link also shows its button text. The bell shows the count.
+The newest notification comes first. Each one shows when it was sent and has a dismiss button, and a notification with a link also shows its button text. The bell shows the count.
+
+A notification that arrives while the page is open has a green background and an orange dot until the user closes the panel. On a phone, the panel slides up from the bottom of the screen, and the user can drag it down to close it.
 
 <img className="block dark:hidden" src="/images/feed/notifications-light.png" alt="The open panel lists three notifications. The newest says that order 1042 has shipped and has a Track order link." width="452" />
 <img className="hidden dark:block" src="/images/feed/notifications-dark.png" alt="The open panel lists three notifications. The newest says that order 1042 has shipped and has a Track order link." width="452" />
@@ -57,4 +59,4 @@ When your callback returns `null` or the session is refused, the feed removes it
 | Every other word in the panel, in any language | The feed in English, unless you pass [`messages`](/component#translate-the-feed) |
 | Signing in again after a session expires | Your app. The feed only asks for it. |
 | Logging a failure | Your app, with [`onError`](/component#record-failures) |
-| Panel size, icons, animation, and the footer | The feed |
+| Colors, panel size, icons, animation, and the footer | The feed |
