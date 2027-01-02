@@ -34,7 +34,7 @@ it("clears the previous account's rows, count, and errors as soon as the identit
   expect(await screen.findByText("First account row")).toBeDefined()
   expect(screen.getByRole("button", { name: "Notifications (2 notifications)" })).toBeDefined()
 
-  fireEvent.click(screen.getAllByRole("button", { name: "Dismiss notification" })[0])
+  fireEvent.click(screen.getAllByRole("button", { name: /^Dismiss notification: / })[0])
   expect((await screen.findByRole("alert")).textContent).toContain("Unable to dismiss")
 
   await act(async () => {
@@ -47,7 +47,7 @@ it("clears the previous account's rows, count, and errors as soon as the identit
   expect(screen.queryByText("First account row")).toBeNull()
   expect(screen.queryByText("Second account row")).toBeNull()
   expect(screen.queryByRole("alert")).toBeNull()
-  expect(screen.queryByRole("button", { name: "Dismiss notification" })).toBeNull()
+  expect(screen.queryByRole("button", { name: /^Dismiss notification: / })).toBeNull()
 
   await act(async () => {
     finishSecondAccount(Response.json({

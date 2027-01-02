@@ -95,6 +95,8 @@ The feed shows live connection status when realtime is enabled. It waits for the
 
 Dismissal is scoped to the recipient, not a global delete: the row is removed only after `POST /api/v1/delete-notifications` confirms the recipient-scoped dismissal. A denied or offline request keeps the row and shows a retryable message, and other recipients and projects keep their own view.
 
+Every dismiss button and action link names its notification for screen readers, such as “View: Order 41 shipped (opens in a new tab)”. Action links always open a new tab and show an external-link icon.
+
 Each authorized tab or device for the same project and recipient can receive live offers independently. The bell count is local to the current feed window. A successful dismissal updates that feed and the recipient’s durable history. Other tabs and devices reflect the dismissal when they next reload or reconcile their history.
 
 The feed requests a session when it mounts, when the current session expires, and when the live connection reconnects. If Sendify rejects a session, the feed retries once with a fresh session. If the provider returns `null` or Sendify rejects the replacement, the feed clears its private notifications and displays a retryable session message. Unmount the feed or remove `getRecipientSession` on sign-out. Keep the provider callback stable while the project and user are unchanged. Render with `enabled={false}` while consent or sign-in is pending: the feed then makes no history or relay requests until `enabled` becomes `true`.

@@ -40,7 +40,7 @@ it("dismisses once per activation, marks the row busy, and focuses the neighbour
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
     expect(await screen.findByText("Content for second")).toBeDefined()
 
-    const dismissSecond = screen.getAllByRole("button", { name: "Dismiss notification" })[1]
+    const dismissSecond = screen.getAllByRole("button", { name: /^Dismiss notification: / })[1]
     fireEvent.click(dismissSecond)
     await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
     fireEvent.click(dismissSecond)
@@ -52,7 +52,7 @@ it("dismisses once per activation, marks the row busy, and focuses the neighbour
 
     await act(async () => finishDismissal(Response.json({ success: true })))
     await waitFor(() => expect(screen.queryByText("Content for second")).toBeNull())
-    const remaining = screen.getAllByRole("button", { name: "Dismiss notification" })
+    const remaining = screen.getAllByRole("button", { name: /^Dismiss notification: / })
     expect(remaining).toHaveLength(2)
     expect(document.activeElement).toBe(remaining[1])
     expect(remaining[1].closest("li")?.textContent).toContain("Content for third")
@@ -90,7 +90,7 @@ it.each([
 
     const view = await openFeed()
 
-    const dismissFirst = screen.getAllByRole("button", { name: "Dismiss notification" })[0]
+    const dismissFirst = screen.getAllByRole("button", { name: /^Dismiss notification: / })[0]
     dismissFirst.focus()
     fireEvent.click(dismissFirst)
 
@@ -138,7 +138,7 @@ it("moves focus to the panel heading when the last row is dismissed", async () =
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
     expect(await screen.findByText("Content for only")).toBeDefined()
 
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Dismiss notification: / }))
     await waitFor(() => expect(screen.queryByText("Content for only")).toBeNull())
 
     const heading = within(screen.getByRole("dialog")).getByRole("heading", { name: "Notifications" })

@@ -23,7 +23,7 @@ it("wraps long unbroken content without letting the row control shrink", () => {
   expect(message.style.overflowWrap).toBe("anywhere")
   expect(message.style.wordBreak).toBe("break-word")
 
-  const dismiss = screen.getByRole("button", { name: "Dismiss notification" })
+  const dismiss = screen.getByRole("button", { name: /^Dismiss notification: / })
   expect(dismiss.style.flexShrink).toBe("0")
   expect(dismiss.style.minWidth).toBe("30px")
   expect(dismiss.style.minHeight).toBe("30px")
@@ -42,7 +42,7 @@ it("keeps a localized action label inside the row width", () => {
     />,
   )
 
-  const action = screen.getByRole("link", { name: "عرض التفاصيل الكاملة" })
+  const action = screen.getByRole("link", { name: /^عرض التفاصيل الكاملة: / })
   expect(action.style.maxWidth).toBe("100%")
   expect(action.style.overflowWrap).toBe("anywhere")
   expect(action.style.whiteSpace).toBe("normal")

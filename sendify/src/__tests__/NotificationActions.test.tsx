@@ -26,7 +26,7 @@ it("renders an approved HTTPS action with new-tab protections", () => {
       }}
     />,
   )
-  const link = screen.getByRole("link", { name: "Open dashboard" })
+  const link = screen.getByRole("link", { name: "Open dashboard: Row content (opens in a new tab)" })
   expect(link.getAttribute("href")).toBe("https://app.example.test/details")
   expect(link.getAttribute("target")).toBe("_blank")
   expect(link.getAttribute("rel")).toBe("noopener noreferrer")
@@ -48,6 +48,31 @@ it.each([
   )
   expect(screen.queryByRole("link")).toBeNull()
   expect(screen.getByText("Blocked").tagName).toBe("SPAN")
+})
+
+it("names the notification in repeated controls and announces the new tab", () => {
+  const long = "🎉".repeat(80)
+  render(
+    <ul>
+      {[["first", "Order 41 shipped"], ["second", "Order 42\n shipped"], ["third", long]].map(([notificationId, content]) => (
+        <NotificationItem
+          {...base}
+          key={notificationId}
+          notification={{ notificationId, content, buttonText: "View", buttonUrl: "https://app.example.test/orders" }}
+        />
+      ))}
+    </ul>,
+  )
+  const contexts = ["Order 41 shipped", "Order 42 shipped", `${"🎉".repeat(60)}…`]
+  expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label")))
+    .toEqual(contexts.map((context) => `Dismiss notification: ${context}`))
+  const links = screen.getAllByRole("link")
+  expect(links.map((link) => link.getAttribute("aria-label")))
+    .toEqual(contexts.map((context) => `View: ${context} (opens in a new tab)`))
+  for (const link of links) {
+    expect(link.textContent).toBe("View")
+    expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true")
+  }
 })
 
 it("applies host-specific origin restrictions from the feed", async () => {

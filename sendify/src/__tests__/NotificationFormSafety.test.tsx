@@ -40,7 +40,7 @@ it("never submits a host form from the retry or dismissal controls", async () =>
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
     expect(await screen.findByText("Row content")).toBeDefined()
 
-    const dismiss = screen.getByRole("button", { name: "Dismiss notification" })
+    const dismiss = screen.getByRole("button", { name: /^Dismiss notification: / })
     expect(dismiss.getAttribute("type")).toBe("button")
     fireEvent.click(dismiss)
     await waitFor(() => expect(screen.queryByText("Row content")).toBeNull())

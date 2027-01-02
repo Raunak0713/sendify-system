@@ -77,7 +77,7 @@ export function EmptyState({ theme }: EmptyStateProps) {
               ease: "easeInOut",
             }}
         >
-          <BellIcon color="#FF4D00" size={35} />
+          <BellIcon aria-hidden="true" color="#FF4D00" size={35} />
         </motion.div>
       </div>
 

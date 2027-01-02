@@ -41,7 +41,7 @@ it("leaves a row actionable when dismissal confirmation times out", async () => 
   vi.stubGlobal("fetch", fetch)
   render(<NotificationFeed userId="deadline" realtime={false} getRecipientSession={session} />)
   await act(async () => fireEvent.click(screen.getByRole("button", { name: /^notifications/i })))
-  const dismiss = screen.getByRole("button", { name: "Dismiss notification" })
+  const dismiss = screen.getByRole("button", { name: /^Dismiss notification: / })
   fireEvent.click(dismiss)
   await act(async () => vi.advanceTimersByTimeAsync(15_000))
   expect(fetch.mock.calls[1][1].signal?.aborted).toBe(true)

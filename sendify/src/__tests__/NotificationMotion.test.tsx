@@ -76,7 +76,7 @@ it("opens, receives, and dismisses rows immediately with reduced motion enabled"
   await waitFor(() => expect(row?.style.opacity).toBe("1"))
   expect(row?.style.transform ?? "").not.toContain("translateY")
 
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }))
+  fireEvent.click(screen.getByRole("button", { name: /^Dismiss notification: / }))
   await waitFor(() => expect(screen.queryByText("Row content")).toBeNull())
   expect(await screen.findByText("No notifications yet")).toBeDefined()
 })

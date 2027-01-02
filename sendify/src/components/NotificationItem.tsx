@@ -1,6 +1,6 @@
 "use client"
 
-import { XIcon } from "lucide-react"
+import { ExternalLink, XIcon } from "lucide-react"
 import { memo } from "react"
 import { motion } from "framer-motion"
 import type { Theme } from "../styles"
@@ -20,6 +20,17 @@ type NotificationItemProps = {
 type NotificationAction = {
   label: string
   href: string | null
+}
+
+const rowContextLimit = 60
+
+// Lists of buttons and links are read without their row, so each control names
+// its notification. Long messages are cut at a whole character.
+function rowContext(content: string) {
+  const characters = Array.from(content.replace(/\s+/g, " ").trim())
+  return characters.length > rowContextLimit
+    ? `${characters.slice(0, rowContextLimit).join("").trimEnd()}…`
+    : characters.join("")
 }
 
 // Older notifications may predate the write-side action validation, so the
@@ -58,6 +69,7 @@ export const NotificationItem = memo(function NotificationItem({
 }: NotificationItemProps) {
   const styles = createStyles(theme)
   const action = getNotificationAction(notification, allowedActionOrigins)
+  const context = rowContext(notification.content)
 
   return (
     <motion.li
@@ -119,7 +131,7 @@ export const NotificationItem = memo(function NotificationItem({
         </p>
         <motion.button
           type="button"
-          aria-label="Dismiss notification"
+          aria-label={`Dismiss notification: ${context}`}
           aria-busy={dismissing}
           data-sendify-dismiss={notification.notificationId}
           style={{
@@ -155,7 +167,7 @@ export const NotificationItem = memo(function NotificationItem({
           transition={!animateMotion ? { duration: 0 } : { duration: 0.2 }}
           onClick={() => onDelete(notification.notificationId)}
         >
-          <XIcon size={18} />
+          <XIcon size={18} aria-hidden="true" />
         </motion.button>
       </div>
       {action && action.href !== null && (
@@ -163,6 +175,7 @@ export const NotificationItem = memo(function NotificationItem({
           href={action.href}
           target="_blank"
           rel="noopener noreferrer"
+          aria-label={`${action.label}: ${context} (opens in a new tab)`}
           style={{
             display: "inline-block",
             padding: `${tokens.spacing.sm} ${tokens.spacing.lg}`,
@@ -190,6 +203,11 @@ export const NotificationItem = memo(function NotificationItem({
           transition={!animateMotion ? { duration: 0 } : { duration: 0.2 }}
         >
           {action.label}
+          <ExternalLink
+            size={14}
+            aria-hidden="true"
+            style={{ display: "inline-block", marginInlineStart: tokens.spacing.xs, verticalAlign: "-2px" }}
+          />
         </motion.a>
       )}
       {action && action.href === null && (

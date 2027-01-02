@@ -47,7 +47,7 @@ it("keeps the confirmed list, scroll position, and focused control through a rec
     expect(within(list).getAllByRole("listitem")).toHaveLength(2)
 
     const region = screen.getByRole("region", { name: "Notifications list" })
-    const dismissSecond = screen.getAllByRole("button", { name: "Dismiss notification" })[1]
+    const dismissSecond = screen.getAllByRole("button", { name: /^Dismiss notification: / })[1]
     dismissSecond.focus()
     region.scrollTop = 40
 
@@ -82,7 +82,7 @@ it("retains the list and offers a retry when a background refresh fails", async 
     render(<NotificationFeed userId="sync-fixture" getRecipientSession={session} />)
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
     expect(await screen.findByText("Content for first")).toBeDefined()
-    const dismiss = screen.getByRole("button", { name: "Dismiss notification" })
+    const dismiss = screen.getByRole("button", { name: /^Dismiss notification: / })
     dismiss.focus()
 
     await act(async () => { relay.refresh() })
@@ -121,7 +121,7 @@ it.each(["relay first", "history first"])(
 
       const list = await screen.findByRole("list", { name: "Notifications" })
       const rowIds = () => within(list).getAllByRole("listitem").map((row) =>
-        within(row).getByRole("button", { name: "Dismiss notification" }).getAttribute("data-sendify-dismiss"),
+        within(row).getByRole("button", { name: /^Dismiss notification: / }).getAttribute("data-sendify-dismiss"),
       )
       const expected = ["shared", "live-only", "history-only"]
       expect(rowIds()).toEqual(expected)
@@ -156,7 +156,7 @@ it("carries live arrivals and confirmed removals across a superseded history req
     await act(async () => { relay.refresh() })
     await waitFor(() => expect(fetchHistory).toHaveBeenCalledTimes(2))
     await act(async () => relay.deliver({ notificationId: "live-only", content: "Content for live-only" }))
-    fireEvent.click(within(rowToDismiss).getByRole("button", { name: "Dismiss notification" }))
+    fireEvent.click(within(rowToDismiss).getByRole("button", { name: /^Dismiss notification: / }))
     await waitFor(() => expect(screen.queryByText("Content for dismissed")).toBeNull())
 
     await act(async () => { relay.refresh() })
@@ -260,7 +260,7 @@ it.each([true, false])("reconciles a pending dismissal across stale history (con
     const feed = render(<NotificationFeed userId="pending-dismissal" getRecipientSession={session} />)
     fireEvent.click(screen.getByRole("button", { name: /^notifications/i }))
     const row = (await screen.findByText("Content for pending")).closest("li")!
-    const dismiss = within(row).getByRole("button", { name: "Dismiss notification" })
+    const dismiss = within(row).getByRole("button", { name: /^Dismiss notification: / })
     dismiss.focus()
     fireEvent.click(dismiss)
 

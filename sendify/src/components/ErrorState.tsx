@@ -38,7 +38,7 @@ export function ErrorState({ theme, message, onRetry }: ErrorStateProps) {
         animate={{ rotate: [0, -8, 8, -8, 0] }}
         transition={{ duration: 0.5, delay: 0.3 }}
       >
-        <AlertCircle
+        <AlertCircle aria-hidden="true"
           size={40}
           color={styles.errorIcon.color}
           strokeWidth={1.5}

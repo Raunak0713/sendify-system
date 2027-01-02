@@ -289,7 +289,7 @@ it.skipIf(!browserPath || !consumerPath)("runs the packed recipient feed in a se
     await until("authenticated history", () => visible("Private primary history"))
     await until("the first authorized relay subscription", () => joined.length === 1)
     expect(await visible("Private other-project history")).toBe(false)
-    await evaluate(`document.querySelector('button[aria-label="Dismiss notification"]').click()`)
+    await evaluate(`document.querySelector('button[aria-label^="Dismiss notification"]').click()`)
     await until("the authenticated dismissal", () => visible("No notifications yet"))
     await open("reload")
     await until("dismissal still persisted after a page reload", () => visible("No notifications yet"))

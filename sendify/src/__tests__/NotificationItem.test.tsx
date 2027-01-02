@@ -16,5 +16,5 @@ it("shows the message and hides unsupported legacy actions", () => {
 
   const buttonUrl = "https://example.test/details"
   rerender(<NotificationItem {...props} notification={{ ...notification, buttonUrl }} />)
-  expect(screen.getByRole("link", { name: "View" }).getAttribute("href")).toBe(buttonUrl)
+  expect(screen.getByRole("link", { name: /^View: / }).getAttribute("href")).toBe(buttonUrl)
 })
